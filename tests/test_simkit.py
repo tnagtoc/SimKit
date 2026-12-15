@@ -288,8 +288,17 @@ def run_tests():
                 game.age_name = orig_age
                 fake_sim.si_state = []
 
-            # 7. generic_food_Grab_to_inventory must NOT match 'eat'
+            # 7. generic_food_Grab_to_inventory must NEVER be picked by _is_valid_eat_aff,
+            # and generic_Kneel must be treated as idle posture!
             assert not c.matches('generic_food_Grab_to_inventory', 'eat')
+            assert r._is_valid_eat_aff(fake_sim, make_aff('generic_food_Grab_to_inventory'), allow_quick=False) is None
+            kneel_si = types.SimpleNamespace(
+                affordance=make_aff('generic_Kneel'),
+                context=InteractionContext(fake_sim, InteractionContext.SOURCE_SCRIPT),
+                visible=True,
+            )
+            assert game.is_idle_or_posture(kneel_si)
+            assert not game.is_user_directed(kneel_si)
         finally:
             game.is_child = orig_ch
             game.is_teen_or_older = orig_teen

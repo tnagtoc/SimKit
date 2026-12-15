@@ -58,6 +58,8 @@ class TaskState:
         self.toddler_bath_done = False
         self.bed_blocked = False
         self.own_meal_done = False
+        self.ate_consume = False
+        self.eat_grab_ticks = 0
         self.feed_affs = set()
         self.feeding_id = None
         self.feed_attempts = 0
@@ -774,6 +776,10 @@ class Runner:
         name = game.affordance_name(aff)
         if not name or classify.is_noise_interaction(name) or classify.is_picker_affordance(aff):
             return None
+        low = name.lower()
+        # NEVER push interactions that merely stash food into inventory / bag / pack
+        if any(bad in low for bad in ('inventory', 'put_away', 'putaway', 'pack', 'sacklunch', 'cleanup', 'clean_up', 'throw_away', 'serve')):
+            return None
         is_tod = game.is_toddler(sim.sim_info)
         tod_aff = classify.is_toddler_only_name(name)
         if tod_aff and not is_tod:
@@ -1375,6 +1381,14 @@ class Runner:
                 st.attempts += 1
                 st.status = 'pending'
                 return
+            # If the Sim only finished a 'Grab' step (e.g. GrabServing / GrabLeftovers) and hasn't
+            # actually consumed food yet, keep the eat block active so the chained generic_consume_food
+            # is allowed and (if not chained) Tier 0 immediately pushes eat on the plate in hand/inventory!
+            if not getattr(st, 'ate_consume', False) and getattr(st, 'eat_grab_ticks', 0) < 3:
+                st.eat_grab_ticks = getattr(st, 'eat_grab_ticks', 0) + 1
+                st.status = 'pending'
+                st.note = 'getting ready to eat'
+                return
             if game.is_toddler(sim.sim_info) and not st.own_meal_done:
                 st.own_meal_done = True
                 pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
@@ -1566,6 +1580,10 @@ class Runner:
             st.status = 'running' if running else 'queued'
             if running:
                 st.si = running[0]
+                if st.task == 'eat':
+                    cur_eat_nm = game.affordance_name(getattr(running[0], 'affordance', None)).lower()
+                    if any(w in cur_eat_nm for w in ('consume', 'food_eat', 'eat_active', 'eat_passive', 'leftover')):
+                        st.ate_consume = True
                 if st.task == 'sleep':
                     cur_aff = getattr(running[0], 'affordance', None)
                     cur_name = game.affordance_name(cur_aff)
