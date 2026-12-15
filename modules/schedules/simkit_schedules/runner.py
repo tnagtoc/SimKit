@@ -991,14 +991,16 @@ class Runner:
         return r
 
     def _sleep_candidates(self, sim):
-        """Prioritized free sleep targets: supports 2-sided double beds, filters Butler/Child/Toddler.
-        When sleep_in_bed is ON, real beds are strictly preferred (Tier 0/1), and sofas/chairs/tents
-        remain as Tier 2 fallback when no free bed is available."""
+        """Prioritized free sleep targets:
+        - Tier 0: Completely unoccupied bed (sleep)
+        - Tier 1: Occupied double bed shared ONLY with romantic partner/spouse (or unoccupied bed nap)
+        - Tier 2: Sofa / chair / tent fallback when no free bed is available
+        - Tier 3: Bathtub fallback"""
         prefer_bed = bool(config.settings().get('sleep_in_bed', False))
         cands = []
         seen = set()
         for obj in game.lot_objects():
-            free_targets = game.free_bed_targets(obj)
+            free_targets, is_shared = game.free_bed_targets(obj, sim=sim)
             if not free_targets:
                 continue
             for aff in game.object_affordances(obj, None):
@@ -1007,16 +1009,21 @@ class Runner:
                     continue
                 name = game.affordance_name(aff)
                 is_bed = classify.is_bed_sleep_name(name)
-                # Tier 0: real bed sleep; Tier 1: real bed nap; Tier 2: sofa/chair/tent fallback; Tier 3: bathtub fallback
+                if is_shared and not is_bed:
+                    continue
                 low = name.lower()
                 is_nap = 'nap' in low and 'sleep' not in low
                 if is_bed:
-                    tier = 0 if not is_nap else 1
+                    if not is_shared and not is_nap:
+                        tier = 0
+                    elif is_shared and not is_nap:
+                        tier = 1
+                    else:
+                        tier = 2
                 elif 'bathtub' in low:
-                    tier = 3 if prefer_bed else 2
+                    tier = 4 if prefer_bed else 3
                 else:
-                    tier = 2
-                # Prefer direct player-style bed_sleep over Autonomous-only variants
+                    tier = 3
                 auto_pen = 1 if 'autonomous' in low else 0
                 dist = game.distance(sim, obj)
                 for tgt in free_targets:

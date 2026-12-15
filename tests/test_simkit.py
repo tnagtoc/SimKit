@@ -198,45 +198,62 @@ def run_tests():
         assert autonomy_block.block_reason(make_aff('SleepMixer_Dream'), fake_sim) is None
         assert autonomy_block.block_reason(make_aff('sim_Stand'), fake_sim) is None
 
-        # (c) Double bed with 1 side occupied and 1 side free MUST be usable, skipping Butler/Child affordances!
+        # (c) Double bed sharing: ONLY romantic partner/spouse can share an occupied double bed!
+        # Non-romantic roommate/sibling must NOT share it and falls back to sofa instead!
         pushed.clear()
         part_busy = types.SimpleNamespace(id=3011, in_use=True)
         part_free = types.SimpleNamespace(id=3012, in_use=False)
         aff_butler = make_aff('bed_Sleep_Butler')
         aff_child = make_aff('bed_Autonomous_DoubleBed_Sleep_Child')
         aff_bed_sleep = make_aff('bed_sleep')
+        aff_sofa = make_aff('sofa_Nap')
+
+        spouse_sim = types.SimpleNamespace(sim_id=102, sim_info=types.SimpleNamespace(sim_id=102, spouse_sim_id=101))
+        roommate_sim = types.SimpleNamespace(sim_id=103, sim_info=types.SimpleNamespace(sim_id=103, spouse_sim_id=None))
+        fake_info.spouse_sim_id = 102
+
         double_bed = FakeObj(301, 'bedDouble_Modern', [aff_butler, aff_child, aff_bed_sleep], in_use=True)
         double_bed.parts = [part_busy, part_free]
-        game.lot_objects = lambda: [double_bed]
-        orig_ch = game.is_child
+        sofa = FakeObj(303, 'sofa_Living', [aff_sofa], in_use=False)
+        game.lot_objects = lambda: [double_bed, sofa]
+        orig_ch, orig_teen = game.is_child, game.is_teen_or_older
         try:
             game.is_child = lambda info: False
+            game.is_teen_or_older = lambda info: True
+
+            # Case 1: Sleeper is spouse -> allowed to share the double bed!
+            double_bed.get_users = lambda sims_only=True: [spouse_sim]
             game.push = lambda sim, aff, obj: (pushed.append((getattr(obj, 'id', 0), aff.__name__)), aff is aff_bed_sleep)[1]
             st_sl = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
             r._start_sleep(fake_sim, st_sl)
             assert st_sl.status == 'queued', (st_sl.status, st_sl.note)
             assert pushed == [(3012, 'bed_sleep')], pushed
 
+            # Case 2: Sleeper is non-romantic roommate -> must NOT share double bed, falls back to sofa!
+            pushed.clear()
+            double_bed.get_users = lambda sims_only=True: [roommate_sim]
+            game.push = lambda sim, aff, obj: (pushed.append((getattr(obj, 'id', 0), aff.__name__)), aff is aff_sofa)[1]
+            st_sl_rm = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+            r._start_sleep(fake_sim, st_sl_rm)
+            assert st_sl_rm.status == 'queued'
+            assert pushed == [(303, 'sofa_Nap')], pushed
+
             # (d) When ALL beds are full (or no bed exists), sleep_in_bed=True MUST fall back to sofa!
             pushed.clear()
             full_bed = FakeObj(302, 'bedSingle_Full', [aff_bed_sleep], in_use=True)
-            aff_sofa = make_aff('sofa_Nap')
-            sofa = FakeObj(303, 'sofa_Living', [aff_sofa], in_use=False)
             game.lot_objects = lambda: [full_bed, sofa]
             autonomy_block._bed_cache = {'t': 0.0, 'v': False}
             r.states.clear()
-            # When sleeping autonomy is ON and no bed is free, sofa_Nap must NOT be blocked by sleep_in_bed!
             r.schedules[0].autonomy.add('sleeping')
             assert autonomy_block.block_reason(aff_sofa, fake_sim) is None
             r.schedules[0].autonomy.discard('sleeping')
-            # Forced sleep with all beds full must fall back to sofa_Nap!
-            game.push = lambda sim, aff, obj: (pushed.append((getattr(obj, 'id', 0), aff.__name__)), aff is aff_sofa)[1]
             st_sl2 = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
             r._start_sleep(fake_sim, st_sl2)
             assert st_sl2.status == 'queued'
             assert pushed == [(303, 'sofa_Nap')], pushed
         finally:
             game.is_child = orig_ch
+            game.is_teen_or_older = orig_teen
     finally:
         game.lot_objects, game.inventory_objects, game.is_toddler, game.push = orig_lot, orig_inv, orig_tod, orig_push
 

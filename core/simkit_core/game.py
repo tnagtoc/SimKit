@@ -230,25 +230,87 @@ def in_use(obj):
         return False
 
 
-def free_bed_targets(obj):
-    """Return free sleepable targets on a bed: supports both single beds and 2-sided double beds!"""
+def is_romantic_partner(sim_a, sim_b):
+    """True if sim_a and sim_b have a romantic/spouse relationship (safe to share a double bed)."""
+    if sim_a is None or sim_b is None or sim_a is sim_b:
+        return False
     try:
-        parts = getattr(obj, 'parts', None)
-        if parts:
-            free_parts = []
-            for part in parts:
-                try:
-                    # Only include parts that support sleep interactions (avoid non-sleep accessory parts)
-                    if not in_use(part):
-                        free_parts.append(part)
-                except Exception:
-                    continue
-            if free_parts:
-                return free_parts
-            return []
+        info_a = getattr(sim_a, 'sim_info', sim_a)
+        info_b = getattr(sim_b, 'sim_info', sim_b)
+        id_a = getattr(info_a, 'sim_id', None)
+        id_b = getattr(info_b, 'sim_id', None)
+        if id_a is None or id_b is None or id_a == id_b:
+            return False
+        # Must both be teen+ to avoid any weird age sharing
+        if not (is_teen_or_older(info_a) and is_teen_or_older(info_b)):
+            return False
+        # Spouse check
+        if getattr(info_a, 'spouse_sim_id', None) == id_b:
+            return True
+        tracker = getattr(info_a, 'relationship_tracker', None)
+        if tracker is not None:
+            bits = tracker.get_all_bits(id_b) or ()
+            for bit in bits:
+                nm = (getattr(bit, '__name__', '') or str(bit)).lower()
+                if any(k in nm for k in ('married', 'engaged', 'significant_other', 'soulmate', 'lover', 'boyfriend', 'girlfriend', 'romantic-')):
+                    return True
+            try:
+                for track in tracker.relationship_tracks_gen(id_b):
+                    tn = (getattr(track, '__name__', '') or getattr(type(track), '__name__', '')).lower()
+                    if 'romance' in tn and track.get_value() >= 25:
+                        return True
+            except Exception:
+                pass
     except Exception:
         pass
-    return [] if in_use(obj) else [obj]
+    return False
+
+
+def bed_users(obj):
+    try:
+        fn = getattr(obj, 'get_users', None)
+        if callable(fn):
+            return list(fn(sims_only=True))
+    except Exception:
+        try:
+            return list(obj.get_users())
+        except Exception:
+            pass
+    return []
+
+
+def free_bed_targets(obj, sim=None):
+    """Return (targets, is_shared) for a bed/furniture:
+    - Completely unoccupied bed -> ([obj] or free parts, False)
+    - Occupied double bed -> ONLY returns the free side if `sim` is a romantic partner/spouse of the sleeper!
+      Non-romantic Sims NEVER share an occupied double bed."""
+    if not in_use(obj):
+        try:
+            parts = getattr(obj, 'parts', None)
+            if parts:
+                free_parts = [p for p in parts if not in_use(p)]
+                if free_parts:
+                    return free_parts, False
+        except Exception:
+            pass
+        return [obj], False
+
+    # Object is currently in use: only allow sharing a 2-sided double bed with a romantic partner!
+    if sim is None:
+        return [], False
+    try:
+        parts = getattr(obj, 'parts', None)
+        if not parts:
+            return [], False
+        free_parts = [p for p in parts if not in_use(p)]
+        if not free_parts:
+            return [], False
+        users = [u for u in bed_users(obj) if getattr(u, 'sim_id', None) != getattr(sim, 'sim_id', None)]
+        if users and all(is_romantic_partner(sim, u) for u in users):
+            return free_parts, True
+    except Exception:
+        pass
+    return [], False
 
 
 def is_spoiled(obj):

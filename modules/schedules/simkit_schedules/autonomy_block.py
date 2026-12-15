@@ -124,7 +124,8 @@ def _bed_free_cache():
     val = False
     try:
         for obj in game.lot_objects():
-            if not game.free_bed_targets(obj):
+            free_tgts, _shared = game.free_bed_targets(obj, sim=None)
+            if not free_tgts:
                 continue
             for aff in game.object_affordances(obj, None):
                 if classify.is_bed_sleep_name(game.affordance_name(aff)) and 'sleep' in categories(aff):
