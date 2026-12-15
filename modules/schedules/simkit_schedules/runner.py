@@ -681,9 +681,14 @@ class Runner:
         blk = sch.block_by_index(st.key[1])
         if blk is None or not sch.block_carry_over(blk):
             return False
-        # Sleep can ONLY continue past its window if the Sim is ALREADY asleep (never start new sleep outside the window!)
+        # Sleep can ONLY continue past its window if the Sim is ALREADY asleep (never push new sleep outside the window)
         if st.task == 'sleep':
             return st.status == 'running'
+        # Forced ('require') carry-over means "don't interrupt an ongoing forced activity at block end",
+        # NOT letting a stuck/never-started 'waiting' task hijack the next scheduled block (like sleep)!
+        if st.mode == 'require':
+            return st.status in ('running', 'queued')
+        # Autonomous ('suggest') carry-over remembers forgotten/missed activities to finish when idle outside blocks.
         return True
 
     def _drop_carry(self, sid, key):
@@ -1056,7 +1061,7 @@ class Runner:
         return cands
 
     def _start_sleep(self, sim, st):
-        if self._tick_no - st.failed_clear_tick >= 15:
+        if self._tick_no - st.failed_clear_tick >= 5:
             st.failed_cands.clear()
             st.failed_clear_tick = self._tick_no
 

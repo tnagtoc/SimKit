@@ -351,15 +351,18 @@ def run_tests():
             assert so_scheds[0].block_mode(so_scheds[0].blocks[0]) == 'suggest'
             assert so_scheds[0].autonomy_on('eating') is True
 
-            # 9. Independent per-block carry_over: two blocks of the same task can have
-            # different carry_over settings, and _can_carry honors each block's own flag!
+            # 9. Independent per-block carry_over:
+            # - require + carry_over=True: running carries over (not interrupted!), waiting/pending does NOT hijack next block!
+            # - suggest + carry_over=True: missed/pending shower DOES carry over to idle time!
+            # - bathtub_InfantBath_Give is NEVER blocked as adult's own shower!
             carry_raw = [{
                 'id': 4, 'name': 'Per-Block Carry', 'enabled': True,
                 'members': [{'id': 101, 'name': 'Test Sim'}],
-                'autonomy': {'eating': False, 'carry_over': False, 'required_carry': False},
+                'autonomy': {'eating': False, 'showering': False, 'carry_over': False, 'required_carry': False},
                 'blocks': [
                     {'task': 'eat', 'start': '06:30', 'end': '07:30', 'mode': 'require', 'carry_over': True},
                     {'task': 'eat', 'start': '18:00', 'end': '19:30', 'mode': 'require', 'carry_over': False},
+                    {'task': 'shower', 'start': '22:00', 'end': '23:00', 'mode': 'suggest', 'carry_over': True},
                 ],
             }]
             carry_scheds, carry_errs = schedule.parse_schedules(carry_raw)
@@ -367,10 +370,20 @@ def run_tests():
             cs = carry_scheds[0]
             assert cs.block_carry_over(cs.blocks[0]) is True
             assert cs.block_carry_over(cs.blocks[1]) is False
-            st_c0 = runner.TaskState((4, 0, 10, 'eat', 'require'), 'eat', 0, 'Per-Block Carry', 'require')
-            st_c1 = runner.TaskState((4, 1, 10, 'eat', 'require'), 'eat', 0, 'Per-Block Carry', 'require')
-            assert r._can_carry(st_c0, carry_scheds) is True
-            assert r._can_carry(st_c1, carry_scheds) is False
+            st_c0_run = runner.TaskState((4, 0, 10, 'eat', 'require'), 'eat', 0, 'Per-Block Carry', 'require')
+            st_c0_run.status = 'running'
+            st_c0_wait = runner.TaskState((4, 0, 10, 'eat', 'require'), 'eat', 0, 'Per-Block Carry', 'require')
+            st_c0_wait.status = 'waiting'
+            st_c1_run = runner.TaskState((4, 1, 10, 'eat', 'require'), 'eat', 0, 'Per-Block Carry', 'require')
+            st_c1_run.status = 'running'
+            st_sh_miss = runner.TaskState((4, 2, 10, 'shower', 'suggest'), 'shower', 0, 'Per-Block Carry', 'suggest')
+            st_sh_miss.status = 'pending'
+            assert r._can_carry(st_c0_run, carry_scheds) is True
+            assert r._can_carry(st_c0_wait, carry_scheds) is False
+            assert r._can_carry(st_c1_run, carry_scheds) is False
+            assert r._can_carry(st_sh_miss, carry_scheds) is True
+
+            assert autonomy_block.block_reason(make_aff('bathtub_InfantBath_Give'), fake_sim) is None
         finally:
             game.is_child = orig_ch
             game.is_teen_or_older = orig_teen

@@ -102,6 +102,9 @@ def is_noise_interaction(name):
             return True
     if 'discussfood' in n or 'foodfight' in n or 'sabotage' in n:
         return True
+    # Caregiving baths for infants/toddlers must never be blocked as the adult's own shower
+    if any(k in n for k in ('infantbath', 'infant_bath', 'toddlerbath', 'toddler_bath', 'give_bath', 'givebath')):
+        return True
     toks = set(tokens(name))
     if toks & _PET_TOKENS:
         return True
