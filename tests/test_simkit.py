@@ -333,6 +333,27 @@ def run_tests():
             assert not so_errs
             assert so_scheds[0].block_mode(so_scheds[0].blocks[0]) == 'suggest'
             assert so_scheds[0].autonomy_on('eating') is True
+
+            # 9. Independent per-block carry_over: two blocks of the same task can have
+            # different carry_over settings, and _can_carry honors each block's own flag!
+            carry_raw = [{
+                'id': 4, 'name': 'Per-Block Carry', 'enabled': True,
+                'members': [{'id': 101, 'name': 'Test Sim'}],
+                'autonomy': {'eating': False, 'carry_over': False, 'required_carry': False},
+                'blocks': [
+                    {'task': 'eat', 'start': '06:30', 'end': '07:30', 'mode': 'require', 'carry_over': True},
+                    {'task': 'eat', 'start': '18:00', 'end': '19:30', 'mode': 'require', 'carry_over': False},
+                ],
+            }]
+            carry_scheds, carry_errs = schedule.parse_schedules(carry_raw)
+            assert not carry_errs
+            cs = carry_scheds[0]
+            assert cs.block_carry_over(cs.blocks[0]) is True
+            assert cs.block_carry_over(cs.blocks[1]) is False
+            st_c0 = runner.TaskState((4, 0, 10, 'eat', 'require'), 'eat', 0, 'Per-Block Carry', 'require')
+            st_c1 = runner.TaskState((4, 1, 10, 'eat', 'require'), 'eat', 0, 'Per-Block Carry', 'require')
+            assert r._can_carry(st_c0, carry_scheds) is True
+            assert r._can_carry(st_c1, carry_scheds) is False
         finally:
             game.is_child = orig_ch
             game.is_teen_or_older = orig_teen

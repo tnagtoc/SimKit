@@ -100,7 +100,7 @@ def fmt_days(days):
 
 class Block:
 
-    def __init__(self, index, task, start, end, days, mode=None):
+    def __init__(self, index, task, start, end, days, mode=None, carry_over=None):
         self.index = index
         self.task = task
         self.start = start
@@ -108,6 +108,8 @@ class Block:
         self.days = days
         # Independent per-block mode: 'require', 'suggest', or None (fallback to schedule autonomy)
         self.mode = mode if mode in ('require', 'suggest') else None
+        # Independent per-block carry-over: True, False, or None (fallback to schedule defaults)
+        self.carry_over = carry_over if isinstance(carry_over, bool) else None
 
     def describe(self):
         return '{} {}-{} {}'.format(self.task, fmt_time(self.start), fmt_time(self.end), fmt_days(self.days))
@@ -159,7 +161,10 @@ def parse_block(index, raw):
         raw_mode = raw_mode.strip().lower()
     if raw_mode not in ('require', 'suggest'):
         raw_mode = None
-    return Block(index, task, parse_time(raw.get('start')), parse_time(raw.get('end')), parse_days(raw.get('days')), mode=raw_mode)
+    raw_carry = raw.get('carry_over')
+    carry_over = raw_carry if isinstance(raw_carry, bool) else None
+    return Block(index, task, parse_time(raw.get('start')), parse_time(raw.get('end')), parse_days(raw.get('days')),
+                 mode=raw_mode, carry_over=carry_over)
 
 
 class Schedule:
@@ -196,12 +201,32 @@ class Schedule:
                 out.append((b, bd))
         return out
 
+    def block_by_index(self, idx):
+        for b in self.blocks:
+            if b.index == idx:
+                return b
+        return None
+
     def block_mode(self, block):
         """Effective execution mode ('require' or 'suggest') for a specific block."""
         if getattr(block, 'mode', None) in ('require', 'suggest'):
             return block.mode
         kind = TASK_KIND.get(block.task)
         return 'suggest' if (kind is None or kind in self.autonomy) else 'require'
+
+    def block_carry_over(self, block):
+        """Whether this specific block is allowed to carry over past its time window."""
+        if block is None:
+            return False
+        explicit = getattr(block, 'carry_over', None)
+        if explicit is not None:
+            return bool(explicit)
+        # Legacy fallback when block has no explicit carry_over field: sleep never carries over.
+        if block.task == 'sleep':
+            return False
+        if self.block_mode(block) == 'suggest':
+            return bool(self.carry_over)
+        return bool(self.required_carry)
 
     def autonomy_on(self, kind):
         """Whether autonomous behavior outside blocks is allowed for `kind`.

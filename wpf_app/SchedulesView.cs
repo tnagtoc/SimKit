@@ -297,7 +297,7 @@ namespace SimKitPanel
                 CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 12),
                 Child = new TextBlock
                 {
-                    Text = "这里管理当前日程的做饭/速食与顺延规则，以及全局活动行为偏好（餐桌就餐、优先睡床等），修改后会立即热同步至游戏。",
+                    Text = "这里管理当前日程的做饭/速食开关，以及全局活动行为偏好（餐桌就餐、优先睡床等），修改后会立即热同步至游戏。",
                     FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#25478A"), TextWrapping = TextWrapping.Wrap
                 }
             };
@@ -500,6 +500,18 @@ namespace SimKitPanel
                 bool capReq = isReq;
                 modeBtn.Click += (s, e) => { capRb["mode"] = capReq ? "suggest" : "require"; SaveConfig("本时段自主性已切换"); RenderSelectedSchedule(); };
                 r1.Children.Add(modeBtn);
+
+                bool isCarry;
+                if (rb.ContainsKey("carry_over")) isCarry = JsonHelper.GetBool(rb, "carry_over", false);
+                else if (meta.Key == "sleep") isCarry = false;
+                else isCarry = isReq ? JsonHelper.GetBool(auto, "required_carry", false) : JsonHelper.GetBool(auto, "carry_over", true);
+                var carryBtn = UiFactory.MakeButton(isCarry ? "可延续" : "仅时段内", isCarry ? "#EAF2FF" : "#F1F4F9", isCarry ? "#2B62D9" : "#6E7B91", true, 7, 1.5);
+                carryBtn.FontSize = 10.5;
+                carryBtn.Margin = new Thickness(6, 0, 0, 0);
+                carryBtn.ToolTip = "点击切换此活动是否允许延续到时段外（仅对本时段独立生效）";
+                bool capCarry = isCarry;
+                carryBtn.Click += (s, e) => { capRb["carry_over"] = !capCarry; SaveConfig("本时段延续规则已切换"); RenderSelectedSchedule(); };
+                r1.Children.Add(carryBtn);
                 info.Children.Add(r1);
                 info.Children.Add(new TextBlock { Text = TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null), FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 2, 0, 0) });
                 left.Children.Add(info);
@@ -598,13 +610,7 @@ namespace SimKitPanel
                 {
                     Tuple.Create("cooking", "做饭与速食 · 自主做饭与吃优格等速食", "cook.png", true,
                         "当前允许：模拟人可以自主做饭或吃优格/麦片等速食。",
-                        "当前已禁止：彻底禁止自主做饭，以及吃优格、麦片、微波炉等一切速食（强制吃饭仅吃现成餐盘或冰箱剩菜）。"),
-                    Tuple.Create("carry_over", "建议活动 · 超时顺延", "menu.png", true,
-                        "已开启：建议型活动错过时间后，会在之后空闲时顺延补做。",
-                        "已关闭：建议型活动过了时间窗就跳过，不再补做。"),
-                    Tuple.Create("required_carry", "强制活动 · 超时顺延（不含睡觉）", "menu.png", false,
-                        "已开启：吃饭、洗澡、作业等强制活动如果被耽误，会在之后继续补做（睡觉永不顺延）。",
-                        "已关闭：强制活动仅在设定的时间段内执行。")
+                        "当前已禁止：彻底禁止自主做饭，以及吃优格、麦片、微波炉等一切速食（强制吃饭仅吃现成餐盘或冰箱剩菜）。")
                 };
 
                 foreach (var it in schedItems)

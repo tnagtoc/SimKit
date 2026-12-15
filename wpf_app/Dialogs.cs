@@ -182,6 +182,8 @@ namespace SimKitPanel
         private string _selectedTask;
         private bool _autonomyOn;
         private readonly string _initExistingMode;
+        private readonly bool? _initExistingCarry;
+        private bool _carryUserTouched;
         private readonly Dictionary<string, object> _schedAuto;
         private readonly Dictionary<string, Button> _taskButtons = new Dictionary<string, Button>();
         private readonly ComboBox _startBox;
@@ -190,6 +192,7 @@ namespace SimKitPanel
         private readonly Button _btnRequire;
         private readonly Button _btnSuggest;
         private readonly TextBlock _autoHint;
+        private readonly CheckBox _carryOverBox;
         private readonly CheckBox _banCookQuickBox;
 
         public BlockEditorWindow(Window owner, Dictionary<string, object> schedAuto, Dictionary<string, object> existing = null)
@@ -198,6 +201,10 @@ namespace SimKitPanel
             _schedAuto = schedAuto ?? new Dictionary<string, object>();
             _selectedTask = existing != null ? JsonHelper.GetStr(existing, "task", "eat") : "eat";
             _initExistingMode = existing != null ? JsonHelper.GetStr(existing, "mode", "") : "";
+            _initExistingCarry = (existing != null && existing.ContainsKey("carry_over"))
+                ? (bool?)JsonHelper.GetBool(existing, "carry_over", false)
+                : null;
+            _carryUserTouched = _initExistingCarry.HasValue;
             string initStart = existing != null ? JsonHelper.GetStr(existing, "start", "08:00") : "08:00";
             string initEnd = existing != null ? JsonHelper.GetStr(existing, "end", "09:00") : "09:00";
             var initDays = existing != null && existing.ContainsKey("days")
@@ -218,7 +225,7 @@ namespace SimKitPanel
             }
             stack.Children.Add(taskRow);
 
-            stack.Children.Add(SectionLabel("2. 本活动自主性（每个活动时段独立生效）"));
+            stack.Children.Add(SectionLabel("2. 本活动自主性与延续规则（每个活动时段独立生效）"));
             var autoRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 4) };
             _btnRequire = UiFactory.MakeButton("强制执行（到点必须做）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
             _btnRequire.Margin = new Thickness(0, 0, 10, 0);
@@ -234,16 +241,25 @@ namespace SimKitPanel
             _autoHint = new TextBlock
             {
                 FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"),
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4)
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 5)
             };
             stack.Children.Add(_autoHint);
+
+            _carryOverBox = new CheckBox
+            {
+                Content = "允许活动延续到时段外（错过或未完成时，时段结束后仍可顺延补做）",
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#2D3648"),
+                Margin = new Thickness(0, 2, 0, 6)
+            };
+            _carryOverBox.Click += (s, e) => { _carryUserTouched = true; };
+            stack.Children.Add(_carryOverBox);
 
             _banCookQuickBox = new CheckBox
             {
                 Content = "同时禁止自主做饭与吃优格/麦片等一切速食（强制吃饭只吃现成餐盘或冰箱剩菜）",
                 IsChecked = !JsonHelper.GetBool(_schedAuto, "cooking", true),
                 FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#8C5500"),
-                Margin = new Thickness(0, 4, 0, 10)
+                Margin = new Thickness(0, 0, 0, 10)
             };
             stack.Children.Add(_banCookQuickBox);
 
@@ -343,12 +359,29 @@ namespace SimKitPanel
                 else if (_initExistingMode == "suggest") initAuto = true;
                 else initAuto = JsonHelper.GetBool(_schedAuto, AppMeta.GetTask(key).Kind, true);
                 SetAutonomyChoice(initAuto);
+                if (_initExistingCarry.HasValue)
+                    _carryOverBox.IsChecked = _initExistingCarry.Value;
+                else
+                    _carryOverBox.IsChecked = DefaultCarryFor(key, initAuto);
             }
             else
             {
                 SetAutonomyChoice(_autonomyOn);
+                if (!_carryUserTouched)
+                    _carryOverBox.IsChecked = DefaultCarryFor(key, _autonomyOn);
             }
+            _carryOverBox.Content = key == "sleep"
+                ? "允许活动延续到时段外（睡觉通常建议关闭，避免起床后仍去补觉）"
+                : "允许活动延续到时段外（错过或未完成时，时段结束后仍可顺延补做）";
             _banCookQuickBox.Visibility = key == "eat" ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private bool DefaultCarryFor(string taskKey, bool autoOn)
+        {
+            if (taskKey == "sleep") return false;
+            return autoOn
+                ? JsonHelper.GetBool(_schedAuto, "carry_over", true)
+                : JsonHelper.GetBool(_schedAuto, "required_carry", false);
         }
 
         private void SetAutonomyChoice(bool autoOn)
@@ -385,6 +418,8 @@ namespace SimKitPanel
                 _autoHint.Text = autoOn ? item.DescOn : item.DescOff;
                 _autoHint.Foreground = AppMeta.Brush(autoOn ? "#5F6B82" : "#B83B4A");
             }
+            if (!_carryUserTouched && _carryOverBox != null)
+                _carryOverBox.IsChecked = DefaultCarryFor(_selectedTask, autoOn);
         }
 
         private void OnSave(object sender, RoutedEventArgs e)
@@ -411,7 +446,8 @@ namespace SimKitPanel
                 { "task", _selectedTask },
                 { "start", TimeDaysHelper.FmtTime(sMin) },
                 { "end", TimeDaysHelper.FmtTime(eMin) },
-                { "mode", _autonomyOn ? "suggest" : "require" }
+                { "mode", _autonomyOn ? "suggest" : "require" },
+                { "carry_over", _carryOverBox.IsChecked == true }
             };
             if (picked.SetEquals(new[] { 1, 2, 3, 4, 5 })) block["days"] = "weekdays";
             else if (picked.SetEquals(new[] { 0, 6 })) block["days"] = "weekends";

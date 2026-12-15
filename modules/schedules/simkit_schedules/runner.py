@@ -364,10 +364,13 @@ class Runner:
                     req = None
                     for ce in list(self._carry.get(sid, [])):
                         csid, cidx, cbd, ctask, cname, cmode = ce
-                        if cmode != 'require' or ctask not in CARRYABLE_TASKS:
+                        if cmode != 'require':
                             continue
                         sch = self._sched_by_id.get(csid)
-                        if sch is None or not sch.enabled or not getattr(sch, 'required_carry', False):
+                        if sch is None or not sch.enabled:
+                            continue
+                        cblk = sch.block_by_index(cidx)
+                        if cblk is None or not sch.block_carry_over(cblk):
                             continue
                         ckey = (csid, ('carry', cidx), cbd, ctask, 'require')
                         if ckey in fin:
@@ -383,10 +386,13 @@ class Runner:
                     else:
                         for ce in list(self._carry.get(sid, [])):
                             csid, cidx, cbd, ctask, cname, cmode = ce
-                            if cmode != 'suggest' or ctask not in CARRYABLE_TASKS:
+                            if cmode != 'suggest':
                                 continue
                             sch = self._sched_by_id.get(csid)
-                            if sch is None or not sch.enabled or not getattr(sch, 'carry_over', True):
+                            if sch is None or not sch.enabled:
+                                continue
+                            cblk = sch.block_by_index(cidx)
+                            if cblk is None or not sch.block_carry_over(cblk):
                                 continue
                             ckey = (csid, ('carry', cidx), cbd, ctask, 'suggest')
                             if ckey in fin:
@@ -669,9 +675,6 @@ class Runner:
         return False
 
     def _can_carry(self, st, scheds):
-        # Sleep is time-windowed; never carry over sleep after its wake-up time!
-        if st.task not in CARRYABLE_TASKS:
-            return False
         sch = None
         for s in scheds:
             if s.id == st.key[0]:
@@ -679,9 +682,10 @@ class Runner:
                 break
         if sch is None or not sch.enabled:
             return False
-        if st.mode == 'suggest':
-            return bool(getattr(sch, 'carry_over', True))
-        return bool(getattr(sch, 'required_carry', False))
+        blk = sch.block_by_index(st.key[1])
+        if blk is None:
+            return False
+        return sch.block_carry_over(blk)
 
     def _drop_carry(self, sid, key):
         try:
