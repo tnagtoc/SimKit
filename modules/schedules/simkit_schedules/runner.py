@@ -991,7 +991,9 @@ class Runner:
         return r
 
     def _sleep_candidates(self, sim):
-        """Prioritized free sleep targets: supports 2-sided double beds, filters Butler/Child/Toddler."""
+        """Prioritized free sleep targets: supports 2-sided double beds, filters Butler/Child/Toddler.
+        When sleep_in_bed is ON, real beds are strictly preferred (Tier 0/1), and sofas/chairs/tents
+        remain as Tier 2 fallback when no free bed is available."""
         prefer_bed = bool(config.settings().get('sleep_in_bed', False))
         cands = []
         seen = set()
@@ -1005,12 +1007,15 @@ class Runner:
                     continue
                 name = game.affordance_name(aff)
                 is_bed = classify.is_bed_sleep_name(name)
-                if prefer_bed and not is_bed and classify.is_non_bed_nap(name):
-                    continue
-                # Tier 0: real bed sleep; Tier 1: real bed nap; Tier 2: non-bed nap/sleep
+                # Tier 0: real bed sleep; Tier 1: real bed nap; Tier 2: sofa/chair/tent fallback; Tier 3: bathtub fallback
                 low = name.lower()
                 is_nap = 'nap' in low and 'sleep' not in low
-                tier = (0 if not is_nap else 1) if is_bed else 2
+                if is_bed:
+                    tier = 0 if not is_nap else 1
+                elif 'bathtub' in low:
+                    tier = 3 if prefer_bed else 2
+                else:
+                    tier = 2
                 # Prefer direct player-style bed_sleep over Autonomous-only variants
                 auto_pen = 1 if 'autonomous' in low else 0
                 dist = game.distance(sim, obj)

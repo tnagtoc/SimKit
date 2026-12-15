@@ -216,6 +216,25 @@ def run_tests():
             r._start_sleep(fake_sim, st_sl)
             assert st_sl.status == 'queued', (st_sl.status, st_sl.note)
             assert pushed == [(3012, 'bed_sleep')], pushed
+
+            # (d) When ALL beds are full (or no bed exists), sleep_in_bed=True MUST fall back to sofa!
+            pushed.clear()
+            full_bed = FakeObj(302, 'bedSingle_Full', [aff_bed_sleep], in_use=True)
+            aff_sofa = make_aff('sofa_Nap')
+            sofa = FakeObj(303, 'sofa_Living', [aff_sofa], in_use=False)
+            game.lot_objects = lambda: [full_bed, sofa]
+            autonomy_block._bed_cache = {'t': 0.0, 'v': False}
+            r.states.clear()
+            # When sleeping autonomy is ON and no bed is free, sofa_Nap must NOT be blocked by sleep_in_bed!
+            r.schedules[0].autonomy.add('sleeping')
+            assert autonomy_block.block_reason(aff_sofa, fake_sim) is None
+            r.schedules[0].autonomy.discard('sleeping')
+            # Forced sleep with all beds full must fall back to sofa_Nap!
+            game.push = lambda sim, aff, obj: (pushed.append((getattr(obj, 'id', 0), aff.__name__)), aff is aff_sofa)[1]
+            st_sl2 = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+            r._start_sleep(fake_sim, st_sl2)
+            assert st_sl2.status == 'queued'
+            assert pushed == [(303, 'sofa_Nap')], pushed
         finally:
             game.is_child = orig_ch
     finally:
