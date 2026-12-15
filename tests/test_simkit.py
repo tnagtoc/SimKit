@@ -142,9 +142,26 @@ def run_tests():
     assert autonomy_block.block_reason(make_aff('fridge_GrabSnackAutonomously'), fake_sim) is None
     registry._hub['disabled_modules'] = []
 
-    # 3. Sleep never carries over
-    st_sleep = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
-    assert not r._can_carry(st_sleep, r.schedules)
+    # 3. Sleep carry-over rules:
+    # - When Sim is NOT sleeping at block end (status='pending'), sleep NEVER carries over (never starts sleep outside window!)
+    # - When Sim IS currently sleeping (status='running') and carry_over is allowed, sleep continues without interrupting,
+    #   and the moment they wake up (_handle_sleep_idle on carry key), it marks 'done' without pushing sleep again!
+    st_sleep_idle = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+    st_sleep_idle.status = 'pending'
+    assert not r._can_carry(st_sleep_idle, r.schedules)
+
+    st_sleep_running = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+    st_sleep_running.status = 'running'
+    assert r._can_carry(st_sleep_running, r.schedules)
+
+    # Carried-over sleep: in_required_sleep is False (free to wake up naturally) and waking up marks 'done' without restarting!
+    st_sleep_carry = runner.TaskState((1, ('carry', 0), 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+    st_sleep_carry.status = 'running'
+    r.states[101] = st_sleep_carry
+    assert not r.in_required_sleep(101)
+    r._handle_sleep_idle(fake_sim, st_sleep_carry, was_active=True)
+    assert st_sleep_carry.status == 'done'
+    r.states[101] = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
 
     # 4. Forced eating prefers prepared food & leftovers, never pushes snacks when cooking=False
     pushed = []

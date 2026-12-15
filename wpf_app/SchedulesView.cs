@@ -501,10 +501,9 @@ namespace SimKitPanel
                 modeBtn.Click += (s, e) => { capRb["mode"] = capReq ? "suggest" : "require"; SaveConfig("本时段自主性已切换"); RenderSelectedSchedule(); };
                 r1.Children.Add(modeBtn);
 
-                bool isCarry;
-                if (rb.ContainsKey("carry_over")) isCarry = JsonHelper.GetBool(rb, "carry_over", false);
-                else if (meta.Key == "sleep") isCarry = false;
-                else isCarry = isReq ? JsonHelper.GetBool(auto, "required_carry", false) : JsonHelper.GetBool(auto, "carry_over", true);
+                bool isCarry = rb.ContainsKey("carry_over")
+                    ? JsonHelper.GetBool(rb, "carry_over", false)
+                    : (isReq ? JsonHelper.GetBool(auto, "required_carry", false) : JsonHelper.GetBool(auto, "carry_over", true));
                 var carryBtn = UiFactory.MakeButton(isCarry ? "可延续" : "仅时段内", isCarry ? "#EAF2FF" : "#F1F4F9", isCarry ? "#2B62D9" : "#6E7B91", true, 7, 1.5);
                 carryBtn.FontSize = 10.5;
                 carryBtn.Margin = new Thickness(6, 0, 0, 0);

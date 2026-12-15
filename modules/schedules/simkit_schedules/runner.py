@@ -272,7 +272,9 @@ class Runner:
 
     def in_required_sleep(self, sim_id):
         st = self.states.get(sim_id)
-        return bool(st and st.task == 'sleep' and st.mode == 'require' and st.status not in ('done', 'skipped', 'cancelled'))
+        return bool(st and st.task == 'sleep' and st.mode == 'require'
+                    and not self._is_carry_key(st.key)
+                    and st.status not in ('done', 'skipped', 'cancelled'))
 
     def shower_held_for(self, obj_id):
         return self.showers.held_for(obj_id)
@@ -355,16 +357,32 @@ class Runner:
             chosen_name = None
             if enabled and scheds:
                 fin = self._finished.get(sid, ())
-                # CRITICAL FIX: An active 'require' block right now ALWAYS beats stale carried-over blocks!
-                if entry is not None and mode == 'require':
+                req = None
+                for ce in list(self._carry.get(sid, [])):
+                    csid, cidx, cbd, ctask, cname, cmode = ce
+                    if cmode != 'require':
+                        continue
+                    sch = self._sched_by_id.get(csid)
+                    if sch is None or not sch.enabled:
+                        continue
+                    cblk = sch.block_by_index(cidx)
+                    if cblk is None or not sch.block_carry_over(cblk):
+                        continue
+                    ckey = (csid, ('carry', cidx), cbd, ctask, 'require')
+                    if ckey in fin:
+                        continue
+                    req = (ckey, ctask, cname, 'require', sch)
+                    break
+                if req is not None:
+                    key, task, chosen_name, mode, chosen = req
+                elif entry is not None:
                     key = (chosen.id, entry.index, bd, entry.task, mode)
                     task = entry.task
                     chosen_name = chosen.name
                 else:
-                    req = None
                     for ce in list(self._carry.get(sid, [])):
                         csid, cidx, cbd, ctask, cname, cmode = ce
-                        if cmode != 'require':
+                        if cmode != 'suggest':
                             continue
                         sch = self._sched_by_id.get(csid)
                         if sch is None or not sch.enabled:
@@ -372,33 +390,11 @@ class Runner:
                         cblk = sch.block_by_index(cidx)
                         if cblk is None or not sch.block_carry_over(cblk):
                             continue
-                        ckey = (csid, ('carry', cidx), cbd, ctask, 'require')
+                        ckey = (csid, ('carry', cidx), cbd, ctask, 'suggest')
                         if ckey in fin:
                             continue
-                        req = (ckey, ctask, cname, 'require', sch)
+                        key, task, chosen_name, mode, chosen = ckey, ctask, cname, 'suggest', sch
                         break
-                    if req is not None:
-                        key, task, chosen_name, mode, chosen = req
-                    elif entry is not None:
-                        key = (chosen.id, entry.index, bd, entry.task, mode)
-                        task = entry.task
-                        chosen_name = chosen.name
-                    else:
-                        for ce in list(self._carry.get(sid, [])):
-                            csid, cidx, cbd, ctask, cname, cmode = ce
-                            if cmode != 'suggest':
-                                continue
-                            sch = self._sched_by_id.get(csid)
-                            if sch is None or not sch.enabled:
-                                continue
-                            cblk = sch.block_by_index(cidx)
-                            if cblk is None or not sch.block_carry_over(cblk):
-                                continue
-                            ckey = (csid, ('carry', cidx), cbd, ctask, 'suggest')
-                            if ckey in fin:
-                                continue
-                            key, task, chosen_name, mode, chosen = ckey, ctask, cname, 'suggest', sch
-                            break
 
             if st is not None and st.key != key:
                 self._end_block(sim, st)
@@ -683,9 +679,12 @@ class Runner:
         if sch is None or not sch.enabled:
             return False
         blk = sch.block_by_index(st.key[1])
-        if blk is None:
+        if blk is None or not sch.block_carry_over(blk):
             return False
-        return sch.block_carry_over(blk)
+        # Sleep can ONLY continue past its window if the Sim is ALREADY asleep (never start new sleep outside the window!)
+        if st.task == 'sleep':
+            return st.status == 'running'
+        return True
 
     def _drop_carry(self, sid, key):
         try:
@@ -959,6 +958,10 @@ class Runner:
         return False
 
     def _handle_sleep_idle(self, sim, st, was_active):
+        # Past the sleep block (carried-over sleep): once the Sim wakes up naturally, NEVER start sleeping again!
+        if self._is_carry_key(st.key):
+            st.status, st.note = 'done', 'woke up after sleep block'
+            return
         if st.status == 'running':
             st.status = 'pending'
         if self._is_helper_for_other(sim.sim_id):
@@ -1592,7 +1595,10 @@ class Runner:
                     is_sleep_si = self.classifier.matches(cur_name, 'sleep') and cur_aff not in st.feed_affs
                     if is_sleep_si:
                         if st.mode == 'require':
-                            game.keep_energy_below_full(sim)
+                            # Only hold energy below full INSIDE the sleep window; once carried over past wake-up time,
+                            # let energy fill naturally so the Sim chooses when to wake up on their own!
+                            if not self._is_carry_key(st.key):
+                                game.keep_energy_below_full(sim)
                         else:
                             self._maybe_sleep_hunger_running(sim, st, running)
             return

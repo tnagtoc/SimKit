@@ -193,6 +193,7 @@ namespace SimKitPanel
         private readonly Button _btnSuggest;
         private readonly TextBlock _autoHint;
         private readonly CheckBox _carryOverBox;
+        private readonly TextBlock _carryHint;
         private readonly CheckBox _banCookQuickBox;
 
         public BlockEditorWindow(Window owner, Dictionary<string, object> schedAuto, Dictionary<string, object> existing = null)
@@ -247,12 +248,19 @@ namespace SimKitPanel
 
             _carryOverBox = new CheckBox
             {
-                Content = "允许活动延续到时段外（错过或未完成时，时段结束后仍可顺延补做）",
-                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#2D3648"),
-                Margin = new Thickness(0, 2, 0, 6)
+                Content = "允许活动延续到时段外",
+                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush("#1E2433"),
+                Margin = new Thickness(0, 4, 0, 2)
             };
-            _carryOverBox.Click += (s, e) => { _carryUserTouched = true; };
+            _carryOverBox.Click += (s, e) => { _carryUserTouched = true; UpdateCarryHint(); };
             stack.Children.Add(_carryOverBox);
+
+            _carryHint = new TextBlock
+            {
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#5F6B82"),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20, 0, 0, 8)
+            };
+            stack.Children.Add(_carryHint);
 
             _banCookQuickBox = new CheckBox
             {
@@ -370,18 +378,45 @@ namespace SimKitPanel
                 if (!_carryUserTouched)
                     _carryOverBox.IsChecked = DefaultCarryFor(key, _autonomyOn);
             }
-            _carryOverBox.Content = key == "sleep"
-                ? "允许活动延续到时段外（睡觉通常建议关闭，避免起床后仍去补觉）"
-                : "允许活动延续到时段外（错过或未完成时，时段结束后仍可顺延补做）";
+            UpdateCarryHint();
             _banCookQuickBox.Visibility = key == "eat" ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private bool DefaultCarryFor(string taskKey, bool autoOn)
         {
-            if (taskKey == "sleep") return false;
             return autoOn
                 ? JsonHelper.GetBool(_schedAuto, "carry_over", true)
                 : JsonHelper.GetBool(_schedAuto, "required_carry", false);
+        }
+
+        private void UpdateCarryHint()
+        {
+            if (_carryHint == null || _carryOverBox == null) return;
+            bool on = _carryOverBox.IsChecked == true;
+            bool isSleep = _selectedTask == "sleep";
+            if (on)
+            {
+                if (_autonomyOn)
+                {
+                    _carryHint.Text = isSleep
+                        ? "已开启：若时段结束时仍在睡觉不会打断，会睡到自然醒（不会在时段外重新开始睡觉）。"
+                        : "已开启：若本时段因故遗忘未做（如错过洗澡），模拟人会在时段外的空闲时间主动补做。";
+                }
+                else
+                {
+                    _carryHint.Text = isSleep
+                        ? "已开启：若时段结束时还没睡完，不会强行叫醒，会继续睡到模拟人自己起床（不会在时段外重新开始睡觉）。"
+                        : "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束。";
+                }
+                _carryHint.Foreground = AppMeta.Brush("#2B62D9");
+            }
+            else
+            {
+                _carryHint.Text = _autonomyOn
+                    ? "已关闭：若本时段因故错过，时段结束后不再提醒补做。"
+                    : "已关闭：强制活动会在活动时间段结束时立即强制停止。";
+                _carryHint.Foreground = AppMeta.Brush("#6E7B91");
+            }
         }
 
         private void SetAutonomyChoice(bool autoOn)
@@ -420,6 +455,7 @@ namespace SimKitPanel
             }
             if (!_carryUserTouched && _carryOverBox != null)
                 _carryOverBox.IsChecked = DefaultCarryFor(_selectedTask, autoOn);
+            UpdateCarryHint();
         }
 
         private void OnSave(object sender, RoutedEventArgs e)

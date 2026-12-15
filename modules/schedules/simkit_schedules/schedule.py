@@ -221,9 +221,6 @@ class Schedule:
         explicit = getattr(block, 'carry_over', None)
         if explicit is not None:
             return bool(explicit)
-        # Legacy fallback when block has no explicit carry_over field: sleep never carries over.
-        if block.task == 'sleep':
-            return False
         if self.block_mode(block) == 'suggest':
             return bool(self.carry_over)
         return bool(self.required_carry)
