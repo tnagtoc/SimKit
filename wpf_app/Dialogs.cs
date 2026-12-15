@@ -175,15 +175,26 @@ namespace SimKitPanel
     public class BlockEditorWindow : Window
     {
         public Dictionary<string, object> ResultBlock { get; private set; }
+        public string ResultAutonomyKind { get; private set; }
+        public bool ResultAutonomyOn { get; private set; }
+        public bool? ResultCookingOn { get; private set; }
+
         private string _selectedTask;
+        private bool _autonomyOn;
+        private readonly Dictionary<string, object> _schedAuto;
         private readonly Dictionary<string, Button> _taskButtons = new Dictionary<string, Button>();
         private readonly ComboBox _startBox;
         private readonly ComboBox _endBox;
         private readonly Dictionary<int, CheckBox> _dayChecks = new Dictionary<int, CheckBox>();
+        private readonly Button _btnRequire;
+        private readonly Button _btnSuggest;
+        private readonly TextBlock _autoHint;
+        private readonly CheckBox _banCookQuickBox;
 
-        public BlockEditorWindow(Window owner, Dictionary<string, object> existing = null)
+        public BlockEditorWindow(Window owner, Dictionary<string, object> schedAuto, Dictionary<string, object> existing = null)
         {
             Owner = owner;
+            _schedAuto = schedAuto ?? new Dictionary<string, object>();
             _selectedTask = existing != null ? JsonHelper.GetStr(existing, "task", "eat") : "eat";
             string initStart = existing != null ? JsonHelper.GetStr(existing, "start", "08:00") : "08:00";
             string initEnd = existing != null ? JsonHelper.GetStr(existing, "end", "09:00") : "09:00";
@@ -193,7 +204,7 @@ namespace SimKitPanel
 
             var stack = new StackPanel { Margin = new Thickness(20, 14, 20, 18) };
             stack.Children.Add(SectionLabel("1. 选择活动类型"));
-            var taskRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 14) };
+            var taskRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 12) };
             foreach (var tm in AppMeta.Tasks)
             {
                 var key = tm.Key;
@@ -204,15 +215,45 @@ namespace SimKitPanel
                 taskRow.Children.Add(b);
             }
             stack.Children.Add(taskRow);
+
+            stack.Children.Add(SectionLabel("2. 自主性模式（应用到当前日程的同类活动）"));
+            var autoRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 4) };
+            _btnRequire = UiFactory.MakeButton("强制执行（禁止平时自主）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
+            _btnRequire.Margin = new Thickness(0, 0, 10, 0);
+            _btnRequire.Click += (s, e) => SetAutonomyChoice(false);
+
+            _btnSuggest = UiFactory.MakeButton("建议执行（允许平时自主）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
+            _btnSuggest.Click += (s, e) => SetAutonomyChoice(true);
+
+            autoRow.Children.Add(_btnRequire);
+            autoRow.Children.Add(_btnSuggest);
+            stack.Children.Add(autoRow);
+
+            _autoHint = new TextBlock
+            {
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4)
+            };
+            stack.Children.Add(_autoHint);
+
+            _banCookQuickBox = new CheckBox
+            {
+                Content = "同时禁止自主做饭与吃优格/麦片等一切速食（强制吃饭只吃现成餐盘或冰箱剩菜）",
+                IsChecked = !JsonHelper.GetBool(_schedAuto, "cooking", true),
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#8C5500"),
+                Margin = new Thickness(0, 4, 0, 10)
+            };
+            stack.Children.Add(_banCookQuickBox);
+
             SelectTask(_selectedTask);
 
-            stack.Children.Add(SectionLabel("2. 时间范围（24小时制，结束早于开始表示跨夜）"));
+            stack.Children.Add(SectionLabel("3. 时间范围（24小时制，结束早于开始表示跨夜）"));
             var times = new List<string>();
             for (int h = 0; h < 24; h++)
                 for (int m = 0; m < 60; m += 15)
                     times.Add(string.Format("{0:D2}:{1:D2}", h, m));
 
-            var timeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 14) };
+            var timeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 12) };
             timeRow.Children.Add(new TextBlock { Text = "开始：", FontFamily = UiFactory.MainFont, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
             _startBox = new ComboBox { IsEditable = true, Width = 110, ItemsSource = times, Text = initStart, FontFamily = UiFactory.MonoFont, FontSize = 13, Margin = new Thickness(4, 0, 20, 0) };
             timeRow.Children.Add(_startBox);
@@ -221,7 +262,7 @@ namespace SimKitPanel
             timeRow.Children.Add(_endBox);
             stack.Children.Add(timeRow);
 
-            stack.Children.Add(SectionLabel("3. 重复日期"));
+            stack.Children.Add(SectionLabel("4. 重复日期"));
             var presetRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 8) };
             var presets = new[] {
                 Tuple.Create("每天", new[] { 0, 1, 2, 3, 4, 5, 6 }),
@@ -252,7 +293,7 @@ namespace SimKitPanel
             }
             stack.Children.Add(dayRow);
 
-            var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
+            var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
             var cancel = UiFactory.MakeButton("取消", "#FFFFFF", "#4B5568", false, 16, 7, "#D4DCEB");
             cancel.IsCancel = true;
             cancel.Margin = new Thickness(0, 0, 10, 0);
@@ -264,7 +305,7 @@ namespace SimKitPanel
             foot.Children.Add(save);
             stack.Children.Add(foot);
 
-            UiFactory.MakeModalShell(this, existing != null ? "编辑活动时段" : "添加活动时段", stack, 520);
+            UiFactory.MakeModalShell(this, existing != null ? "编辑活动时段" : "添加活动时段", stack, 550);
         }
 
         private static TextBlock SectionLabel(string t)
@@ -292,6 +333,46 @@ namespace SimKitPanel
                     b.BorderBrush = AppMeta.Brush("#D4DCEB");
                     b.BorderThickness = new Thickness(1);
                 }
+            }
+            var curMeta = AppMeta.GetTask(key);
+            bool curAuto = JsonHelper.GetBool(_schedAuto, curMeta.Kind, true);
+            SetAutonomyChoice(curAuto);
+            _banCookQuickBox.Visibility = key == "eat" ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void SetAutonomyChoice(bool autoOn)
+        {
+            _autonomyOn = autoOn;
+            if (!autoOn)
+            {
+                _btnRequire.Background = AppMeta.Brush("#FDECEC");
+                _btnRequire.Foreground = AppMeta.Brush("#D94352");
+                _btnRequire.BorderBrush = AppMeta.Brush("#D94352");
+                _btnRequire.BorderThickness = new Thickness(2);
+
+                _btnSuggest.Background = Brushes.White;
+                _btnSuggest.Foreground = AppMeta.Brush("#5F6B82");
+                _btnSuggest.BorderBrush = AppMeta.Brush("#D4DCEB");
+                _btnSuggest.BorderThickness = new Thickness(1);
+            }
+            else
+            {
+                _btnSuggest.Background = AppMeta.Brush("#E8F5E9");
+                _btnSuggest.Foreground = AppMeta.Brush("#1F9D68");
+                _btnSuggest.BorderBrush = AppMeta.Brush("#1F9D68");
+                _btnSuggest.BorderThickness = new Thickness(2);
+
+                _btnRequire.Background = Brushes.White;
+                _btnRequire.Foreground = AppMeta.Brush("#5F6B82");
+                _btnRequire.BorderBrush = AppMeta.Brush("#D4DCEB");
+                _btnRequire.BorderThickness = new Thickness(1);
+            }
+            var meta = AppMeta.GetTask(_selectedTask);
+            var item = AppMeta.AutonomyItems.FirstOrDefault(a => a.Key == meta.Kind);
+            if (item != null)
+            {
+                _autoHint.Text = autoOn ? item.DescOn : item.DescOff;
+                _autoHint.Foreground = AppMeta.Brush(autoOn ? "#5F6B82" : "#B83B4A");
             }
         }
 
@@ -326,6 +407,9 @@ namespace SimKitPanel
                 block["days"] = new[] { 1, 2, 3, 4, 5, 6, 0 }.Where(d => picked.Contains(d)).Select(d => (object)AppMeta.DayKeys[d]).ToList();
 
             ResultBlock = block;
+            ResultAutonomyKind = AppMeta.GetTask(_selectedTask).Kind;
+            ResultAutonomyOn = _autonomyOn;
+            ResultCookingOn = _selectedTask == "eat" ? (bool?)(_banCookQuickBox.IsChecked != true) : null;
             DialogResult = true;
             Close();
         }
@@ -335,36 +419,31 @@ namespace SimKitPanel
     {
         public Dictionary<string, object> ResultSchedSettings { get; private set; }
         public string ResultHotkey { get; private set; }
-        private readonly CheckBox _eatTable;
-        private readonly CheckBox _sleepBed;
+        public string ResultLanguage { get; private set; }
+        private readonly ComboBox _langBox;
         private readonly ComboBox _hotkey;
         private readonly ComboBox _every;
         private readonly ComboBox _giveUp;
 
-        public SettingsWindow(Window owner, Dictionary<string, object> schedCur, string curHotkey)
+        public SettingsWindow(Window owner, Dictionary<string, object> schedCur, string curHotkey, string curLang)
         {
             Owner = owner;
             var stack = new StackPanel { Margin = new Thickness(20, 14, 20, 18) };
 
-            _eatTable = new CheckBox
-            {
-                Content = "吃饭优先坐餐桌 (eat_at_table)",
-                IsChecked = JsonHelper.GetBool(schedCur, "eat_at_table", true),
-                FontFamily = UiFactory.MainFont, FontSize = 13, Margin = new Thickness(0, 0, 0, 10)
-            };
-            _sleepBed = new CheckBox
-            {
-                Content = "睡觉优先选床（有空床时禁止睡沙发/浴缸）",
-                IsChecked = JsonHelper.GetBool(schedCur, "sleep_in_bed", false),
-                FontFamily = UiFactory.MainFont, FontSize = 13, Margin = new Thickness(0, 0, 0, 14)
-            };
-            stack.Children.Add(_eatTable);
-            stack.Children.Add(_sleepBed);
-
             var grid = new Grid { Margin = new Thickness(0, 0, 0, 14) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(195) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            for (int i = 0; i < 3; i++) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) });
+            for (int i = 0; i < 4; i++) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
+
+            _langBox = new ComboBox { FontFamily = UiFactory.MainFont, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
+            int langIdx = 0;
+            for (int i = 0; i < AppMeta.Languages.Length; i++)
+            {
+                var l = AppMeta.Languages[i];
+                _langBox.Items.Add(new ComboBoxItem { Content = l.Item2, Tag = l.Item1 });
+                if (string.Equals(l.Item1, curLang, StringComparison.OrdinalIgnoreCase)) langIdx = i;
+            }
+            _langBox.SelectedIndex = langIdx;
 
             _hotkey = new ComboBox { ItemsSource = AppMeta.Hotkeys, SelectedItem = curHotkey, FontFamily = UiFactory.MonoFont, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
             if (_hotkey.SelectedItem == null) _hotkey.SelectedIndex = 0;
@@ -373,14 +452,15 @@ namespace SimKitPanel
             _giveUp = new ComboBox { ItemsSource = new[] { 3, 5, 6, 8, 10, 12 }, SelectedItem = JsonHelper.GetInt(schedCur, "give_up_after_failed_attempts", 6), FontFamily = UiFactory.MonoFont, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
             if (_giveUp.SelectedItem == null) _giveUp.SelectedIndex = 2;
 
-            AddRow(grid, 0, "游戏内唤起面板快捷键：", _hotkey);
-            AddRow(grid, 1, "日程检查频率（模拟分钟）：", _every);
-            AddRow(grid, 2, "失败最大重试次数：", _giveUp);
+            AddRow(grid, 0, "游戏内通知与菜单语言：", _langBox);
+            AddRow(grid, 1, "游戏内唤起面板快捷键：", _hotkey);
+            AddRow(grid, 2, "日程检查频率（模拟分钟）：", _every);
+            AddRow(grid, 3, "失败最大重试次数：", _giveUp);
             stack.Children.Add(grid);
 
             stack.Children.Add(new TextBlock
             {
-                Text = "提示：推荐在模拟人生 4 画面设置中开启「无边框全屏」，点击小人弹出面板零闪烁，按 Esc 关闭后自动切回游戏。",
+                Text = "提示：「在餐桌吃饭」「优先睡床」等活动行为偏好已独立放在日程表模块的「活动设置」页签中。",
                 FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"),
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14)
             });
@@ -390,15 +470,16 @@ namespace SimKitPanel
             cancel.IsCancel = true;
             cancel.Margin = new Thickness(0, 0, 10, 0);
             cancel.Click += (s, e) => { DialogResult = false; Close(); };
-            var save = UiFactory.MakeButton("保存设置", "#3B6EF5", "#FFFFFF", true, 20, 7);
+            var save = UiFactory.MakeButton("保存全局设置", "#3B6EF5", "#FFFFFF", true, 20, 7);
             save.IsDefault = true;
             save.Click += (s, e) =>
             {
+                var selLang = _langBox.SelectedItem as ComboBoxItem;
+                ResultLanguage = selLang != null ? selLang.Tag.ToString() : "zh_cn";
                 ResultHotkey = (_hotkey.SelectedItem ?? "ctrl+shift+m").ToString();
                 ResultSchedSettings = new Dictionary<string, object>
                 {
-                    { "eat_at_table", _eatTable.IsChecked == true },
-                    { "sleep_in_bed", _sleepBed.IsChecked == true },
+                    { "language", ResultLanguage },
                     { "menu_hotkey", ResultHotkey },
                     { "check_every_sim_minutes", (int)(_every.SelectedItem ?? 1) },
                     { "give_up_after_failed_attempts", (int)(_giveUp.SelectedItem ?? 6) },
@@ -410,7 +491,7 @@ namespace SimKitPanel
             foot.Children.Add(save);
             stack.Children.Add(foot);
 
-            UiFactory.MakeModalShell(this, "SimKit 全局设置", stack, 470);
+            UiFactory.MakeModalShell(this, "SimKit 全局设置", stack, 480);
         }
 
         private static void AddRow(Grid g, int row, string label, UIElement ctrl)

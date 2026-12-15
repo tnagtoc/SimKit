@@ -178,6 +178,46 @@ def run_tests():
         st2 = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
         assert r._start_eat(fake_sim, st2, give_up=6)
         assert pushed == [(202, 'fridge_GrabLeftovers')]
+
+        # 5. Forced sleep tests:
+        # (a) sleep_in_bed blocks sofa_Nap/bathtub_Nap, NEVER blocks sleep_Passive or SleepMixer_Dream!
+        config._config = copy.deepcopy(config.DEFAULT_CONFIG)
+        config._config['settings']['sleep_in_bed'] = True
+        autonomy_block._bed_cache = {'t': 9999999999.0, 'v': True}
+        r.states.clear()
+        assert autonomy_block.block_reason(make_aff('sofa_Nap'), fake_sim) is not None
+        assert autonomy_block.block_reason(make_aff('bathtub_Nap'), fake_sim) is not None
+        assert autonomy_block.block_reason(make_aff('sleep_Passive'), fake_sim) is None or 'prefer sleeping in a bed' not in autonomy_block.block_reason(make_aff('sleep_Passive'), fake_sim)
+        assert autonomy_block.block_reason(make_aff('SleepMixer_Dream'), fake_sim) is None or 'prefer sleeping in a bed' not in autonomy_block.block_reason(make_aff('SleepMixer_Dream'), fake_sim)
+
+        # (b) During REQUIRED sleep, autonomous skiing is BLOCKED while sleep_Passive/sim_Stand are ALLOWED!
+        r.states[101] = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+        ski_reason = autonomy_block.block_reason(make_aff('snowSports_Ski_Beginner'), fake_sim)
+        assert ski_reason is not None and 'required sleep' in ski_reason, ski_reason
+        assert autonomy_block.block_reason(make_aff('sleep_Passive'), fake_sim) is None
+        assert autonomy_block.block_reason(make_aff('SleepMixer_Dream'), fake_sim) is None
+        assert autonomy_block.block_reason(make_aff('sim_Stand'), fake_sim) is None
+
+        # (c) Double bed with 1 side occupied and 1 side free MUST be usable, skipping Butler/Child affordances!
+        pushed.clear()
+        part_busy = types.SimpleNamespace(id=3011, in_use=True)
+        part_free = types.SimpleNamespace(id=3012, in_use=False)
+        aff_butler = make_aff('bed_Sleep_Butler')
+        aff_child = make_aff('bed_Autonomous_DoubleBed_Sleep_Child')
+        aff_bed_sleep = make_aff('bed_sleep')
+        double_bed = FakeObj(301, 'bedDouble_Modern', [aff_butler, aff_child, aff_bed_sleep], in_use=True)
+        double_bed.parts = [part_busy, part_free]
+        game.lot_objects = lambda: [double_bed]
+        orig_ch = game.is_child
+        try:
+            game.is_child = lambda info: False
+            game.push = lambda sim, aff, obj: (pushed.append((getattr(obj, 'id', 0), aff.__name__)), aff is aff_bed_sleep)[1]
+            st_sl = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+            r._start_sleep(fake_sim, st_sl)
+            assert st_sl.status == 'queued', (st_sl.status, st_sl.note)
+            assert pushed == [(3012, 'bed_sleep')], pushed
+        finally:
+            game.is_child = orig_ch
     finally:
         game.lot_objects, game.inventory_objects, game.is_toddler, game.push = orig_lot, orig_inv, orig_tod, orig_push
 

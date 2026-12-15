@@ -50,6 +50,22 @@ namespace SimKitPanel
         public static readonly string[] DayCn = { "周日", "周一", "周二", "周三", "周四", "周五", "周六" };
         public static readonly string[] DayKeys = { "sun", "mon", "tue", "wed", "thu", "fri", "sat" };
         public static readonly string[] Hotkeys = { "ctrl+shift+m", "ctrl+shift+s", "ctrl+alt+s", "f9", "f10", "f11" };
+        public static readonly Tuple<string, string>[] Languages =
+        {
+            Tuple.Create("auto",  "自动跟随游戏 (Auto)"),
+            Tuple.Create("zh_cn", "简体中文"),
+            Tuple.Create("zh_tw", "繁體中文"),
+            Tuple.Create("en",    "English"),
+            Tuple.Create("ja",    "日本語"),
+            Tuple.Create("ko",    "한국어"),
+            Tuple.Create("fr",    "Français"),
+            Tuple.Create("de",    "Deutsch"),
+            Tuple.Create("es",    "Español"),
+            Tuple.Create("pt_br", "Português (Brasil)"),
+            Tuple.Create("ru",    "Русский"),
+            Tuple.Create("it",    "Italiano"),
+            Tuple.Create("pl",    "Polski"),
+        };
 
         public static readonly List<TaskMeta> Tasks = new List<TaskMeta>
         {

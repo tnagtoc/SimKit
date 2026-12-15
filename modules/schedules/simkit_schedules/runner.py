@@ -968,35 +968,87 @@ class Runner:
             return self._start_toddler_sleep(sim, st)
         self._start_sleep(sim, st)
 
-    def _start_sleep(self, sim, st):
-        cands = self._candidates('sleep')
-        if not cands:
-            st.status, st.note = 'waiting', 'no bed on this lot'
-            return
-        cands = sorted(cands, key=lambda c: (c[0], game.distance(sim, c[1])))
-        if config.settings().get('sleep_in_bed', False):
-            cands = sorted(cands, key=lambda c: (
-                0 if classify.is_bed_sleep_name(game.affordance_name(c[2])) else 1,
-                c[0], game.distance(sim, c[1])))
-        free = []
-        for rank, obj, aff in cands:
-            if game.in_use(obj):
+    def _is_valid_sleep_aff(self, sim, aff):
+        name = game.affordance_name(aff)
+        if not name or classify.is_noise_interaction(name) or classify.is_picker_affordance(aff):
+            return None
+        if classify.is_sleep_internal(name):
+            return None
+        low = name.lower()
+        # Filter out NPC-only / wrong-age / weird occult/dumpster sleep interactions
+        if any(bad in low for bad in ('butler', 'dumpster', 'hotsprings', 'fairyhome', 'mermaid', 'vampire_hibernate', 'coffin')):
+            return None
+        is_tod = game.is_toddler(sim.sim_info)
+        is_ch = game.is_child(sim.sim_info)
+        if classify.is_toddler_only_name(name) and not is_tod:
+            return None
+        toks = set(classify.tokens(name))
+        if 'child' in toks and not is_ch:
+            return None
+        r = self.classifier.rank(name, 'sleep')
+        if r is None:
+            return None
+        return r
+
+    def _sleep_candidates(self, sim):
+        """Prioritized free sleep targets: supports 2-sided double beds, filters Butler/Child/Toddler."""
+        prefer_bed = bool(config.settings().get('sleep_in_bed', False))
+        cands = []
+        seen = set()
+        for obj in game.lot_objects():
+            free_targets = game.free_bed_targets(obj)
+            if not free_targets:
                 continue
-            free.append((rank, obj, aff))
-        if not free:
+            for aff in game.object_affordances(obj, None):
+                r = self._is_valid_sleep_aff(sim, aff)
+                if r is None:
+                    continue
+                name = game.affordance_name(aff)
+                is_bed = classify.is_bed_sleep_name(name)
+                if prefer_bed and not is_bed and classify.is_non_bed_nap(name):
+                    continue
+                # Tier 0: real bed sleep; Tier 1: real bed nap; Tier 2: non-bed nap/sleep
+                low = name.lower()
+                is_nap = 'nap' in low and 'sleep' not in low
+                tier = (0 if not is_nap else 1) if is_bed else 2
+                # Prefer direct player-style bed_sleep over Autonomous-only variants
+                auto_pen = 1 if 'autonomous' in low else 0
+                dist = game.distance(sim, obj)
+                for tgt in free_targets:
+                    key = (getattr(tgt, 'id', id(tgt)), aff)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    cands.append((tier, auto_pen, r, dist, tgt, obj, aff))
+        cands.sort(key=lambda c: (c[0], c[1], c[2], c[3]))
+        return cands
+
+    def _start_sleep(self, sim, st):
+        if self._tick_no - st.failed_clear_tick >= 15:
+            st.failed_cands.clear()
+            st.failed_clear_tick = self._tick_no
+
+        cands = self._sleep_candidates(sim)
+        if not cands:
             st.status, st.note, st.bed_blocked = 'waiting', 'all beds are occupied', True
             return
         tries = 0
-        for _rank, obj, aff in free:
-            if tries >= MAX_PUSH_TRIES_PER_TICK:
+        for tier, _ap, _rank, _dist, tgt, obj, aff in cands:
+            cand_key = (getattr(tgt, 'id', id(tgt)), aff)
+            if cand_key in st.failed_cands:
+                continue
+            if tries >= MAX_EAT_SCAN_PER_TICK:
                 break
             tries += 1
-            if self._push(sim, aff, obj):
+            if self._push(sim, aff, tgt) or (tgt is not obj and self._push(sim, aff, obj)):
                 st.status, st.note, st.bed_blocked = 'queued', '', False
                 st.target_id = getattr(obj, 'id', None)
                 st.extra_affs.add(aff)
                 st.attempts = 0
+                log.info('pushed sleep: {} (tier {}) for {}'.format(
+                    game.affordance_name(aff), tier, game.sim_name(sim.sim_info)))
                 return
+            st.failed_cands.add(cand_key)
         st.attempts += 1
         st.status, st.note, st.bed_blocked = 'pending', 'the game refused the bed', True
 

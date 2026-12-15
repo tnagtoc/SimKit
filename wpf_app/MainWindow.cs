@@ -375,12 +375,14 @@ namespace SimKitPanel
         {
             var schedSettings = JsonHelper.EnsureDict(_schedulesView.Cfg, "settings");
             string curHk = JsonHelper.GetStr(_mgr.Hub, "menu_hotkey", "ctrl+shift+m");
-            var dlg = new SettingsWindow(this, schedSettings, curHk);
+            string curLang = JsonHelper.GetStr(_mgr.Hub, "language", JsonHelper.GetStr(schedSettings, "language", "zh_cn"));
+            var dlg = new SettingsWindow(this, schedSettings, curHk, curLang);
             if (dlg.ShowDialog() == true && dlg.ResultSchedSettings != null)
             {
                 foreach (var kv in dlg.ResultSchedSettings) schedSettings[kv.Key] = kv.Value;
                 _schedulesView.SaveConfig("全局设置已保存并同步");
                 _mgr.Hub["menu_hotkey"] = dlg.ResultHotkey;
+                _mgr.Hub["language"] = dlg.ResultLanguage;
                 _mgr.SaveHub();
             }
         }

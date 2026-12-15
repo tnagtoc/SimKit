@@ -147,13 +147,23 @@ def block_reason(affordance, sim, instance=None):
     except Exception:
         pass
     runner = _runner()
+    aff_name = game.affordance_name(affordance)
     if sim is not None:
         try:
+            # Fix: sleep_in_bed ONLY blocks explicit non-bed nap spots (sofa/chair/bathtub/etc.),
+            # NEVER sleep_Passive or SleepMixer_Dream!
             if config.settings().get('sleep_in_bed', False):
-                cats0 = categories(affordance, instance=instance)
-                if ('sleep' in cats0 and not classify.is_bed_sleep_name(game.affordance_name(affordance))
-                        and _bed_free_cache()):
+                if classify.is_non_bed_nap(aff_name) and 'sleep' in categories(affordance, instance=instance) and _bed_free_cache():
                     return 'SimSchedules: prefer sleeping in a bed'
+        except Exception:
+            pass
+        # Fix: During a REQUIRED sleep block, block ALL autonomous non-sleep/non-posture distractions
+        # (such as skiing, computer, dancing, TV) so Sims stay in bed / go to bed instead of wandering off!
+        try:
+            if runner.in_required_sleep(sim.sim_id):
+                cats_req = categories(affordance, instance=instance)
+                if 'sleep' not in cats_req and not classify.is_sleep_internal(aff_name) and not classify.is_posture_or_routing(aff_name):
+                    return 'SimSchedules: required sleep - staying in bed'
         except Exception:
             pass
     if not runner.any_autonomy_limits or sim is None:
@@ -281,12 +291,19 @@ except Exception:
 
 
 def backstop(sims):
-    """Second line of defence: cancel any autonomous blocked activity (including quick meals / yogurt)
-    that slipped past _test."""
+    """Second line of defence: cancel any autonomous blocked activity (including quick meals / yogurt,
+    and autonomous distractions like skiing during required sleep) that slipped past _test."""
+    try:
+        from simkit_core import registry
+        if not registry.is_module_enabled('schedules'):
+            return
+    except Exception:
+        pass
     runner = _runner()
     if not runner.any_autonomy_limits:
         return
     for sim in sims:
+        req_sleep = runner.in_required_sleep(sim.sim_id)
         for si, _running in game.sim_interactions(sim):
             if not game.is_autonomous(si):
                 continue
@@ -294,7 +311,7 @@ def backstop(sims):
             if not aff:
                 continue
             cats = categories(aff, instance=si)
-            if not cats:
+            if not cats and not req_sleep:
                 continue
             reason = block_reason(aff, sim, instance=si)
             if reason:

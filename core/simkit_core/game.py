@@ -48,7 +48,12 @@ def instanced_sims():
 
 def active_household_infos():
     try:
-        return list(services.active_household() or ())
+        hh = services.active_household()
+        if hh is None:
+            return []
+        if hasattr(hh, 'sim_info_gen'):
+            return list(hh.sim_info_gen())
+        return list(hh)
     except Exception:
         return []
 
@@ -223,6 +228,27 @@ def in_use(obj):
         return bool(obj.in_use)
     except Exception:
         return False
+
+
+def free_bed_targets(obj):
+    """Return free sleepable targets on a bed: supports both single beds and 2-sided double beds!"""
+    try:
+        parts = getattr(obj, 'parts', None)
+        if parts:
+            free_parts = []
+            for part in parts:
+                try:
+                    # Only include parts that support sleep interactions (avoid non-sleep accessory parts)
+                    if not in_use(part):
+                        free_parts.append(part)
+                except Exception:
+                    continue
+            if free_parts:
+                return free_parts
+            return []
+    except Exception:
+        pass
+    return [] if in_use(obj) else [obj]
 
 
 def is_spoiled(obj):

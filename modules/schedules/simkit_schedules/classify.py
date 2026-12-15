@@ -275,6 +275,33 @@ def is_bed_sleep_name(name):
     return ('bed' in toks) or ('crib' in toks)
 
 
+def is_sleep_internal(name):
+    """True for internal sleep mixers/postures (sleep_Passive, SleepMixer_Dream, etc.) that MUST NOT be blocked by sleep_in_bed."""
+    low = (name or '').lower()
+    return any(w in low for w in ('sleep_passive', 'sleepmixer', 'dream', 'presleep', 'pre_sleep', 'bed_posture', 'posture_bed'))
+
+
+def is_non_bed_nap(name):
+    """True ONLY for explicit non-bed nap/sleep spots (sofa, chair, bathtub, dumpster, hot springs, etc.)."""
+    if is_sleep_internal(name) or is_bed_sleep_name(name):
+        return False
+    low = (name or '').lower()
+    return any(w in low for w in ('sofa', 'couch', 'chair', 'bench', 'bathtub', 'dumpster',
+                                  'hotsprings', 'lounger', 'tent', 'bush', 'fairyhome', 'floor', 'ground'))
+
+
+def is_posture_or_routing(name):
+    """True for internal Sims 4 posture/routing/stand/carry/sleep transitions that must stay allowed during required sleep."""
+    low = (name or '').lower()
+    if not low:
+        return True
+    return any(w in low for w in (
+        'stand', 'posture', 'gohere', 'go_here', 'terrain-go', 'route', 'carry',
+        'putdown', 'put_down', 'idle', 'wakeup', 'wake_up', 'getout', 'get_out',
+        'sleep', 'bed', 'crib', 'sit', 'elevator', 'stair', 'portal', 'door', 'ladder',
+    ))
+
+
 def is_leftovers_name(name):
     low = (name or '').lower()
     return 'leftover' in low
