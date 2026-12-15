@@ -73,7 +73,7 @@ namespace SimKitPanel
                 GlassFrameThickness = new Thickness(0), ResizeBorderThickness = new Thickness(7)
             });
 
-            var appIcon = IconStore.Get("menu.png");
+            var appIcon = IconStore.Get("simkit_app.png") ?? IconStore.Get("menu.png");
             if (appIcon != null) Icon = appIcon;
 
             _railCollapsed = JsonHelper.GetBool(_mgr.Hub, "rail_collapsed", false);
@@ -201,8 +201,8 @@ namespace SimKitPanel
             dock.Children.Add(midRight);
 
             var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var logo = IconStore.Get("menu.png");
-            if (logo != null) brand.Children.Add(new Image { Source = logo, Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0) });
+            var logo = IconStore.Get("simkit_app.png") ?? IconStore.Get("menu.png");
+            if (logo != null) brand.Children.Add(new Image { Source = logo, Width = 30, Height = 30, Margin = new Thickness(0, 0, 10, 0) });
             brand.Children.Add(new TextBlock { Text = "SimKit", FontFamily = UiFactory.MainFont, FontSize = 16.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center });
             brand.Children.Add(new TextBlock { Text = "  模拟人生 4 模块化模组中心", FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center });
             dock.Children.Add(brand);

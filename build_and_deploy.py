@@ -50,10 +50,12 @@ def sha256_file(path):
 
 def build_ico():
     from PIL import Image
-    src = os.path.join(ICONS_DIR, 'menu.png')
+    src = os.path.join(ICONS_DIR, 'simkit_app.png')
+    if not os.path.isfile(src):
+        src = os.path.join(ICONS_DIR, 'menu.png')
     ico = os.path.join(ICONS_DIR, 'app.ico')
     im = Image.open(src).convert('RGBA')
-    im.save(ico, format='ICO', sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
+    im.save(ico, format='ICO', sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     return ico
 
 
