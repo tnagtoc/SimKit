@@ -441,6 +441,25 @@ def run_tests():
                     st_req_sh85 = runner.TaskState((1, 3, 10, 'shower', 'require'), 'shower', 0, 'Schedule 1', 'require')
                     r._handle_shower(fake_sim, st_req_sh85, running=[], queued=[], give_up=6)
                     assert st_req_sh85.status != 'skipped'
+
+                    # 12. generic_CribSleep (infant crib) must NEVER be pushed for non-infants (child/teen/adult),
+                    # and if a queued bed fails/drops before running, failed_cands records it so next bed is tried!
+                    crib_aff = make_aff('generic_CribSleep')
+                    crib_obj = FakeObj(501, 'object_crib_Modern', [crib_aff])
+                    assert r._is_valid_sleep_aff(fake_sim, crib_aff, obj=crib_obj) is None
+
+                    bed_a = FakeObj(502, 'bedSingle_A', [aff_bed_sleep], in_use=False)
+                    bed_b = FakeObj(503, 'bedSingle_B', [aff_bed_sleep], in_use=False)
+                    game.lot_objects = lambda: [crib_obj, bed_a, bed_b]
+                    pushed.clear()
+                    game.need_percent = lambda s, t: 0.20
+                    game.push = lambda sim, aff, obj: (pushed.append((getattr(obj, 'id', 0), aff.__name__)), True)[1]
+                    st_retry = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+                    r._start_sleep(fake_sim, st_retry)
+                    assert pushed[-1] == (502, 'bed_sleep'), pushed
+                    # Simulate bed_a dropping from queue before running -> next retry MUST try bed_b (503)!
+                    r._handle_sleep_idle(fake_sim, st_retry, was_active=True)
+                    assert pushed[-1] == (503, 'bed_sleep'), pushed
                 finally:
                     game.motive_percent = orig_motive
             finally:

@@ -45,6 +45,8 @@ class TaskState:
         self.mode = mode
         self.status = 'pending'
         self.target_id = None
+        self.target_part_id = None
+        self.last_cand_key = None
         self.attempts = 0
         self.note = ''
         self.si = None
@@ -984,8 +986,15 @@ class Runner:
             if pct is not None and pct >= NEED_FULL:
                 st.status, st.note = 'skipped', 'not tired'
                 return
-        if st.status == 'running':
+        # If a queued sleep interaction dropped BEFORE ever running (e.g. blocked bed side or invalid part),
+        # remember that candidate as failed so we immediately try a different bed/part/sofa instead of looping!
+        if was_active and st.status == 'queued' and st.last_cand_key is not None:
+            st.failed_cands.add(st.last_cand_key)
+            st.last_cand_key = None
+        if st.status in ('running', 'queued'):
             st.status = 'pending'
+        st.target_id = None
+        st.target_part_id = None
         if self._is_helper_for_other(sim.sim_id):
             st.status, st.note = 'waiting', 'putting a toddler to bed'
             return
@@ -1009,18 +1018,27 @@ class Runner:
             return self._start_toddler_sleep(sim, st)
         self._start_sleep(sim, st)
 
-    def _is_valid_sleep_aff(self, sim, aff):
+    def _is_valid_sleep_aff(self, sim, aff, obj=None):
         name = game.affordance_name(aff)
         if not name or classify.is_noise_interaction(name) or classify.is_picker_affordance(aff):
             return None
         if classify.is_sleep_internal(name):
             return None
         low = name.lower()
-        # Filter out NPC-only / wrong-age / weird occult/dumpster sleep interactions
-        if any(bad in low for bad in ('butler', 'dumpster', 'hotsprings', 'fairyhome', 'mermaid', 'vampire_hibernate', 'coffin')):
+        # Filter out infant cribs, bassinets, pet beds, NPC-only / occult / dumpster sleep interactions!
+        if any(bad in low for bad in (
+            'crib', 'bassinet', 'cradle', 'infant', 'petbed', 'pet_bed',
+            'butler', 'dumpster', 'hotsprings', 'fairyhome', 'mermaid', 'vampire_hibernate', 'coffin',
+        )):
             return None
         is_tod = game.is_toddler(sim.sim_info)
         is_ch = game.is_child(sim.sim_info)
+        if obj is not None:
+            obj_nm = (getattr(getattr(obj, 'definition', None), 'name', '') or '').lower()
+            if any(bad in obj_nm for bad in ('crib', 'bassinet', 'cradle', 'infant', 'petbed', 'pet_bed')):
+                return None
+            if 'toddler' in obj_nm and not is_tod:
+                return None
         if classify.is_toddler_only_name(name) and not is_tod:
             return None
         toks = set(classify.tokens(name))
@@ -1033,21 +1051,53 @@ class Runner:
 
     def _sleep_candidates(self, sim):
         """Prioritized free sleep targets:
-        - Tier 0: Completely unoccupied bed (sleep)
-        - Tier 1: Occupied double bed shared ONLY with romantic partner/spouse (or unoccupied bed nap)
-        - Tier 2: Sofa / chair / tent fallback when no free bed is available
-        - Tier 3: Bathtub fallback"""
+        - Tier 0: Completely unoccupied & unclaimed bed (sleep, pushed on bed obj itself so Sims 4 picks best side)
+        - Tier 1: Occupied/claimed double bed shared ONLY with romantic partner/spouse
+        - Tier 2: Unoccupied bed nap
+        - Tier 3: Sofa / chair / tent fallback when no free bed is available
+        - Tier 4: Bathtub fallback"""
         prefer_bed = bool(config.settings().get('sleep_in_bed', False))
+        # Track beds currently claimed by other Sims who are already walking to / sleeping in them
+        claimed = {}
+        for other_sid, other_st in self.states.items():
+            if other_sid == sim.sim_id:
+                continue
+            if other_st.task == 'sleep' and other_st.status in ('queued', 'running') and other_st.target_id is not None:
+                claimed.setdefault(other_st.target_id, []).append((other_sid, other_st.target_part_id))
+
         cands = []
         seen = set()
         for obj in game.lot_objects():
-            free_targets, is_shared = game.free_bed_targets(obj, sim=sim)
-            if not free_targets:
-                continue
+            oid = getattr(obj, 'id', None)
+            claimers = claimed.get(oid, [])
             for aff in game.object_affordances(obj, None):
-                r = self._is_valid_sleep_aff(sim, aff)
+                r = self._is_valid_sleep_aff(sim, aff, obj=obj)
                 if r is None:
                     continue
+                free_targets, is_shared = game.free_bed_targets(obj, sim=sim, aff=aff)
+                if not free_targets:
+                    continue
+                # If another Sim is already walking to this unoccupied bed, check if we can share it (spouse double bed only!)
+                if claimers and not is_shared:
+                    parts = getattr(obj, 'parts', None) or ()
+                    sleep_parts = [p for p in parts if not game.in_use(p) and game.part_supports_affordance(p, aff)]
+                    claimed_parts = {cp for _csid, cp in claimers if cp is not None}
+                    all_partners = True
+                    for csid, _cp in claimers:
+                        other_sim = self._sim_by_id(csid)
+                        if other_sim is None or not game.is_romantic_partner(sim, other_sim):
+                            all_partners = False
+                            break
+                    if all_partners and len(sleep_parts) >= 2:
+                        avail = [p for p in sleep_parts if getattr(p, 'id', id(p)) not in claimed_parts]
+                        if not avail:
+                            continue
+                        free_targets = avail
+                        is_shared = True
+                    else:
+                        # Single bed or non-romantic claimer -> don't collide on the same bed!
+                        continue
+
                 name = game.affordance_name(aff)
                 is_bed = classify.is_bed_sleep_name(name)
                 if is_shared and not is_bed:
@@ -1077,7 +1127,7 @@ class Runner:
         return cands
 
     def _start_sleep(self, sim, st):
-        if self._tick_no - st.failed_clear_tick >= 5:
+        if self._tick_no - st.failed_clear_tick >= 30:
             st.failed_cands.clear()
             st.failed_clear_tick = self._tick_no
 
@@ -1085,21 +1135,28 @@ class Runner:
         if not cands:
             st.status, st.note, st.bed_blocked = 'waiting', 'all beds are occupied', True
             return
+        # If every candidate has failed once, clear failed_cands once so we can retry fresh
+        avail = [c for c in cands if (getattr(c[4], 'id', id(c[4])), c[6]) not in st.failed_cands]
+        if not avail and st.failed_cands:
+            st.failed_cands.clear()
+            st.failed_clear_tick = self._tick_no
+            avail = cands
         tries = 0
-        for tier, _ap, _rank, _dist, tgt, obj, aff in cands:
+        for tier, _ap, _rank, _dist, tgt, obj, aff in avail:
             cand_key = (getattr(tgt, 'id', id(tgt)), aff)
-            if cand_key in st.failed_cands:
-                continue
             if tries >= MAX_EAT_SCAN_PER_TICK:
                 break
             tries += 1
             if self._push(sim, aff, tgt) or (tgt is not obj and self._push(sim, aff, obj)):
                 st.status, st.note, st.bed_blocked = 'queued', '', False
                 st.target_id = getattr(obj, 'id', None)
+                st.target_part_id = getattr(tgt, 'id', None) if tgt is not obj else None
+                st.last_cand_key = cand_key
                 st.extra_affs.add(aff)
                 st.attempts = 0
-                log.info('pushed sleep: {} (tier {}) for {}'.format(
-                    game.affordance_name(aff), tier, game.sim_name(sim.sim_info)))
+                obj_nm = getattr(getattr(obj, 'definition', None), 'name', '') or ''
+                log.info('pushed sleep: {} on {} (tier {}) for {}'.format(
+                    game.affordance_name(aff), obj_nm, tier, game.sim_name(sim.sim_info)))
                 return
             st.failed_cands.add(cand_key)
         st.attempts += 1

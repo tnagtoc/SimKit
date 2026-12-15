@@ -339,20 +339,22 @@ def bed_users(obj):
     return []
 
 
-def free_bed_targets(obj, sim=None):
-    """Return (targets, is_shared) for a bed/furniture:
-    - Completely unoccupied bed -> ([obj] or free parts, False)
-    - Occupied double bed -> ONLY returns the free side if `sim` is a romantic partner/spouse of the sleeper!
-      Non-romantic Sims NEVER share an occupied double bed."""
-    if not in_use(obj):
+def part_supports_affordance(part, aff):
+    fn = getattr(part, 'supports_affordance', None)
+    if callable(fn):
         try:
-            parts = getattr(obj, 'parts', None)
-            if parts:
-                free_parts = [p for p in parts if not in_use(p)]
-                if free_parts:
-                    return free_parts, False
+            return bool(fn(aff))
         except Exception:
             pass
+    return True
+
+
+def free_bed_targets(obj, sim=None, aff=None):
+    """Return (targets, is_shared) for a bed/furniture:
+    - Completely unoccupied bed -> ([obj], False) so Sims 4 natively resolves the best routable side/part!
+    - Occupied double bed -> ONLY returns unoccupied parts that support `aff` if `sim` is a romantic partner/spouse
+      of the current sleeper! Non-romantic Sims NEVER share an occupied double bed."""
+    if not in_use(obj):
         return [obj], False
 
     # Object is currently in use: only allow sharing a 2-sided double bed with a romantic partner!
@@ -362,7 +364,7 @@ def free_bed_targets(obj, sim=None):
         parts = getattr(obj, 'parts', None)
         if not parts:
             return [], False
-        free_parts = [p for p in parts if not in_use(p)]
+        free_parts = [p for p in parts if not in_use(p) and (aff is None or part_supports_affordance(p, aff))]
         if not free_parts:
             return [], False
         users = [u for u in bed_users(obj) if getattr(u, 'sim_id', None) != getattr(sim, 'sim_id', None)]
