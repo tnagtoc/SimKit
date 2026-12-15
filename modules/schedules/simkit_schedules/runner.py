@@ -1,0 +1,1542 @@
+"""Runs every Sim minute (by default): works out each Sim's scheduled task and makes it happen."""
+import weakref
+
+import alarms
+import date_and_time
+import services
+
+from simkit_core import game, log
+from simkit_schedules import classify, config, i18n, schedule, store, work
+
+MAX_PUSH_TRIES_PER_TICK = 4
+MAX_EAT_SCAN_PER_TICK = 12
+MAX_EAT_PUSHES_PER_TICK = 4
+NEED_FULL = 0.8
+NEED_LOW = 0.3
+STUCK_TICKS = 20
+
+# Tasks that make sense to carry over if missed; sleep is strictly time-windowed so NEVER carries over.
+CARRYABLE_TASKS = frozenset({'eat', 'shower', 'homework', 'work'})
+
+_GRAB_SERVING_HINTS = (
+    'grab_serving',
+    'grabserving',
+    'generic_food_grab',
+    'grab_plate',
+    'grabplate',
+    'wafflemaker_grab',
+    'pressurecooker_grabserving',
+    'buffettable_grab',
+)
+
+
+def _ordinal(n):
+    return '{}{}'.format(n, {1: 'st', 2: 'nd', 3: 'rd'}.get(n if n < 20 else n % 10, 'th'))
+
+
+class TaskState:
+
+    def __init__(self, key, task, order, sched_name, mode):
+        self.key = key
+        self.task = task
+        self.sched_name = sched_name
+        self.order = order
+        self.mode = mode
+        self.status = 'pending'
+        self.target_id = None
+        self.attempts = 0
+        self.note = ''
+        self.si = None
+        self.extra_affs = set()
+        self.failed_cands = set()
+        self.failed_clear_tick = 0
+        self.helper_id = None
+        self.stuck_sig = None
+        self.stuck_ticks = 0
+        self.toddler_last_name = ''
+        self.toddler_bath_stage = False
+        self.toddler_bath_done = False
+        self.bed_blocked = False
+        self.own_meal_done = False
+        self.feed_affs = set()
+        self.feeding_id = None
+        self.feed_attempts = 0
+        self.work_sent = False
+
+
+class ShowerLine:
+    """Who showers where, and in which order."""
+
+    def __init__(self):
+        self.lines = {}
+
+    def clear(self):
+        self.lines.clear()
+
+    def remove(self, sim_id):
+        for oid in list(self.lines):
+            line = self.lines[oid]
+            if sim_id in line:
+                line.remove(sim_id)
+            if not line:
+                del self.lines[oid]
+
+    def line_of(self, sim_id):
+        for oid, line in self.lines.items():
+            if sim_id in line:
+                return oid, line.index(sim_id)
+        return None, None
+
+    def join(self, sim_id, shower_ids, distance=lambda oid: 0.0):
+        self.remove(sim_id)
+        if not shower_ids:
+            return None
+        best = min(shower_ids, key=lambda oid: (len(self.lines.get(oid, ())), distance(oid)))
+        self.lines.setdefault(best, []).append(sim_id)
+        return best
+
+    def move_to_empty(self, sim_id, shower_ids):
+        for oid in shower_ids:
+            if not self.lines.get(oid):
+                self.remove(sim_id)
+                self.lines[oid] = [sim_id]
+                return oid
+        return None
+
+    def held_for(self, shower_id):
+        line = self.lines.get(shower_id)
+        if line:
+            return line[0]
+        return None
+
+
+class Runner:
+
+    def __init__(self):
+        self.alarm = None
+        self.states = {}
+        self._finished = {}
+        self._pushed_sis = weakref.WeakSet()
+        self._carry = {}
+        self._tick_no = 0
+        self._player_cook = {}
+        self._stale_q = {}
+        self._sched_by_id = {}
+        self.showers = ShowerLine()
+        self.schedules = []
+        self.errors = []
+        self.any_autonomy_limits = False
+        self._by_id = {}
+        self._by_name = {}
+        self._dirty = False
+        self.classifier = classify.Classifier(config.DEFAULT_CONFIG['keywords'])
+        self._order = 0
+        self._tick_cache = {}
+        self._notified = set()
+        self._logged = set()
+
+    def _is_pushed(self, si):
+        try:
+            return si in self._pushed_sis
+        except TypeError:
+            return False
+
+    def _mark_pushed(self, si):
+        try:
+            self._pushed_sis.add(si)
+        except TypeError:
+            pass
+
+    def reload(self, from_disk=True):
+        """Re-read the schedules: from the file (game start / hot-reload), or from memory."""
+        if from_disk:
+            cfg, err = config.load()
+        else:
+            cfg = config.get()
+            err = None
+        self.states = {}
+        self._finished = {}
+        self._carry = {}
+        self._player_cook = {}
+        self._stale_q = {}
+        self.showers.clear()
+        if from_disk:
+            self._pushed_sis = weakref.WeakSet()
+        else:
+            try:
+                for sim in game.instanced_sims():
+                    for si, is_running in list(game.sim_interactions(sim)):
+                        if not is_running and self._is_pushed(si):
+                            game.cancel(si, 'SimSchedules: settings changed')
+            except Exception:
+                pass
+        self.schedules, self.errors = schedule.parse_schedules(cfg.get('schedules'))
+        self._sched_by_id = {s.id: s for s in self.schedules}
+        self._by_id = {}
+        self._by_name = {}
+        for s in self.schedules:
+            for mid in s.member_ids:
+                self._by_id.setdefault(mid, []).append(s)
+            for n in s.member_names:
+                self._by_name.setdefault(n, []).append(s)
+        self.any_autonomy_limits = any(s.enabled and s.blocked_categories() for s in self.schedules)
+        if err:
+            self.errors.insert(0, err)
+        self.classifier = classify.Classifier(cfg.get('keywords', {}))
+        try:
+            i18n.set_language(cfg.get('settings', {}).get('language', 'auto'))
+        except Exception:
+            pass
+        try:
+            from simkit_schedules import autonomy_block
+            autonomy_block.clear_cache()
+        except Exception:
+            pass
+        try:
+            from simkit_schedules import eat_table
+            eat_table.apply(bool(cfg.get('settings', {}).get('eat_at_table', False)))
+        except Exception:
+            pass
+        try:
+            from simkit_core import hotkey
+            hotkey.HOTKEY.configure()
+        except Exception:
+            pass
+        for e in self.errors:
+            log.info('config problem: ' + e)
+        log.info('loaded {} schedule(s)'.format(len(self.schedules)))
+        try:
+            from simkit_core import external_ui
+            external_ui.write_live_state(force=True)
+        except Exception:
+            pass
+        return self.errors
+
+    def start(self):
+        self.stop()
+        self.showers.clear()
+        for st in self.states.values():
+            st.target_id = None
+        minutes = max(1, int(config.settings().get('check_every_sim_minutes', 1)))
+        self.alarm = alarms.add_alarm(self, date_and_time.create_time_span(minutes=minutes), self._on_alarm, repeating=True)
+        log.info('started; checking every {} Sim minute(s)'.format(minutes))
+
+    def stop(self):
+        if self.alarm is not None:
+            try:
+                alarms.cancel_alarm(self.alarm)
+            except Exception:
+                pass
+            self.alarm = None
+
+    def _on_alarm(self, _handle):
+        try:
+            self.tick()
+        except Exception:
+            log.error('tick failed')
+
+    def schedules_for(self, sim):
+        """All schedules this Sim belongs to, in the order they are listed."""
+        name = game.sim_name(sim.sim_info)
+        norm = schedule.norm_name(name)
+        out = []
+        by_name = False
+        for s in self.schedules:
+            if sim.sim_id in s.member_ids:
+                out.append(s)
+            elif norm in s.member_names:
+                out.append(s)
+                by_name = True
+        if by_name and store.fill_member_id(config.get(), sim.sim_id, name):
+            self._dirty = True
+        return out
+
+    def schedule_for(self, sim):
+        ss = self.schedules_for(sim)
+        return ss[0] if ss else None
+
+    def quick_meals_allowed(self, sim):
+        """True only if NO enabled schedule for this Sim turns off cooking autonomy."""
+        for sch in self.schedules_for(sim):
+            if sch.enabled and not sch.autonomy_on('cooking'):
+                return False
+        return True
+
+    def active_category(self, sim_id):
+        st = self.states.get(sim_id)
+        if st and st.status not in ('done', 'skipped', 'cancelled', 'gave_up'):
+            return st.task
+        return None
+
+    def in_required_sleep(self, sim_id):
+        st = self.states.get(sim_id)
+        return bool(st and st.task == 'sleep' and st.mode == 'require' and st.status not in ('done', 'skipped', 'cancelled'))
+
+    def shower_held_for(self, obj_id):
+        return self.showers.held_for(obj_id)
+
+    def _sim_by_id(self, sim_id):
+        for sim in game.instanced_sims():
+            if sim.sim_id == sim_id:
+                return sim
+        return None
+
+    def note_player_cook(self, sim_id):
+        self._player_cook[sim_id] = getattr(self, '_tick_no', 0)
+
+    def player_cook_recent(self, sim_id, window=8):
+        t = self._player_cook.get(sim_id)
+        if t is None:
+            return False
+        return (getattr(self, '_tick_no', 0) - t) <= window
+
+    def tick(self):
+        # Hot-reload config immediately if edited in the external desktop UI
+        if config.has_disk_changed():
+            log.info('detected config change on disk; reloading')
+            self.reload(from_disk=True)
+
+        self._tick_cache = {}
+        self._tick_no = getattr(self, '_tick_no', 0) + 1
+        settings = config.settings()
+        now = services.time_service().sim_now
+        minute = now.hour() * 60 + now.minute()
+        dow = int(now.day())
+        abs_day = int(now.absolute_days())
+        enabled = settings.get('schedules_enabled', True)
+        finished_status = ('done', 'skipped', 'cancelled', 'gave_up')
+        self._eat_budget = MAX_EAT_PUSHES_PER_TICK
+        work_list = []
+        new_blocks = {}
+
+        for sim in game.instanced_sims():
+            sid = sim.sim_id
+            scheds = self.schedules_for(sim)
+            st = self.states.get(sid)
+            if st is not None and st.status in finished_status:
+                self._finished.setdefault(sid, set()).add(st.key)
+                if self._is_carry_key(st.key):
+                    self._drop_carry(sid, st.key)
+            if (st is not None and st.status not in finished_status and not self._is_carry_key(st.key)
+                    and not self._block_active_now(scheds, st.key, dow, minute, abs_day)):
+                if self._can_carry(st, scheds):
+                    self._remember_carry(sim, st)
+                    st.key = (st.key[0], ('carry', st.key[1]), st.key[2], st.key[3], st.key[4])
+
+            entry, bd, mode, chosen = None, None, None, None
+            weak_choice = None
+            if enabled and scheds:
+                fin = self._finished.get(sid, ())
+                done_search = False
+                for sch in scheds:
+                    if not sch.enabled:
+                        continue
+                    for cand, cbd in sch.active_blocks(dow, minute, abs_day):
+                        kind = schedule.TASK_KIND.get(cand.task)
+                        auto_on = sch.autonomy_on(kind) if kind else True
+                        cmode = 'suggest' if auto_on else 'require'
+                        ckey = (sch.id, cand.index, cbd, cand.task, cmode)
+                        if ckey in fin:
+                            continue
+                        if cmode == 'require':
+                            entry, bd, mode, chosen = cand, cbd, cmode, sch
+                            weak_choice = None
+                            done_search = True
+                            break
+                        if weak_choice is None:
+                            weak_choice = (cand, cbd, cmode, sch)
+                    if done_search:
+                        break
+                if entry is None and weak_choice is not None:
+                    entry, bd, mode, chosen = weak_choice
+
+            key = None
+            task = None
+            chosen_name = None
+            if enabled and scheds:
+                fin = self._finished.get(sid, ())
+                # CRITICAL FIX: An active 'require' block right now ALWAYS beats stale carried-over blocks!
+                if entry is not None and mode == 'require':
+                    key = (chosen.id, entry.index, bd, entry.task, mode)
+                    task = entry.task
+                    chosen_name = chosen.name
+                else:
+                    req = None
+                    for ce in list(self._carry.get(sid, [])):
+                        csid, cidx, cbd, ctask, cname, cmode = ce
+                        if cmode != 'require' or ctask not in CARRYABLE_TASKS:
+                            continue
+                        sch = self._sched_by_id.get(csid)
+                        if sch is None or not sch.enabled or not getattr(sch, 'required_carry', False):
+                            continue
+                        ckey = (csid, ('carry', cidx), cbd, ctask, 'require')
+                        if ckey in fin:
+                            continue
+                        req = (ckey, ctask, cname, 'require', sch)
+                        break
+                    if req is not None:
+                        key, task, chosen_name, mode, chosen = req
+                    elif entry is not None:
+                        key = (chosen.id, entry.index, bd, entry.task, mode)
+                        task = entry.task
+                        chosen_name = chosen.name
+                    else:
+                        for ce in list(self._carry.get(sid, [])):
+                            csid, cidx, cbd, ctask, cname, cmode = ce
+                            if cmode != 'suggest' or ctask not in CARRYABLE_TASKS:
+                                continue
+                            sch = self._sched_by_id.get(csid)
+                            if sch is None or not sch.enabled or not getattr(sch, 'carry_over', True):
+                                continue
+                            ckey = (csid, ('carry', cidx), cbd, ctask, 'suggest')
+                            if ckey in fin:
+                                continue
+                            key, task, chosen_name, mode, chosen = ckey, ctask, cname, 'suggest', sch
+                            break
+
+            if st is not None and st.key != key:
+                self._end_block(sim, st)
+                del self.states[sid]
+                st = None
+            if key is None:
+                continue
+            if st is None:
+                if not self._is_carry_key(key):
+                    self._drop_carry_task(sid, chosen.id, task)
+                st = TaskState(key, task, self._order, chosen_name, mode)
+                self._order += 1
+                self.states[sid] = st
+                new_blocks[key] = (chosen_name, task)
+            work_list.append((st.order, sid, sim, st))
+
+        work_list.sort(key=lambda w: (w[0], w[1]))
+        for sid in [s for s, st in self.states.items() if st.key[2] < abs_day - 2]:
+            self.showers.remove(sid)
+            del self.states[sid]
+        for sid in list(self._finished):
+            keep = {k for k in self._finished[sid] if k[2] >= abs_day - 2}
+            if keep:
+                self._finished[sid] = keep
+            else:
+                del self._finished[sid]
+        for sid in list(self._carry):
+            keep = [ce for ce in self._carry[sid] if ce[2] >= abs_day - 2]
+            if keep:
+                self._carry[sid] = keep
+            else:
+                del self._carry[sid]
+
+        here = {sid for _, sid, _, st in work_list if st.task == 'shower'}
+        for line in list(self.showers.lines.values()):
+            for sid in list(line):
+                if sid not in here:
+                    self.showers.remove(sid)
+        self._plan_showers(work_list)
+
+        for _, sid, sim, st in work_list:
+            try:
+                self._handle(sim, st, settings)
+                self._watchdog(sim, st)
+            except Exception:
+                log.error('failed handling {} for {}'.format(st.task, game.sim_name(sim.sim_info)))
+
+        try:
+            self._stale_queue_watchdog()
+        except Exception:
+            pass
+
+        for key, (sname, task) in new_blocks.items():
+            if key not in self._notified:
+                self._notified.add(key)
+                self._notify_start(sname, task)
+
+        if self._dirty:
+            self._dirty = False
+            try:
+                config.save()
+            except Exception:
+                log.error('could not save config')
+
+        try:
+            from simkit_schedules import autonomy_block
+            autonomy_block.backstop(game.instanced_sims())
+        except Exception:
+            game.warn_once('backstop', 'autonomy backstop failed')
+
+        try:
+            from simkit_core import external_ui
+            external_ui.write_live_state()
+        except Exception:
+            pass
+
+    def _notify_start(self, sched_name, task):
+        try:
+            from simkit_core import external_ui
+            external_ui.notify(i18n.L('notif_title'), i18n.L('notif_start', sched_name, i18n.L('act_' + task)))
+        except Exception:
+            game.warn_once('notify', 'could not show notification')
+
+    def _shower_options(self):
+        if 'shower_objs' not in self._tick_cache:
+            best = {}
+            for rank, obj, aff in self._candidates('shower'):
+                oid = getattr(obj, 'id', None)
+                if oid not in best or rank < best[oid][0]:
+                    best[oid] = (rank, obj, aff)
+            self._tick_cache['shower_objs'] = {oid: (o, a) for oid, (_, o, a) in best.items()}
+        return self._tick_cache['shower_objs']
+
+    def _plan_showers(self, work_list):
+        new = [(sim, st) for _, _, sim, st in work_list
+               if st.task == 'shower' and st.status not in ('done', 'gave_up', 'skipped', 'cancelled')
+               and not game.is_toddler(sim.sim_info)
+               and self.showers.line_of(sim.sim_id)[0] is None]
+        if not new:
+            return
+        options = self._shower_options()
+        for sim, st in new:
+            oid = self.showers.join(sim.sim_id, list(options), lambda o: game.distance(sim, options[o][0]))
+            st.target_id = oid
+            if oid is None:
+                st.status, st.note = 'waiting', 'no shower on this lot'
+
+    def _handle_shower(self, sim, st, running, queued, give_up):
+        sid = sim.sim_id
+        if st.status in ('done', 'gave_up', 'skipped', 'cancelled'):
+            return
+        if game.is_toddler(sim.sim_info):
+            return self._handle_toddler_shower(sim, st, running, queued, give_up)
+        if running:
+            st.status, st.note = 'running', ''
+            st.si = running[0]
+            return
+        if queued:
+            st.status, st.note = 'queued', 'on the way'
+            return
+        if st.status == 'running':
+            st.status, st.note = 'done', ''
+            self.showers.remove(sid)
+            return
+        if st.status == 'queued':
+            st.attempts += 1
+            st.status = 'pending'
+        if st.mode == 'suggest':
+            pct = game.need_percent(sim, 'shower')
+            if pct is not None and pct >= NEED_FULL:
+                st.status, st.note = 'skipped', 'not dirty'
+                self.showers.remove(sid)
+                return
+        if self._block_others(sim, st):
+            return
+        if st.attempts >= give_up:
+            st.status = 'gave_up'
+            self.showers.remove(sid)
+            log.info('gave up on shower for {} ({})'.format(game.sim_name(sim.sim_info), st.note))
+            return
+        options = self._shower_options()
+        oid, pos = self.showers.line_of(sid)
+        if oid not in options:
+            oid = self.showers.join(sid, list(options), lambda o: game.distance(sim, options[o][0]))
+            st.target_id = oid
+            if oid is None:
+                st.status, st.note = 'waiting', 'no shower on this lot'
+                return
+            pos = self.showers.line_of(sid)[1]
+        if pos > 0:
+            moved = self.showers.move_to_empty(sid, list(options))
+            if moved is None:
+                st.status = 'waiting'
+                st.note = '{} in line for a shower'.format(_ordinal(pos + 1))
+                return
+            oid = moved
+            st.target_id = moved
+        obj, aff = options[oid]
+        if game.in_use(obj):
+            st.status, st.note = 'waiting', 'next in line; shower is busy'
+            return
+        if self._push(sim, aff, obj):
+            st.status, st.note = 'queued', 'on the way'
+            st.extra_affs.add(aff)
+        else:
+            st.attempts += 1
+            st.status, st.note = 'pending', 'the game refused the shower'
+
+    def _watchdog(self, sim, st):
+        if st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
+            st.stuck_sig = None
+            st.stuck_ticks = 0
+            return
+        running, queued = self._task_sis(sim, st)
+        ints = list(game.sim_interactions(sim))
+        all_run = [si for si, r in ints if r]
+        mod_q = [si for si, r in ints if not r and self._is_pushed(si)]
+        sig = (st.status, st.attempts, len(running), len(queued), len(all_run), len(mod_q))
+        if sig == st.stuck_sig:
+            st.stuck_ticks += 1
+        else:
+            st.stuck_sig = sig
+            st.stuck_ticks = 0
+        if st.stuck_ticks < STUCK_TICKS:
+            return
+        st.stuck_ticks = 0
+        dropped = 0
+        for si in mod_q:
+            game.cancel(si, 'SimSchedules: stuck fix')
+            dropped += 1
+        if running:
+            if dropped:
+                log.info('cleared {} stuck queued action(s) for {}'.format(dropped, game.sim_name(sim.sim_info)))
+            return
+        st.attempts += 1
+        st.status = 'pending'
+        if dropped:
+            log.info('unstuck {} (dropped {} queued action(s))'.format(game.sim_name(sim.sim_info), dropped))
+
+    def _stale_queue_watchdog(self):
+        for sim in game.instanced_sims():
+            sid = sim.sim_id
+            try:
+                ints = list(game.sim_interactions(sim))
+            except Exception:
+                continue
+            runs = [si for si, r in ints if r]
+            mq = [si for si, r in ints if not r and self._is_pushed(si)]
+            if runs or not mq:
+                self._stale_q.pop(sid, None)
+                continue
+            sig = tuple(sorted(id(si) for si in mq))
+            prev = self._stale_q.get(sid)
+            ticks = prev[1] + 1 if prev and prev[0] == sig else 0
+            self._stale_q[sid] = (sig, ticks)
+            if ticks >= STUCK_TICKS:
+                for si in mq:
+                    game.cancel(si, 'SimSchedules: stale queue fix')
+                self._stale_q.pop(sid, None)
+                log.info('cleared a stuck queue for {}'.format(game.sim_name(sim.sim_info)))
+
+    def _aff_matches(self, st, aff):
+        if aff is None:
+            return False
+        if aff in st.extra_affs:
+            return True
+        name = game.affordance_name(aff)
+        if st.task == 'eat':
+            # Only actual eating / grabbing prepared food & leftovers counts as eating!
+            return self.classifier.matches(name, 'eat')
+        if st.task == 'sleep':
+            return self.classifier.matches(name, 'sleep')
+        return self.classifier.matches(name, st.task)
+
+    def _task_sis(self, sim, st):
+        running = []
+        queued = []
+        for si, is_running in list(game.sim_interactions(sim)):
+            if self._aff_matches(st, getattr(si, 'affordance', None)):
+                (running if is_running else queued).append(si)
+        if st.helper_id is not None and st.helper_id != sim.sim_id:
+            helper = self._sim_by_id(st.helper_id)
+            if helper is not None:
+                for si, is_running in list(game.sim_interactions(helper)):
+                    aff = getattr(si, 'affordance', None)
+                    if aff in st.extra_affs or getattr(si, 'target', None) is sim:
+                        (running if is_running else queued).append(si)
+        return running, queued
+
+    def _other_sis(self, sim, st):
+        running, queued = self._task_sis(sim, st)
+        keep = set(id(si) for si in running + queued)
+        return [si for si, _r in list(game.sim_interactions(sim)) if id(si) not in keep]
+
+    def _is_carry_key(self, key):
+        return len(key) > 1 and isinstance(key[1], tuple)
+
+    def _block_active_now(self, scheds, key, dow, minute, abs_day):
+        for s in scheds:
+            if s.id != key[0]:
+                continue
+            for b, bd in s.active_blocks(dow, minute, abs_day):
+                if b.index == key[1] and bd == key[2] and b.task == key[3]:
+                    return True
+        return False
+
+    def _can_carry(self, st, scheds):
+        # Sleep is time-windowed; never carry over sleep after its wake-up time!
+        if st.task not in CARRYABLE_TASKS:
+            return False
+        sch = None
+        for s in scheds:
+            if s.id == st.key[0]:
+                sch = s
+                break
+        if sch is None or not sch.enabled:
+            return False
+        if st.mode == 'suggest':
+            return bool(getattr(sch, 'carry_over', True))
+        return bool(getattr(sch, 'required_carry', False))
+
+    def _drop_carry(self, sid, key):
+        try:
+            idx = key[1][1]
+        except Exception:
+            return
+        lst = self._carry.get(sid)
+        if not lst:
+            return
+        keep = [ce for ce in lst
+                if not (ce[0] == key[0] and ce[1] == idx and ce[2] == key[2] and ce[3] == key[3]
+                        and ce[5] == key[4])]
+        if keep:
+            self._carry[sid] = keep
+        else:
+            del self._carry[sid]
+
+    def _drop_carry_task(self, sid, sched_id, task):
+        lst = self._carry.get(sid)
+        if not lst:
+            return
+        keep = [ce for ce in lst if not (ce[0] == sched_id and ce[3] == task)]
+        if keep:
+            self._carry[sid] = keep
+        else:
+            del self._carry[sid]
+
+    def _remember_carry(self, sim, st):
+        sch = self._sched_by_id.get(st.key[0])
+        if sch is None:
+            return
+        entry = (sch.id, st.key[1], st.key[2], st.key[3], sch.name, st.mode)
+        lst = self._carry.setdefault(sim.sim_id, [])
+        if entry not in lst:
+            lst.append(entry)
+            log.info('carry over {} for {} ({})'.format(st.key[3], game.sim_name(sim.sim_info), sch.name))
+
+    def _push(self, sim, aff, target):
+        ok = game.push(sim, aff, target)
+        if ok:
+            try:
+                for si, _r in game.sim_interactions(sim):
+                    if getattr(si, 'affordance', None) is aff:
+                        self._mark_pushed(si)
+            except Exception:
+                pass
+        return ok
+
+    def _player_others(self, sim, st):
+        out = []
+        for si in self._other_sis(sim, st):
+            try:
+                if not game.is_autonomous(si) and not self._is_pushed(si):
+                    out.append(si)
+            except Exception:
+                pass
+        return out
+
+    def _block_others(self, sim, st):
+        others = self._other_sis(sim, st)
+        if not others:
+            return False
+        if self._player_others(sim, st):
+            st.status = 'waiting'
+            st.note = 'following your order'
+            return True
+        if st.mode == 'suggest':
+            st.status = 'waiting'
+            st.note = 'finishing what they are doing'
+            return True
+        for si in others:
+            game.cancel(si, 'SimSchedules: required ' + st.task)
+        return False
+
+    def _is_eating(self, sim):
+        try:
+            for si, _r in list(game.sim_interactions(sim)):
+                name = game.affordance_name(getattr(si, 'affordance', None))
+                if self.classifier.matches(name, 'eat'):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _is_grab_serving_name(self, name):
+        low = (name or '').lower()
+        return any(h in low for h in _GRAB_SERVING_HINTS)
+
+    def _is_valid_eat_aff(self, sim, aff, allow_quick):
+        name = game.affordance_name(aff)
+        if not name or classify.is_noise_interaction(name) or classify.is_picker_affordance(aff):
+            return None
+        is_tod = game.is_toddler(sim.sim_info)
+        tod_aff = classify.is_toddler_only_name(name)
+        if tod_aff and not is_tod:
+            return None
+        if not allow_quick:
+            if (classify.is_quick_meal(aff, name) or classify.is_food_recipe(aff)
+                    or classify.is_cook_prep_name(name) or self.classifier.matches(name, 'quick')
+                    or self.classifier.matches(name, 'cook')):
+                return None
+        r = self.classifier.rank(name, 'eat')
+        if r is not None:
+            return r
+        if allow_quick and (classify.is_quick_meal(aff, name) or self.classifier.matches(name, 'quick')):
+            return 100
+        return None
+
+    def _eat_candidates(self, sim, allow_quick):
+        """Build a clean, prioritized list of (tier, spoiled_pen, rank, dist, obj, aff, single_plate):
+          Tier 0: Prepared food in Sim's own inventory
+          Tier 1: Prepared food on lot (single plates & multi-serving platters — NOT skipping in_use platters!)
+          Tier 2: Fridge leftovers (fridge_GrabLeftovers + food inside fridge inventory)
+          Tier 3: Quick meals (ONLY when allow_quick is True!)
+        """
+        cands = []
+        seen = set()
+
+        def add_cand(tier, obj, aff, r, single_plate):
+            key = (getattr(obj, 'id', id(obj)), aff)
+            if key in seen:
+                return
+            seen.add(key)
+            spoil = 1 if game.is_spoiled(obj) else 0
+            cands.append((tier, spoil, r, game.distance(sim, obj), obj, aff, single_plate))
+
+        # Tier 0: Sim's own inventory
+        for obj in game.inventory_objects(sim):
+            for aff in game.object_affordances(obj, None):
+                r = self._is_valid_eat_aff(sim, aff, allow_quick=False)
+                if r is not None:
+                    add_cand(0, obj, aff, r, single_plate=False)
+
+        # Tier 1 & Tier 2 & Tier 3: Lot objects
+        fridges = []
+        for obj in game.lot_objects():
+            is_fr = game.is_fridge(obj)
+            if is_fr:
+                fridges.append(obj)
+            for aff in game.object_affordances(obj, None):
+                name = game.affordance_name(aff)
+                r = self._is_valid_eat_aff(sim, aff, allow_quick=allow_quick)
+                if r is None:
+                    continue
+                if classify.is_leftovers_name(name):
+                    # Fridge leftovers (Tier 2, multi-Sim friendly)
+                    add_cand(2, obj, aff, r, single_plate=False)
+                elif r >= 100:
+                    # Quick meal (Tier 3, only reachable when allow_quick=True)
+                    add_cand(3, obj, aff, r, single_plate=False)
+                elif is_fr:
+                    # Other non-leftover fridge eat interactions
+                    add_cand(2, obj, aff, r + 10, single_plate=False)
+                else:
+                    # Prepared food on counters/tables/etc.
+                    # Multi-serving grab interactions are NEVER skipped just because another Sim is grabbing too.
+                    is_multi = self._is_grab_serving_name(name)
+                    add_cand(1, obj, aff, r, single_plate=not is_multi)
+
+        # Also check prepared food items stored inside fridge inventories (Tier 2 fallback)
+        for fr in fridges:
+            for item in game.object_inventory(fr):
+                for aff in game.object_affordances(item, None):
+                    r = self._is_valid_eat_aff(sim, aff, allow_quick=False)
+                    if r is not None:
+                        add_cand(2, item, aff, r + 5, single_plate=False)
+
+        cands.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+        return cands
+
+    def _start_eat(self, sim, st, give_up):
+        allow_quick = self.quick_meals_allowed(sim)
+        # Periodically clear failed_cands so newly routable food / leftovers can be retried
+        if self._tick_no - st.failed_clear_tick >= 15:
+            st.failed_cands.clear()
+            st.failed_clear_tick = self._tick_no
+
+        cands = self._eat_candidates(sim, allow_quick)
+        if not cands:
+            st.status = 'waiting'
+            st.note = 'no prepared food or leftovers' if not allow_quick else 'no food on lot'
+            return False
+
+        tries = 0
+        busy_only = False
+        for tier, spoil, _r, _dist, obj, aff, single_plate in cands:
+            if single_plate and game.in_use(obj):
+                busy_only = True
+                continue
+            cand_key = (getattr(obj, 'id', id(obj)), aff)
+            if cand_key in st.failed_cands:
+                continue
+            if tries >= MAX_EAT_SCAN_PER_TICK:
+                break
+            tries += 1
+            if self._push(sim, aff, obj):
+                st.status = 'queued'
+                st.note = ''
+                st.target_id = getattr(obj, 'id', None)
+                st.extra_affs.add(aff)
+                st.attempts = 0
+                log.info('pushed eat: {} (tier {}) for {}'.format(
+                    game.affordance_name(aff), tier, game.sim_name(sim.sim_info)))
+                return True
+            st.failed_cands.add(cand_key)
+
+        if tries == 0 and busy_only:
+            st.status, st.note = 'waiting', 'waiting for food'
+            return False
+
+        # All candidates failed (e.g. fridge has no leftovers right now and no plate on counter).
+        # Keep waiting gently rather than permanently giving up when no prepared food exists!
+        if not allow_quick:
+            st.status = 'waiting'
+            st.note = 'waiting for prepared food or leftovers'
+            return False
+
+        st.attempts += 1
+        st.status, st.note = 'pending', 'the game refused every option it tried'
+        if st.attempts >= give_up:
+            st.status = 'gave_up'
+            log.info('gave up on eat for {}'.format(game.sim_name(sim.sim_info)))
+        return False
+
+    def _push_eat_candidate(self, sim):
+        allow_quick = self.quick_meals_allowed(sim)
+        cands = self._eat_candidates(sim, allow_quick)
+        tries = 0
+        for _tier, _spoil, _r, _dist, obj, aff, single_plate in cands:
+            if single_plate and game.in_use(obj):
+                continue
+            if tries >= MAX_EAT_SCAN_PER_TICK:
+                break
+            tries += 1
+            if self._push(sim, aff, obj):
+                return True
+        return False
+
+    def _maybe_sleep_hunger_running(self, sim, st, running):
+        hunger = game.motive_percent(sim.sim_info, 'motive_Hunger')
+        if hunger is None or hunger >= NEED_LOW:
+            return
+        if self._push_eat_candidate(sim):
+            for si in list(running):
+                game.cancel(si, 'SimSchedules: waking up because of hunger')
+            st.status = 'pending'
+            st.note = 'waking up to eat'
+            log.info('{} got up to eat during sleep'.format(game.sim_name(sim.sim_info)))
+
+    def _maybe_sleep_hunger_idle(self, sim, st):
+        if self._is_eating(sim):
+            st.status, st.note = 'waiting', 'eating because hungry'
+            return True
+        hunger = game.motive_percent(sim.sim_info, 'motive_Hunger')
+        if hunger is not None and hunger < NEED_LOW:
+            if self._push_eat_candidate(sim):
+                st.status, st.note = 'waiting', 'going to eat because hungry'
+                return True
+        return False
+
+    def _is_helper_for_other(self, sim_id):
+        for sid, st in self.states.items():
+            if sid == sim_id:
+                continue
+            if st.helper_id == sim_id and st.status not in ('done', 'skipped', 'cancelled', 'gave_up'):
+                return True
+        return False
+
+    def _handle_sleep_idle(self, sim, st, was_active):
+        if st.status == 'running':
+            st.status = 'pending'
+        if self._is_helper_for_other(sim.sim_id):
+            st.status, st.note = 'waiting', 'putting a toddler to bed'
+            return
+        if st.mode == 'suggest':
+            pct = game.need_percent(sim, 'sleep')
+            if pct is not None and pct >= NEED_FULL:
+                st.status, st.note = 'skipped', 'not tired'
+                return
+        others = self._other_sis(sim, st)
+        if others:
+            if self._player_others(sim, st):
+                st.status, st.note = 'waiting', 'following your order'
+                return
+            if st.mode == 'suggest' and not st.bed_blocked:
+                st.status, st.note = 'waiting', 'finishing what they are doing'
+                return
+            game.cancel_others(sim, [], 'SimSchedules: time to sleep')
+        if game.is_toddler(sim.sim_info):
+            if was_active:
+                st.status, st.note = 'done', 'put to bed'
+                return
+            return self._start_toddler_sleep(sim, st)
+        self._start_sleep(sim, st)
+
+    def _start_sleep(self, sim, st):
+        cands = self._candidates('sleep')
+        if not cands:
+            st.status, st.note = 'waiting', 'no bed on this lot'
+            return
+        cands = sorted(cands, key=lambda c: (c[0], game.distance(sim, c[1])))
+        if config.settings().get('sleep_in_bed', False):
+            cands = sorted(cands, key=lambda c: (
+                0 if classify.is_bed_sleep_name(game.affordance_name(c[2])) else 1,
+                c[0], game.distance(sim, c[1])))
+        free = []
+        for rank, obj, aff in cands:
+            if game.in_use(obj):
+                continue
+            free.append((rank, obj, aff))
+        if not free:
+            st.status, st.note, st.bed_blocked = 'waiting', 'all beds are occupied', True
+            return
+        tries = 0
+        for _rank, obj, aff in free:
+            if tries >= MAX_PUSH_TRIES_PER_TICK:
+                break
+            tries += 1
+            if self._push(sim, aff, obj):
+                st.status, st.note, st.bed_blocked = 'queued', '', False
+                st.target_id = getattr(obj, 'id', None)
+                st.extra_affs.add(aff)
+                st.attempts = 0
+                return
+        st.attempts += 1
+        st.status, st.note, st.bed_blocked = 'pending', 'the game refused the bed', True
+
+    def _pick_helper(self, toddler, for_sleep=False):
+        info = getattr(toddler, 'sim_info', None)
+        if info is None:
+            return None
+        best = None
+        best_score = None
+        for s in game.instanced_sims():
+            if s.sim_id == toddler.sim_id:
+                continue
+            si = getattr(s, 'sim_info', None)
+            if si is None or si.household_id != info.household_id:
+                continue
+            if not game.is_teen_or_older(si):
+                continue
+            st_h = self.states.get(s.sim_id)
+            asleep = False
+            required_busy = False
+            if for_sleep:
+                try:
+                    for si2, r2 in game.sim_interactions(s):
+                        if r2 and self.classifier.matches(
+                                game.affordance_name(getattr(si2, 'affordance', None)), 'sleep'):
+                            asleep = True
+                            break
+                except Exception:
+                    pass
+                if asleep:
+                    continue
+            if st_h is not None and st_h.status not in ('done', 'skipped', 'cancelled', 'gave_up'):
+                if st_h.task == 'sleep':
+                    if for_sleep:
+                        if st_h.status == 'running':
+                            continue
+                        if st_h.mode == 'require':
+                            required_busy = True
+                    else:
+                        if st_h.mode == 'require':
+                            continue
+                        asleep = True
+                elif st_h.mode == 'require':
+                    required_busy = True
+            busy = False
+            try:
+                busy = any(True for _ in game.sim_interactions(s))
+            except Exception:
+                pass
+            score = (1 if required_busy else 0, 1 if asleep else 0, 1 if busy and not asleep else 0,
+                     game.distance(toddler, s))
+            if best_score is None or score < best_score:
+                best, best_score = s, score
+        return best
+
+    def _handle_toddler_shower(self, sim, st, running, queued, give_up):
+        if running:
+            st.status, st.note = 'running', 'being cleaned'
+            st.si = running[0]
+            return
+        if queued:
+            st.status, st.note = 'queued', 'cleaning is on the way'
+            return
+        if st.status == 'running':
+            pct = game.need_percent(sim, 'shower')
+            last = (getattr(st, 'toddler_last_name', '') or '').lower()
+            last_is_bath = ('bath' in last) or ('bathe' in last)
+            if ((not last_is_bath) and (not getattr(st, 'toddler_bath_done', False))
+                    and pct is not None and pct < NEED_FULL):
+                st.toddler_bath_stage = True
+                st.attempts = 0
+                st.status = 'pending'
+                st.note = 'still dirty; needs a bath'
+                log.info('toddler {} clean {:.0f}% after diaper change; giving a bath'.format(
+                    game.sim_name(sim.sim_info), pct * 100.0))
+            else:
+                st.status, st.note = 'done', ''
+                return
+        if st.status == 'queued':
+            st.attempts += 1
+            st.status = 'pending'
+        if st.mode == 'suggest':
+            pct = game.need_percent(sim, 'shower')
+            if pct is not None and pct >= NEED_FULL:
+                st.status, st.note = 'skipped', 'not dirty'
+                return
+        if st.attempts >= give_up:
+            st.status = 'gave_up'
+            log.info('gave up on cleaning toddler {}'.format(game.sim_name(sim.sim_info)))
+            return
+        helper = self._pick_helper(sim)
+        if helper is None:
+            st.status, st.note = 'waiting', 'no one available to clean the toddler'
+            return
+        res = work.find_special_affordances('clean_toddler', helper, sim)
+        if getattr(st, 'toddler_bath_stage', False):
+            bath_all = [r for r in res if ('bath' in (game.affordance_name(r[0]) or '').lower())]
+            if not bath_all:
+                st.attempts += 1
+                st.status, st.note = 'waiting', 'no way to clean the toddler'
+                return
+            free = []
+            for r in bath_all:
+                tgt = r[1]
+                busy = False
+                try:
+                    if tgt is not sim and hasattr(tgt, 'id'):
+                        busy = bool(game.in_use(tgt))
+                except Exception:
+                    busy = False
+                if not busy:
+                    free.append(r)
+            if not free:
+                st.status, st.note = 'waiting', 'waiting for a shower to be free'
+                return
+            res = free
+        if not res:
+            st.attempts += 1
+            st.status, st.note = 'waiting', 'no way to clean the toddler'
+            return
+        for aff, target, _prio in res[:5]:
+            if self._push(helper, aff, target):
+                st.helper_id = helper.sim_id
+                st.extra_affs.add(aff)
+                st.toddler_last_name = game.affordance_name(aff)
+                if getattr(st, 'toddler_bath_stage', False):
+                    st.toddler_bath_done = True
+                    st.toddler_bath_stage = False
+                st.status = 'queued'
+                st.note = '{} is cleaning the toddler'.format(game.sim_name(helper.sim_info))
+                return
+        st.attempts += 1
+        st.status, st.note = 'waiting', 'no way to clean the toddler'
+
+    def _start_toddler_sleep(self, sim, st):
+        helper = self._pick_helper(sim, for_sleep=True)
+        if helper is None:
+            st.status, st.note = 'waiting', 'no adult available to put the toddler to bed'
+            return
+        res = work.find_special_affordances('put_to_bed', helper, sim)
+        if not res:
+            st.status, st.note = 'waiting', 'no put-to-bed interaction found'
+            return
+        for aff, target, _prio in res[:3]:
+            if self._push(helper, aff, target):
+                st.status = 'queued'
+                st.extra_affs.add(aff)
+                st.helper_id = helper.sim_id
+                st.target_id = getattr(target, 'id', None)
+                st.note = '{} is putting them to bed'.format(game.sim_name(helper.sim_info))
+                return
+        st.attempts += 1
+        st.status, st.note = 'waiting', 'waiting for an adult to put them to bed'
+
+    def _hungry_toddlers(self, sim):
+        out = []
+        try:
+            hh = sim.sim_info.household_id
+        except Exception:
+            return out
+        for s in game.instanced_sims():
+            if s.sim_id == sim.sim_id:
+                continue
+            info = getattr(s, 'sim_info', None)
+            if info is None or info.household_id != hh:
+                continue
+            if not game.is_toddler(info):
+                continue
+            pct = game.motive_percent(info, 'motive_Hunger')
+            if pct is not None and pct < NEED_LOW:
+                out.append((pct, s))
+        out.sort(key=lambda t: t[0])
+        return [s for _p, s in out]
+
+    def _push_feed_toddler(self, helper, toddler, affs_out):
+        res = work.find_special_affordances('feed', helper, toddler)
+        if not res:
+            return False
+        for aff, target, _prio in res[:3]:
+            if self._push(helper, aff, target):
+                affs_out.add(aff)
+                return True
+        return False
+
+    def _handle_hungry_toddler_care(self, sim, st):
+        if not game.is_teen_or_older(sim.sim_info):
+            return False
+        try:
+            for si, _r in list(game.sim_interactions(sim)):
+                if getattr(si, 'affordance', None) in st.feed_affs:
+                    st.note = 'feeding a hungry toddler'
+                    return True
+        except Exception:
+            pass
+        toddlers = self._hungry_toddlers(sim)
+        if not toddlers:
+            if st.feed_affs:
+                st.feed_affs = set()
+                st.feeding_id = None
+                st.feed_attempts = 0
+            return False
+        toddler = toddlers[0]
+        if st.feeding_id != toddler.sim_id:
+            helper = self._pick_helper(toddler)
+            if helper is not sim:
+                return False
+            st.feeding_id = toddler.sim_id
+            st.feed_attempts = 0
+        if st.feed_attempts >= 6:
+            return False
+        if self._push_feed_toddler(sim, toddler, st.feed_affs):
+            for si, _r in list(game.sim_interactions(sim)):
+                if self.classifier.matches(game.affordance_name(getattr(si, 'affordance', None)), 'sleep'):
+                    game.cancel(si, 'SimSchedules: feeding a hungry toddler')
+            st.status = 'waiting'
+            st.note = 'feeding a hungry toddler'
+            return True
+        st.feed_attempts += 1
+        return False
+
+    def _task_candidates(self, sim, task):
+        cands = list(self._candidates(task))
+        if task == 'homework':
+            for obj in game.inventory_objects(sim):
+                for aff in game.object_affordances(obj, None):
+                    r = self.classifier.rank(game.affordance_name(aff), 'homework')
+                    if r is not None:
+                        cands.append((r - 100, obj, aff))
+        cands.sort(key=lambda c: (c[0], game.distance(sim, c[1])))
+        return cands
+
+    def _start_task(self, sim, st, task, give_up):
+        cands = self._task_candidates(sim, task)
+        if not cands:
+            st.status, st.note = 'waiting', 'nothing on this lot to {} with'.format(task)
+            return False
+        tries = 0
+        for _rank, obj, aff in cands:
+            cand_key = (getattr(obj, 'id', id(obj)), aff)
+            if cand_key in st.failed_cands:
+                continue
+            if tries >= MAX_PUSH_TRIES_PER_TICK:
+                break
+            tries += 1
+            if self._push(sim, aff, obj):
+                st.status, st.note = 'queued', ''
+                st.target_id = getattr(obj, 'id', None)
+                st.extra_affs.add(aff)
+                return True
+            st.failed_cands.add(cand_key)
+        if tries:
+            st.attempts += 1
+            st.status, st.note = 'pending', 'the game refused every option it tried'
+            if st.attempts >= give_up:
+                st.status = 'gave_up'
+                log.info('gave up on {} for {}'.format(task, game.sim_name(sim.sim_info)))
+        else:
+            st.status, st.note = 'waiting', 'nothing on this lot to {} with'.format(task)
+        return False
+
+    def _handle_eat_idle(self, sim, st, was_active, give_up):
+        if was_active:
+            if st.status != 'running':
+                st.attempts += 1
+                st.status = 'pending'
+                return
+            if game.is_toddler(sim.sim_info) and not st.own_meal_done:
+                st.own_meal_done = True
+                pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
+                if st.mode == 'require' or (pct is not None and pct < NEED_FULL):
+                    st.status = 'pending'
+                    return self._feed_toddler_idle(sim, st, give_up)
+                st.status = 'done'
+                return
+            st.status = 'done'
+            return
+        if st.mode == 'suggest':
+            pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
+            if pct is not None and pct >= NEED_FULL:
+                st.status, st.note = 'skipped', 'not hungry'
+                return
+        if getattr(self, '_eat_budget', 0) <= 0:
+            st.status, st.note = 'waiting', 'waiting for a turn to eat'
+            return
+        if game.is_toddler(sim.sim_info):
+            if st.own_meal_done:
+                return self._feed_toddler_idle(sim, st, give_up)
+            if self._block_others(sim, st):
+                return
+            self._eat_budget -= 1
+            if self._start_eat(sim, st, give_up):
+                return
+            if st.status in ('waiting', 'pending'):
+                st.own_meal_done = True
+                return self._feed_toddler_idle(sim, st, give_up)
+            return
+        if self._block_others(sim, st):
+            return
+        if getattr(self, '_eat_budget', 0) <= 0:
+            st.status, st.note = 'waiting', 'waiting for a turn to eat'
+            return
+        self._eat_budget -= 1
+        self._start_eat(sim, st, give_up)
+
+    def _feed_toddler_idle(self, sim, st, give_up):
+        helper = self._pick_helper(sim)
+        if helper is None:
+            st.status, st.note = 'waiting', 'no adult available to feed the toddler'
+            return
+        if st.attempts >= give_up:
+            st.status = 'gave_up'
+            return
+        if self._push_feed_toddler(helper, sim, st.extra_affs):
+            st.helper_id = helper.sim_id
+            st.status = 'queued'
+            st.note = '{} is feeding the toddler'.format(game.sim_name(helper.sim_info))
+            return
+        st.attempts += 1
+        st.status, st.note = 'waiting', 'no way to feed the toddler'
+
+    def _handle_homework_idle(self, sim, st, was_active, give_up):
+        if was_active:
+            if st.status != 'running':
+                st.attempts += 1
+                st.status = 'pending'
+                return
+            st.status = 'done'
+            return
+        if st.mode == 'suggest' and not self._task_candidates(sim, 'homework'):
+            st.status, st.note = 'skipped', 'no homework'
+            return
+        if self._block_others(sim, st):
+            return
+        self._start_task(sim, st, 'homework', give_up)
+
+    def _push_work_action(self, sim, st, actions):
+        tries = 0
+        for aff, kind, flt, _obj in actions:
+            if work.is_picker(aff):
+                continue
+            if kind == 'self':
+                if tries >= MAX_PUSH_TRIES_PER_TICK:
+                    break
+                tries += 1
+                if self._push(sim, aff, sim):
+                    st.extra_affs.add(aff)
+                    st.target_id = getattr(sim, 'id', None)
+                    self._log_work(sim, aff)
+                    return True
+                continue
+            targets = []
+            try:
+                targets += [o for o in game.inventory_objects(sim) if work.filter_matches(flt, o)]
+                targets += [o for o in game.lot_objects() if work.filter_matches(flt, o)]
+            except Exception:
+                pass
+            targets.sort(key=lambda o: game.distance(sim, o))
+            for target in targets:
+                if tries >= MAX_PUSH_TRIES_PER_TICK:
+                    break
+                tries += 1
+                if self._push(sim, aff, target):
+                    st.extra_affs.add(aff)
+                    st.target_id = getattr(target, 'id', None)
+                    self._log_work(sim, aff)
+                    return True
+        return False
+
+    def _log_work(self, sim, aff):
+        key = ('work', sim.sim_id, game.affordance_name(aff))
+        if key not in self._logged:
+            self._logged.add(key)
+            log.info('work task started for {}: {}'.format(game.sim_name(sim.sim_info), game.affordance_name(aff)))
+
+    def _handle_work(self, sim, st, running, queued, give_up):
+        if running or queued:
+            st.status = 'running' if running else 'queued'
+            if running:
+                st.si = running[0]
+            return
+        if st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
+            return
+        was_active = st.status in ('running', 'queued')
+        info = sim.sim_info
+        at_work, work_time = work.work_status(info)
+        if at_work:
+            st.status, st.note = 'running', 'at work'
+            st.work_sent = False
+            return
+        if work_time:
+            if st.work_sent:
+                st.status, st.note = 'running', 'going to work'
+                return
+            r = game.career_go_to_work(info)
+            if r is True:
+                st.status, st.note = 'running', 'going to work'
+                st.work_sent = True
+                return
+            if r is False:
+                st.attempts += 1
+                st.status, st.note = 'pending', 'could not send to work'
+                if st.attempts >= give_up:
+                    st.status = 'gave_up'
+                return
+        else:
+            st.work_sent = False
+        if was_active:
+            if st.status != 'running':
+                st.attempts += 1
+            st.status = 'pending'
+        actions, incomplete = work.plan_actions(info)
+        if not actions:
+            if st.mode == 'suggest':
+                st.status = 'skipped'
+                st.note = 'no work task found' if incomplete else 'no career tasks'
+            elif incomplete:
+                st.status, st.note = 'waiting', 'no interaction found for career goals'
+            else:
+                st.status = 'done'
+            return
+        if self._block_others(sim, st):
+            return
+        if st.attempts >= give_up:
+            st.status = 'gave_up'
+            return
+        if self._push_work_action(sim, st, actions):
+            st.status, st.note = 'queued', 'working on career tasks'
+            st.attempts = 0
+            return
+        st.attempts += 1
+        st.status, st.note = 'pending', 'could not start a career task'
+        if st.attempts >= give_up:
+            st.status = 'gave_up'
+            log.info('gave up on work for {}'.format(game.sim_name(info)))
+
+    def _handle(self, sim, st, settings):
+        if st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
+            return
+        give_up = int(settings.get('give_up_after_failed_attempts', 6))
+        running, queued = self._task_sis(sim, st)
+        if st.si is None and (running or queued):
+            st.si = (running or queued)[0]
+        if st.si is not None and getattr(st.si, 'user_canceled', False):
+            st.status, st.note = 'cancelled', 'cancelled by player'
+            log.info('player cancelled {} for {}'.format(st.task, game.sim_name(sim.sim_info)))
+            return
+        if st.task == 'shower':
+            return self._handle_shower(sim, st, running, queued, give_up)
+        if st.task == 'work':
+            return self._handle_work(sim, st, running, queued, give_up)
+        if st.task == 'sleep' and st.mode == 'suggest':
+            if self._handle_hungry_toddler_care(sim, st):
+                return
+        if running or queued:
+            st.status = 'running' if running else 'queued'
+            if running:
+                st.si = running[0]
+                if st.task == 'sleep':
+                    cur_aff = getattr(running[0], 'affordance', None)
+                    cur_name = game.affordance_name(cur_aff)
+                    is_sleep_si = self.classifier.matches(cur_name, 'sleep') and cur_aff not in st.feed_affs
+                    if is_sleep_si:
+                        if st.mode == 'require':
+                            game.keep_energy_below_full(sim)
+                        else:
+                            self._maybe_sleep_hunger_running(sim, st, running)
+            return
+        if st.task == 'sleep' and st.mode == 'suggest':
+            if self._maybe_sleep_hunger_idle(sim, st):
+                return
+        was_active = st.status in ('running', 'queued')
+        if st.task == 'sleep':
+            return self._handle_sleep_idle(sim, st, was_active)
+        if st.task == 'eat':
+            return self._handle_eat_idle(sim, st, was_active, give_up)
+        if st.task == 'homework':
+            return self._handle_homework_idle(sim, st, was_active, give_up)
+
+    def _candidates(self, task):
+        if task not in self._tick_cache:
+            found = []
+            for obj in game.lot_objects():
+                for aff in game.object_affordances(obj, None):
+                    if classify.is_picker_affordance(aff):
+                        continue
+                    r = self.classifier.rank(game.affordance_name(aff), task)
+                    if r is not None:
+                        found.append((r, obj, aff))
+            self._tick_cache[task] = found
+        return self._tick_cache[task]
+
+    def _end_block(self, sim, st):
+        self.showers.remove(sim.sim_id)
+        if st.mode != 'require':
+            running, queued = self._task_sis(sim, st)
+            for si in queued:
+                game.cancel(si, 'SimSchedules: block ended')
+            return
+        running, queued = self._task_sis(sim, st)
+        for si in running + queued:
+            game.cancel(si, 'SimSchedules: block ended')
+        if st.helper_id and st.helper_id != sim.sim_id:
+            helper = self._sim_by_id(st.helper_id)
+            if helper is not None:
+                for si, _r in list(game.sim_interactions(helper)):
+                    aff = getattr(si, 'affordance', None)
+                    if aff in st.extra_affs:
+                        game.cancel(si, 'SimSchedules: block ended')
+
+    def live_sim_state(self, sim_info, sim):
+        sid = sim_info.sim_id
+        name = game.sim_name(sim_info)
+        st = self.states.get(sid)
+        if sim is not None:
+            scheds = [s.name for s in self.schedules_for(sim)]
+        else:
+            norm = schedule.norm_name(name)
+            scheds = [s.name for s in self.schedules if sid in s.member_ids or norm in s.member_names]
+        return {
+            'schedules': scheds,
+            'task': st.task if st else None,
+            'mode': st.mode if st else None,
+            'status': st.status if st else 'free',
+            'note': st.note if st else '',
+        }
+
+    def status_lines(self):
+        lines = []
+        for sim in sorted(game.instanced_sims(), key=lambda s: game.sim_name(s.sim_info)):
+            name = game.sim_name(sim.sim_info)
+            scheds = self.schedules_for(sim)
+            st = self.states.get(sim.sim_id)
+            if not scheds:
+                continue
+            where = ', '.join(s.name if s.enabled else s.name + i18n.L('status_off_suffix') for s in scheds)
+            if st is None:
+                lines.append(i18n.L('status_free', name, where))
+                continue
+            lines.append(i18n.L('status_line', name, where, st.task, st.status, ' ({})'.format(st.note) if st.note else ''))
+        return lines or [i18n.L('status_none')]
+
+
+RUNNER = Runner()

@@ -1,0 +1,22 @@
+{
+  "id": "example_addon",
+  "name": "示例扩展模块（模板）",
+  "version": "1.0.0",
+  "author": "tnagtoc",
+  "icon": "create.png",
+  "ui_type": "schema",
+  "config_file": "SimKit_example_addon_config.json",
+  "script_file": "SimKit_example_addon.ts4script",
+  "description": "复制本目录即可快速开发新的 SimKit 模块！使用 ui_type=schema 时，桌面面板会自动根据下方 schema 生成设置页，无需修改 exe。",
+  "changelog": "初始模板",
+  "schema": [
+    { "type": "section", "label": "基础功能开关" },
+    { "type": "bool", "key": "enabled", "label": "启用本模块功能", "default": true, "desc": "关闭后立即暂停本模块全部逻辑。" },
+    { "type": "select", "key": "mode", "label": "运行模式", "default": "balanced", "options": [
+      { "value": "gentle", "label": "温和模式" },
+      { "value": "balanced", "label": "平衡模式" },
+      { "value": "strict", "label": "严格模式" }
+    ], "desc": "示例下拉选择项" },
+    { "type": "int", "key": "interval_minutes", "label": "检查间隔（模拟分钟）", "default": 5, "min": 1, "max": 60, "desc": "示例整数输入项" }
+  ]
+}

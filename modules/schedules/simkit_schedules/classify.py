@@ -1,0 +1,318 @@
+"""Decides which activity (sleep, shower, eat, cook, quick, ...) an interaction belongs to."""
+import re
+
+_token_re = re.compile('[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+')
+
+_SOCIAL_OR_NOISE_PREFIXES = (
+    'mixer_socials',
+    'mixer_argument',
+    'mixer_atwork',
+    'situation_butler_autonomous_sabotage',
+    'lt:interactions_',
+    'basemental_',
+    'dumpster_dive',
+    'teaset_steeptea',
+    'sim_returntolot',
+    'npc_choose_to_leave',
+)
+
+_QUICK_NAME_HINTS = (
+    'grabsnack',
+    'grab_snack',
+    'quickmeal',
+    'quick_meal',
+    'grabquick',
+    'grab_quick',
+    'havequick',
+    'have_quick',
+    'grablunch',
+    'grab_lunch',
+    'cooler_grab',
+    'minifridge_grab',
+    'mini_fridge_grab',
+    'lunchbox',
+    'sacklunch',
+    'sack_lunch',
+    'microwave_have',
+    'microwave_quick',
+    'microwave_startcrafting',
+    'yogurt',
+    'cereal',
+)
+
+_COOK_PREP_HINTS = (
+    'ingredient',
+    'staging',
+    'garnish',
+    'marinade',
+    'makefood',
+    'make_food',
+    'cookautonomously',
+    'cookgourmet',
+    'cookexperimental',
+    'cook_spooky',
+    'startbaking',
+    'wafflemaker_startcrafting',
+    'pressurecooker_craft',
+    'pizzaoven_craft',
+    'standmixer_',
+    'stove_cook',
+    'stove_saucepot',
+    'stove_fryingpan',
+    'oven_',
+    'grill_cook',
+    'grill_startcrafting',
+)
+
+_PET_TOKENS = frozenset({'pet', 'pets', 'dog', 'dogs', 'cat', 'cats', 'horse', 'horses', 'cow', 'chicken', 'livestock', 'trough', 'petbowl'})
+
+
+def tokens(name):
+    return [t.lower() for t in _token_re.findall(name or '')]
+
+
+def _kw_tokens(kw):
+    return tokens(kw.replace('-', ' ').replace('_', ' ')) or [kw.lower()]
+
+
+def _has_phrase(toks, phrase):
+    n = len(phrase)
+    for i in range(len(toks) - n + 1):
+        if toks[i:i + n] == phrase:
+            return True
+    joined = ''.join(phrase)
+    for i in range(len(toks)):
+        acc = ''
+        for j in range(i, min(i + 4, len(toks))):
+            acc += toks[j]
+            if acc == joined:
+                return True
+            if len(acc) >= len(joined):
+                break
+    return False
+
+
+def is_noise_interaction(name):
+    """True for socials, work-rabbit-hole mixers, sabotage, third-party non-schedule actions."""
+    n = (name or '').lower()
+    if not n:
+        return True
+    for pref in _SOCIAL_OR_NOISE_PREFIXES:
+        if n.startswith(pref) or pref in n:
+            return True
+    if 'discussfood' in n or 'foodfight' in n or 'sabotage' in n:
+        return True
+    toks = set(tokens(name))
+    if toks & _PET_TOKENS:
+        return True
+    return False
+
+
+def is_picker_affordance(affordance):
+    try:
+        for cls in getattr(affordance, '__mro__', ()) or ():
+            if 'picker' in getattr(cls, '__name__', '').lower():
+                return True
+        if 'picker' in (getattr(affordance, '__name__', '') or '').lower():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def is_toddler_only_name(name):
+    toks = set(tokens(name))
+    return 'toddler' in toks or 'infant' in toks or 'baby' in toks
+
+
+def _iter_recipes(obj_or_cls):
+    """Yield Recipe objects attached to an interaction class or running interaction instance."""
+    if obj_or_cls is None:
+        return
+    for attr in ('recipes', 'recipes_to_choose_from', 'recipe_list'):
+        vals = getattr(obj_or_cls, attr, None)
+        if vals:
+            try:
+                for r in vals:
+                    if r is not None:
+                        yield r
+            except Exception:
+                pass
+    single = getattr(obj_or_cls, 'recipe', None)
+    if single is not None:
+        yield single
+    cp = getattr(obj_or_cls, 'crafting_process', None)
+    if cp is not None:
+        r = getattr(cp, 'recipe', None)
+        if r is not None:
+            yield r
+
+
+def _recipe_tags_lower(recipe):
+    tags = getattr(recipe, 'recipe_tags', None) or ()
+    out = []
+    for tg in tags:
+        out.append((getattr(tg, '__name__', '') or str(tg)).lower())
+    return out
+
+
+def is_quick_meal_recipe(recipe):
+    if recipe is None:
+        return False
+    rname = (getattr(recipe, '__name__', '') or '').lower()
+    if any(k in rname for k in ('quickmeal', 'quick_meal', 'snack', 'yogurt', 'cereal', 'sacklunch', 'microwave')):
+        return True
+    for tg in _recipe_tags_lower(recipe):
+        if any(k in tg for k in ('quickmeal', 'quick_meal', 'snack', 'microwave')):
+            return True
+    return False
+
+
+def is_food_recipe_obj(recipe):
+    if recipe is None:
+        return False
+    if is_quick_meal_recipe(recipe):
+        return True
+    rname = (getattr(recipe, '__name__', '') or '').lower()
+    if any(k in rname for k in ('recipe_food', 'food_', 'meal', 'bake', 'baking', 'grill', 'cooking', 'gourmet')):
+        return True
+    try:
+        from crafting.recipe import Recipe
+        food_tag = getattr(Recipe, 'RECIPE_FOOD_TAG', None)
+        raw_tags = getattr(recipe, 'recipe_tags', None) or ()
+        if food_tag is not None and food_tag in raw_tags:
+            return True
+    except Exception:
+        pass
+    for tg in _recipe_tags_lower(recipe):
+        if any(k in tg for k in ('food', 'cooking', 'baking', 'grill', 'meal', 'snack', 'quick')):
+            return True
+    return False
+
+
+def is_quick_meal(affordance, name=None):
+    """True when this interaction grabs or makes a quick meal / snack (e.g. yogurt, cereal)."""
+    nm = (name if name is not None else getattr(affordance, '__name__', '')) or ''
+    if is_noise_interaction(nm):
+        return False
+    low = nm.lower()
+    for hint in _QUICK_NAME_HINTS:
+        if hint in low:
+            return True
+    toks = set(tokens(nm))
+    if 'snack' in toks and not (toks & {'pet', 'dog', 'cat', 'horse', 'toddler', 'feed'}):
+        return True
+    if ('quick' in toks and ('meal' in toks or 'fridge' in toks or 'microwave' in toks or 'cooler' in toks)):
+        return True
+    try:
+        for r in _iter_recipes(affordance):
+            if is_quick_meal_recipe(r):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def is_food_recipe(affordance):
+    """True when this interaction crafts/cooks a food or quick-meal recipe."""
+    try:
+        for r in _iter_recipes(affordance):
+            if is_food_recipe_obj(r):
+                return True
+        if isinstance(affordance, type):
+            from crafting.crafting_interactions import StartCraftingMixin
+            if issubclass(affordance, StartCraftingMixin):
+                nm = (getattr(affordance, '__name__', '') or '').lower()
+                if any(w in nm for w in ('fridge', 'stove', 'oven', 'grill', 'microwave', 'cook', 'bake',
+                                         'snack', 'quick', 'waffle', 'pressurecooker', 'pizza', 'mixer', 'meal', 'food')):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def is_cook_prep_name(name):
+    """True for cooking/baking/grilling/prep steps (NOT socials or eating ready food)."""
+    if is_noise_interaction(name):
+        return False
+    n = (name or '').lower()
+    if n == 'crafting_resume' or n.startswith('crafting_resume'):
+        return True
+    for word in _COOK_PREP_HINTS:
+        if word in n:
+            return True
+    if 'prep' in n and any(w in n for w in ('food', 'meal', 'cook', 'ingredient')):
+        return True
+    return False
+
+
+def is_cooking_continuation(affordance, name=None):
+    """True for mid-process cooking steps (stirring, chopping, resuming) rather than starting autonomously."""
+    nm = (name if name is not None else getattr(affordance, '__name__', '')) or ''
+    low = nm.lower()
+    if 'autonomously' in low or 'grabsnack' in low or 'grab_snack' in low or 'quickmeal' in low or 'quick_meal' in low:
+        return False
+    if low.startswith('fridge_cook') or low.startswith('fridge_start') or low.startswith('fridge_grab'):
+        return False
+    if 'startcrafting' in low:
+        return False
+    try:
+        if isinstance(affordance, type):
+            from crafting.crafting_interactions import (
+                CraftingPhaseSuperInteractionMixin,
+                CraftingResumeInteraction,
+                CraftingStepInteraction,
+            )
+            if issubclass(affordance, (CraftingPhaseSuperInteractionMixin, CraftingResumeInteraction, CraftingStepInteraction)):
+                return True
+    except Exception:
+        pass
+    return any(w in low for w in ('staging', 'stir', 'chop', 'mix', 'simmer', 'crafting_resume', 'counter_makefood'))
+
+
+def is_bed_sleep_name(name):
+    toks = set(tokens(name))
+    return ('bed' in toks) or ('crib' in toks)
+
+
+def is_leftovers_name(name):
+    low = (name or '').lower()
+    return 'leftover' in low
+
+
+class Classifier:
+
+    def __init__(self, keywords):
+        self.kw = {cat: [_kw_tokens(k) for k in words] for cat, words in keywords.items() if cat != 'exclude'}
+        self.exclude = [_kw_tokens(k) for k in keywords.get('exclude', [])]
+        self._cache = {}
+
+    def rank(self, name, category):
+        """Preference rank (0 = best) of this interaction name for the category, or None."""
+        key = (name, category)
+        if key in self._cache:
+            return self._cache[key]
+        result = None
+        if not is_noise_interaction(name):
+            toks = tokens(name)
+            if not any(_has_phrase(toks, ex) for ex in self.exclude):
+                if category == 'eat':
+                    if (is_quick_meal(None, name) or is_cook_prep_name(name)
+                            or any(_has_phrase(toks, k) for k in self.kw.get('cook', []))
+                            or any(_has_phrase(toks, k) for k in self.kw.get('quick', []))):
+                        result = None
+                    else:
+                        for i, phrase in enumerate(self.kw.get('eat', [])):
+                            if _has_phrase(toks, phrase):
+                                result = i
+                                break
+                else:
+                    for i, phrase in enumerate(self.kw.get(category, [])):
+                        if _has_phrase(toks, phrase):
+                            result = i
+                            break
+        self._cache[key] = result
+        return result
+
+    def matches(self, name, category):
+        return self.rank(name, category) is not None

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+_build_tmp/
+dist/
+tools/py37/
+assets/icons/app.ico
+SimKit_log.txt
+SimKit_*_config.json
+*.tmp
+*.old

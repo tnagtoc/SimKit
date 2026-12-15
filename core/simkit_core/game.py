@@ -1,0 +1,370 @@
+"""Shared Sims 4 Python API helpers for all SimKit modules."""
+import random
+
+import services
+from interactions.context import InteractionContext, QueueInsertStrategy
+from interactions.priority import Priority
+
+from simkit_core import log
+
+_warned = set()
+_stats = {}
+NEED_FULL = 0.8
+NEED_LOW = 0.3
+
+
+def warn_once(key, msg):
+    if key not in _warned:
+        _warned.add(key)
+        log.error(msg)
+
+
+def sim_name(sim_info):
+    return '{} {}'.format(sim_info.first_name, sim_info.last_name).strip()
+
+
+def age_name(sim_info):
+    try:
+        age = getattr(sim_info, 'age', None)
+        return str(getattr(age, 'name', age) or '').lower()
+    except Exception:
+        return ''
+
+
+def in_active_household(sim_info):
+    try:
+        return sim_info.household_id == services.active_household_id()
+    except Exception:
+        return False
+
+
+def instanced_sims():
+    try:
+        return list(services.sim_info_manager().instanced_sims_gen())
+    except Exception:
+        warn_once('sims', 'could not list Sims')
+        return []
+
+
+def active_household_infos():
+    try:
+        return list(services.active_household() or ())
+    except Exception:
+        return []
+
+
+def active_sim():
+    try:
+        client = services.client_manager().get_first_client()
+        if client:
+            return client.active_sim
+        return None
+    except Exception:
+        return None
+
+
+def is_toddler(sim_info):
+    try:
+        from sims.sim_info_types import Age
+        return sim_info.age == Age.TODDLER
+    except Exception:
+        return False
+
+
+def is_infant(sim_info):
+    try:
+        from sims.sim_info_types import Age
+        return hasattr(Age, 'INFANT') and sim_info.age == Age.INFANT
+    except Exception:
+        return False
+
+
+def is_child(sim_info):
+    try:
+        from sims.sim_info_types import Age
+        return sim_info.age == Age.CHILD
+    except Exception:
+        return False
+
+
+def is_teen_or_older(sim_info):
+    try:
+        from sims.sim_info_types import Age
+        return sim_info.age in (Age.TEEN, Age.YOUNGADULT, Age.ADULT, Age.ELDER)
+    except Exception:
+        return False
+
+
+def sim_interactions(sim):
+    """Yield (si, is_running) for the Sim's running and queued super interactions."""
+    try:
+        for si in list(sim.si_state):
+            yield si, True
+    except Exception:
+        warn_once('si_state', 'could not read running interactions')
+    try:
+        for si in list(sim.queue):
+            yield si, False
+    except Exception:
+        warn_once('queue', 'could not read queued interactions')
+
+
+def affordance_name(affordance):
+    return getattr(affordance, '__name__', '') or ''
+
+
+def is_autonomous(si_or_context):
+    ctx = getattr(si_or_context, 'context', si_or_context)
+    try:
+        return ctx.source == InteractionContext.SOURCE_AUTONOMY
+    except Exception:
+        return False
+
+
+def make_context(sim, source=None):
+    return InteractionContext(
+        sim,
+        (source if source is not None else InteractionContext.SOURCE_PIE_MENU),
+        Priority.High,
+        insert_strategy=QueueInsertStrategy.NEXT,
+    )
+
+
+def _exec_succeeded(res):
+    if res is None or res is False:
+        return False
+    tr = getattr(res, 'test_result', None)
+    if tr is not None and not bool(tr):
+        return False
+    return bool(res)
+
+
+def push(sim, affordance, target):
+    """Test and push an interaction like the player clicked it. Returns True only if actually enqueued."""
+    for source in (InteractionContext.SOURCE_PIE_MENU, InteractionContext.SOURCE_SCRIPT):
+        context = make_context(sim, source)
+        had_aops = False
+        try:
+            aops = list(affordance.potential_interactions(target, context))
+            if aops:
+                had_aops = True
+                if len(aops) > 1:
+                    random.shuffle(aops)
+                for aop in aops:
+                    try:
+                        if not bool(aop.test(context)):
+                            continue
+                        res = aop.test_and_execute(context)
+                        if _exec_succeeded(res):
+                            return True
+                    except Exception:
+                        continue
+        except Exception:
+            warn_once(('aop', affordance_name(affordance)), 'potential_interactions failed for ' + affordance_name(affordance))
+        if not had_aops:
+            try:
+                res = sim.push_super_affordance(affordance, target, context)
+                if _exec_succeeded(res):
+                    return True
+            except Exception:
+                warn_once(('push', affordance_name(affordance)), 'push failed for ' + affordance_name(affordance))
+    return False
+
+
+def lot_objects():
+    om = services.object_manager()
+    try:
+        objs = list(om.valid_objects())
+    except Exception:
+        objs = list(om.values())
+    out = []
+    for obj in objs:
+        try:
+            if getattr(obj, 'is_sim', False):
+                continue
+            on_lot = getattr(obj, 'is_on_active_lot', None)
+            if on_lot is not None and not on_lot():
+                continue
+            out.append(obj)
+        except Exception:
+            continue
+    return out
+
+
+def object_inventory(obj):
+    inv = getattr(obj, 'inventory_component', None)
+    if inv is None:
+        return []
+    try:
+        return list(inv)
+    except Exception:
+        try:
+            return list(inv.visible_storage)
+        except Exception:
+            return []
+
+
+def inventory_objects(sim):
+    return object_inventory(sim)
+
+
+def object_affordances(obj, context):
+    try:
+        return list(obj.super_affordances(context))
+    except Exception:
+        try:
+            return list(getattr(obj, '_super_affordances', ()))
+        except Exception:
+            return []
+
+
+def in_use(obj):
+    try:
+        return bool(obj.in_use)
+    except Exception:
+        return False
+
+
+def is_spoiled(obj):
+    try:
+        sc = getattr(obj, 'state_component', None)
+        if sc is None:
+            return False
+        for state_val in getattr(sc, '_states', {}).values():
+            nm = (getattr(state_val, '__name__', '') or str(state_val)).lower()
+            if 'spoiled' in nm or 'rotten' in nm:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def is_fridge(obj):
+    try:
+        nm = (getattr(getattr(obj, 'definition', None), 'name', '') or getattr(obj, '__class__', type(obj)).__name__ or '').lower()
+        if 'fridge' in nm or 'refrigerator' in nm:
+            return True
+        for aff in object_affordances(obj, None):
+            an = affordance_name(aff).lower()
+            if 'fridge_grableftovers' in an or 'fridge_cook' in an or 'fridge_open' in an:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def distance(a, b):
+    try:
+        return (a.position - b.position).magnitude()
+    except Exception:
+        return 0.0
+
+
+def cancel(si, reason):
+    try:
+        from interactions.interaction_finisher import FinishingType
+        si.cancel(FinishingType.PRIORITY, cancel_reason_msg=reason)
+    except Exception:
+        warn_once('cancel', 'could not cancel interaction')
+
+
+def cancel_others(sim, keep, reason):
+    keep_ids = set(id(si) for si in keep)
+    count = 0
+    for si, _running in list(sim_interactions(sim)):
+        if id(si) in keep_ids:
+            continue
+        cancel(si, reason)
+        count += 1
+    return count
+
+
+def _stat_type(name):
+    if name in _stats:
+        return _stats[name]
+    result = None
+    try:
+        import sims4.resources
+        mgr = services.get_instance_manager(sims4.resources.Types.STATISTIC)
+        for t in mgr.types.values():
+            if getattr(t, '__name__', '') == name:
+                result = t
+                break
+    except Exception:
+        warn_once('motive_' + name, 'could not find the ' + name + ' motive')
+    _stats[name] = result
+    return result
+
+
+def motive_percent(sim_info, motive_name):
+    t = _stat_type(motive_name)
+    if t is None:
+        return None
+    try:
+        stat = sim_info.commodity_tracker.get_statistic(t)
+        if stat is None:
+            return None
+        value = stat.get_value()
+        lo = getattr(stat, 'min_value', 0)
+        hi = getattr(stat, 'max_value', 100)
+        if hi == lo:
+            return 0.0
+        return max(0.0, min(1.0, (float(value) - float(lo)) / (float(hi) - float(lo))))
+    except Exception:
+        warn_once('motive_read_' + motive_name, 'could not read the ' + motive_name + ' motive')
+        return None
+
+
+def need_percent(sim, task):
+    try:
+        info = sim.sim_info
+    except Exception:
+        return None
+    if task == 'sleep':
+        return motive_percent(info, 'motive_Energy')
+    if task == 'eat':
+        return motive_percent(info, 'motive_Hunger')
+    if task == 'shower':
+        return motive_percent(info, 'motive_Hygiene')
+    return None
+
+
+def keep_energy_below_full(sim, margin=10):
+    t = _stat_type('motive_Energy')
+    if t is None:
+        return
+    try:
+        stat = sim.sim_info.commodity_tracker.get_statistic(t)
+        if stat is None:
+            return
+        cap = stat.max_value - margin
+        if stat.get_value() > cap:
+            stat.set_value(cap)
+    except Exception:
+        warn_once('energy_set', 'could not adjust Energy')
+
+
+def career_go_to_work(sim_info):
+    tracker = getattr(sim_info, 'career_tracker', None)
+    if tracker is None:
+        return None
+    try:
+        careers = list(tracker.careers.values())
+    except Exception:
+        return None
+    for career in careers:
+        try:
+            if getattr(career, 'currently_at_work', False):
+                return True
+            is_work_time = getattr(career, 'is_work_time', False)
+            if callable(is_work_time):
+                is_work_time = is_work_time()
+            if not is_work_time:
+                continue
+            for name in ('push_go_to_work_affordance', 'push_go_to_work'):
+                fn = getattr(career, name, None)
+                if fn:
+                    return bool(fn() is not False)
+        except Exception:
+            warn_once('career', 'could not send Sim to work')
+    return None

@@ -1,0 +1,47 @@
+{
+  "suite_version": "1.0.0",
+  "repo": "https://github.com/tnagtoc/SimKit",
+  "panel": {
+    "version": "1.0.0",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Panel.exe",
+    "sha256": "b7aaa4fbb0aaa0fab82064a9a2a5e5420fb33e807456d84c5431fd3fff525f02",
+    "size": 175104,
+    "changelog": "SimKit 初始发布版：轻量自定义 WPF 面板、内置模块中心与在线更新器。"
+  },
+  "core": {
+    "version": "1.0.0",
+    "changelog": "SimKit Core v1.0.0：共享注册总线、配置热重载、实时状态同步与点击小人入口。",
+    "files": [
+      {
+        "name": "SimKit_Core.ts4script",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Core.ts4script",
+        "sha256": "7672f9b70c087a49dfefddf83ea464d5fcc38a17578c3a658bd982ace5dfaf96"
+      },
+      {
+        "name": "SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Core.package",
+        "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "id": "schedules",
+      "name": "模拟人日程表",
+      "version": "1.0.0",
+      "author": "tnagtoc",
+      "icon": "menu.png",
+      "ui_type": "builtin_schedules",
+      "config_file": "SimKit_Schedules_config.json",
+      "script_file": "SimKit_Schedules.ts4script",
+      "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
+      "changelog": "v1.0.0: 迁移为 SimKit 模块；修复强制吃饭失效、修复禁止自主做饭下偷吃优格速食、修复睡觉顺延挤占早餐。",
+      "files": [
+        "SimKit_Schedules.ts4script"
+      ],
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/module_schedules.zip",
+      "sha256": "f582595780c8d04022939960844b9cdeda3002150daf81865549cf10368517a0",
+      "size": 63798
+    }
+  ]
+}

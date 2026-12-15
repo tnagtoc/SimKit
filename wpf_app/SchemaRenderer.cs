@@ -1,0 +1,207 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace SimKitPanel
+{
+    /// <summary>
+    /// Automatically builds a clean WPF settings page for any future module with ui_type == "schema".
+    /// New modules don't even require rebuilding SimKit_Panel.exe!
+    /// </summary>
+    public class SchemaModuleView : Border
+    {
+        private readonly string _cfgPath;
+        private readonly Dictionary<string, object> _meta;
+        private readonly Dictionary<string, object> _cfg;
+        private readonly Action<string> _onToast;
+
+        public SchemaModuleView(string modDir, Dictionary<string, object> meta, Action<string> onToast)
+        {
+            _meta = meta;
+            _onToast = onToast;
+            string modId = JsonHelper.GetStr(meta, "id", "addon");
+            string cfgFile = JsonHelper.GetStr(meta, "config_file", "SimKit_" + modId + "_config.json");
+            _cfgPath = Path.Combine(modDir, cfgFile);
+            _cfg = File.Exists(_cfgPath) ? JsonHelper.LoadDict(_cfgPath) : new Dictionary<string, object>();
+
+            Background = Brushes.White;
+            CornerRadius = new CornerRadius(12);
+            BorderBrush = AppMeta.Brush("#DCE4F0");
+            BorderThickness = new Thickness(1);
+            Padding = new Thickness(18, 16, 18, 16);
+
+            var dock = new DockPanel();
+
+            // Header
+            var hdr = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
+            var ic = IconStore.Get(JsonHelper.GetStr(meta, "icon", "menu.png"));
+            if (ic != null)
+                titleRow.Children.Add(new Image { Source = ic, Width = 26, Height = 26, Margin = new Thickness(0, 0, 10, 0) });
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = JsonHelper.GetStr(meta, "name", modId), FontFamily = UiFactory.MainFont,
+                FontSize = 16, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = "  v" + JsonHelper.GetStr(meta, "version", "1.0.0"), FontFamily = UiFactory.MonoFont,
+                FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center
+            });
+            hdr.Children.Add(titleRow);
+            string desc = JsonHelper.GetStr(meta, "description");
+            if (!string.IsNullOrEmpty(desc))
+            {
+                hdr.Children.Add(new TextBlock
+                {
+                    Text = desc, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#5F6B82"),
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
+                });
+            }
+            DockPanel.SetDock(hdr, Dock.Top);
+            dock.Children.Add(hdr);
+
+            var body = new StackPanel();
+            var schema = JsonHelper.EnsureList(meta, "schema");
+            if (schema.Count == 0)
+            {
+                body.Children.Add(new TextBlock
+                {
+                    Text = "此模块无需额外配置，已在游戏中自动生效。", FontFamily = UiFactory.MainFont,
+                    FontSize = 13, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 20, 0, 0)
+                });
+            }
+            else
+            {
+                foreach (var itemObj in schema)
+                {
+                    var item = itemObj as Dictionary<string, object>;
+                    if (item == null) continue;
+                    string type = JsonHelper.GetStr(item, "type", "bool");
+                    string key = JsonHelper.GetStr(item, "key");
+                    string label = JsonHelper.GetStr(item, "label", key);
+                    string idesc = JsonHelper.GetStr(item, "desc");
+
+                    if (type == "section")
+                    {
+                        body.Children.Add(new TextBlock
+                        {
+                            Text = label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold,
+                            Foreground = AppMeta.Brush("#3B6EF5"), Margin = new Thickness(0, 12, 0, 6)
+                        });
+                        continue;
+                    }
+
+                    var card = new Border
+                    {
+                        Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"),
+                        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+                        Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 8)
+                    };
+                    var row = new DockPanel();
+
+                    UIElement control = BuildControl(type, key, item);
+                    if (control != null)
+                    {
+                        DockPanel.SetDock(control, Dock.Right);
+                        row.Children.Add(control);
+                    }
+
+                    var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                    info.Children.Add(new TextBlock { Text = label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+                    if (!string.IsNullOrEmpty(idesc))
+                    {
+                        info.Children.Add(new TextBlock
+                        {
+                            Text = idesc, FontFamily = UiFactory.MainFont, FontSize = 11.5,
+                            Foreground = AppMeta.Brush("#6E7B91"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0)
+                        });
+                    }
+                    row.Children.Add(info);
+                    card.Child = row;
+                    body.Children.Add(card);
+                }
+            }
+
+            dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body });
+            Child = dock;
+        }
+
+        private UIElement BuildControl(string type, string key, Dictionary<string, object> item)
+        {
+            if (type == "bool")
+            {
+                bool def = JsonHelper.GetBool(item, "default", true);
+                bool cur = _cfg.ContainsKey(key) ? JsonHelper.GetBool(_cfg, key, def) : def;
+                var btn = UiFactory.MakeButton(cur ? "已开启" : "已关闭", cur ? "#E8F5E9" : "#FDECEC", cur ? "#1F9D68" : "#D94352", true, 14, 6);
+                btn.VerticalAlignment = VerticalAlignment.Center;
+                btn.Click += (s, e) =>
+                {
+                    bool next = !JsonHelper.GetBool(_cfg, key, def);
+                    _cfg[key] = next;
+                    btn.Content = next ? "已开启" : "已关闭";
+                    btn.Background = AppMeta.Brush(next ? "#E8F5E9" : "#FDECEC");
+                    btn.Foreground = AppMeta.Brush(next ? "#1F9D68" : "#D94352");
+                    Save();
+                };
+                return btn;
+            }
+            if (type == "select")
+            {
+                var opts = JsonHelper.EnsureList(item, "options").OfType<Dictionary<string, object>>().ToList();
+                string def = JsonHelper.GetStr(item, "default");
+                string cur = _cfg.ContainsKey(key) ? JsonHelper.GetStr(_cfg, key, def) : def;
+                var cb = new ComboBox { Width = 160, FontFamily = UiFactory.MainFont, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
+                int selIdx = 0;
+                for (int i = 0; i < opts.Count; i++)
+                {
+                    string v = JsonHelper.GetStr(opts[i], "value");
+                    string l = JsonHelper.GetStr(opts[i], "label", v);
+                    cb.Items.Add(new ComboBoxItem { Content = l, Tag = v });
+                    if (v == cur) selIdx = i;
+                }
+                if (cb.Items.Count > 0) cb.SelectedIndex = selIdx;
+                cb.SelectionChanged += (s, e) =>
+                {
+                    var ci = cb.SelectedItem as ComboBoxItem;
+                    if (ci != null) { _cfg[key] = ci.Tag.ToString(); Save(); }
+                };
+                return cb;
+            }
+            if (type == "int" || type == "text")
+            {
+                string def = item.ContainsKey("default") && item["default"] != null ? item["default"].ToString() : "";
+                string cur = _cfg.ContainsKey(key) && _cfg[key] != null ? _cfg[key].ToString() : def;
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var tb = new TextBox { Text = cur, Width = type == "int" ? 80 : 180, Padding = new Thickness(8, 5, 8, 5), FontFamily = UiFactory.MonoFont, FontSize = 12.5 };
+                var sv = UiFactory.MakeButton("应用", "#3B6EF5", "#FFFFFF", true, 10, 5);
+                sv.Margin = new Thickness(6, 0, 0, 0);
+                sv.Click += (s, e) =>
+                {
+                    if (type == "int")
+                    {
+                        int val;
+                        if (!int.TryParse(tb.Text.Trim(), out val)) return;
+                        _cfg[key] = val;
+                    }
+                    else _cfg[key] = tb.Text;
+                    Save();
+                };
+                sp.Children.Add(tb); sp.Children.Add(sv);
+                return sp;
+            }
+            return null;
+        }
+
+        private void Save()
+        {
+            JsonHelper.SaveAtomic(_cfgPath, _cfg);
+            if (_onToast != null) _onToast("已保存并同步至游戏");
+        }
+    }
+}

@@ -1,0 +1,312 @@
+"""Stops Sims from doing an activity on their own when the schedule makes it 'required'
+(autonomy off), and strictly blocks all autonomous cooking AND quick meals/snacks (e.g. yogurt)
+whenever autonomous cooking is off."""
+import time
+from event_testing.results import TestResult
+from interactions.base.super_interaction import SuperInteraction
+
+from simkit_core import game, log
+from simkit_schedules import classify, config, schedule
+from simkit_core.injector import inject_classmethod
+
+_cache = {}
+_logged_food = set()
+_logged_blocks = set()
+_bed_cache = {}
+_patched_early = set()
+_MAX_LOG_KEYS = 500
+
+
+def clear_cache():
+    _cache.clear()
+    _logged_food.clear()
+    _logged_blocks.clear()
+    _bed_cache.clear()
+
+
+def _runner():
+    from simkit_schedules.runner import RUNNER
+    return RUNNER
+
+
+def categories(affordance, instance=None):
+    """Activity categories of an interaction class (cached).
+    NOTE: quick meals / snacks ALWAYS carry 'cook' (so cooking=off blocks them even during eat blocks)."""
+    if instance is None:
+        cats = _cache.get(affordance)
+        if cats is not None:
+            return cats
+    c = _runner().classifier
+    name = game.affordance_name(affordance)
+    if classify.is_noise_interaction(name):
+        cats = frozenset()
+        if instance is None:
+            _cache[affordance] = cats
+        return cats
+
+    found = set()
+    is_quick = classify.is_quick_meal(affordance, name) or c.matches(name, 'quick')
+    is_cook = (is_quick or classify.is_food_recipe(affordance) or classify.is_cook_prep_name(name)
+               or c.matches(name, 'cook'))
+
+    # On a live interaction instance, also inspect the actual Recipe being crafted/grabbed!
+    if instance is not None and not is_cook:
+        if classify.is_quick_meal(instance, name) or classify.is_food_recipe(instance):
+            is_cook = True
+            is_quick = is_quick or classify.is_quick_meal(instance, name)
+
+    if is_cook:
+        found.add('cook')
+    # Only tag pure eating interactions as 'eat'. Do NOT blindly tag cook/quick as 'eat',
+    # OR if tagged as both, per-category exemption still enforces 'cook' strictly.
+    if is_quick or c.matches(name, 'eat'):
+        found.add('eat')
+
+    for cat in ('sleep', 'shower', 'work', 'homework'):
+        if c.matches(name, cat):
+            found.add(cat)
+
+    cats = frozenset(found)
+    if instance is None:
+        _cache[affordance] = cats
+    return cats
+
+
+def _player_cooking_handoff_active(sim, affordance):
+    """Allow ONLY mid-process cooking continuations (chopping, stirring, stove phases)
+    when the player explicitly initiated cooking right now — NEVER allow autonomous
+    StartCraftingAutonomously, GrabSnack, QuickMeal, or CookAutonomously."""
+    name = game.affordance_name(affordance)
+    if not classify.is_cooking_continuation(affordance, name):
+        return False
+    # Check if the Sim currently has a player-directed cooking interaction active/queued
+    for si, _running in game.sim_interactions(sim):
+        try:
+            if game.is_autonomous(si):
+                continue
+            aff = getattr(si, 'affordance', None)
+            if aff is None:
+                continue
+            if 'cook' in categories(aff, instance=si):
+                _runner().note_player_cook(sim.sim_id)
+                return True
+        except Exception:
+            pass
+    # Brief handoff window (8 Sim minutes) only for genuine cooking continuation steps
+    try:
+        return _runner().player_cook_recent(sim.sim_id, window=8)
+    except Exception:
+        return False
+
+
+def _cat_exempt(sim, cat, affordance):
+    """Return True ONLY if this specific blocked category `cat` is legitimately exempted."""
+    runner = _runner()
+    # 1. Active scheduled task matches THIS exact category (e.g. 'eat' exempts 'eat', NEVER 'cook'!)
+    if runner.active_category(sim.sim_id) == cat:
+        return True
+    # 2. Player-directed interaction currently running/queued for THIS exact category
+    if cat == 'cook':
+        return _player_cooking_handoff_active(sim, affordance)
+    for si, _running in game.sim_interactions(sim):
+        try:
+            if not game.is_autonomous(si) and cat in categories(si.affordance, instance=si):
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _bed_free_cache():
+    now = time.time()
+    if now - _bed_cache.get('t', 0) < 4.0:
+        return _bed_cache.get('v', False)
+    val = False
+    try:
+        for obj in game.lot_objects():
+            if game.in_use(obj):
+                continue
+            for aff in game.object_affordances(obj, None):
+                if classify.is_bed_sleep_name(game.affordance_name(aff)) and 'sleep' in categories(aff):
+                    val = True
+                    break
+            if val:
+                break
+    except Exception:
+        val = False
+    _bed_cache['t'] = now
+    _bed_cache['v'] = val
+    return val
+
+
+def block_reason(affordance, sim, instance=None):
+    try:
+        from simkit_core import registry
+        if not registry.is_module_enabled('schedules'):
+            return None
+    except Exception:
+        pass
+    runner = _runner()
+    if sim is not None:
+        try:
+            if config.settings().get('sleep_in_bed', False):
+                cats0 = categories(affordance, instance=instance)
+                if ('sleep' in cats0 and not classify.is_bed_sleep_name(game.affordance_name(affordance))
+                        and _bed_free_cache()):
+                    return 'SimSchedules: prefer sleeping in a bed'
+        except Exception:
+            pass
+    if not runner.any_autonomy_limits or sim is None:
+        return None
+    scheds = [s for s in runner.schedules_for(sim) if s.enabled]
+    if not scheds:
+        return None
+    cats = categories(affordance, instance=instance)
+    if not cats:
+        return None
+
+    blocked = {}
+    for cat in cats:
+        kind = schedule.CATEGORY_KIND.get(cat)
+        if kind is None:
+            continue
+        for sch in scheds:
+            if not sch.autonomy_on(kind):
+                blocked[cat] = sch
+                break
+    if not blocked:
+        return None
+
+    # CRITICAL FIX: EVERY blocked category must be exempted; otherwise block!
+    # E.g. fridge_GrabSnackAutonomously has {'cook', 'eat'}. Even during an 'eat' block,
+    # 'cook' is NOT exempted when cooking autonomy is OFF -> strictly BLOCKED!
+    unexempted = {cat: sch for cat, sch in blocked.items() if not _cat_exempt(sim, cat, affordance)}
+    if not unexempted:
+        return None
+
+    if set(unexempted) & {'eat', 'cook'} and runner.in_required_sleep(sim.sim_id):
+        return 'SimSchedules: required sleep - staying in bed'
+    first_sch = next(iter(unexempted.values()))
+    return 'SimSchedules: autonomous {} is turned off by "{}"'.format(
+        '/'.join(sorted(unexempted)), first_sch.name if first_sch is not None else '')
+
+
+def _held_for_someone_else(affordance, target, sim):
+    """A shower held for the next Sim in line can't be taken by anyone else on their own."""
+    runner = _runner()
+    if not runner.showers.lines or target is None or sim is None:
+        return False
+    obj = getattr(target, 'part_owner', None) or target
+    holder = runner.shower_held_for(getattr(obj, 'id', None))
+    return holder is not None and holder != sim.sim_id and 'shower' in categories(affordance)
+
+
+def _check_autonomy(cls, target, context):
+    try:
+        if context is not None and game.is_autonomous(context):
+            sim = getattr(context, 'sim', None)
+            reason = block_reason(cls, sim)
+            if reason:
+                try:
+                    if sim is not None:
+                        if len(_logged_blocks) > _MAX_LOG_KEYS:
+                            _logged_blocks.clear()
+                        key = (sim.sim_id, game.affordance_name(cls))
+                        if key not in _logged_blocks:
+                            _logged_blocks.add(key)
+                            log.info('blocked {} for {} ({})'.format(
+                                game.affordance_name(cls), game.sim_name(sim.sim_info), reason))
+                except Exception:
+                    pass
+                return TestResult(False, reason)
+            if _held_for_someone_else(cls, target, sim):
+                return TestResult(False, 'SimSchedules: this shower is held for the next Sim in line')
+    except Exception:
+        game.warn_once('autotest', 'autonomy check failed')
+    return None
+
+
+def _ensure_early_block(cls):
+    """Wrap subclasses that override _test without calling SuperInteraction._test."""
+    if cls in _patched_early:
+        return
+    _patched_early.add(cls)
+    try:
+        owner = None
+        for c in getattr(cls, '__mro__', ()) or ():
+            if c is SuperInteraction or c is object:
+                break
+            if '_test' in c.__dict__:
+                owner = c
+                break
+        if owner is None or owner is SuperInteraction:
+            return
+        raw_attr = owner.__dict__.get('_test')
+        if not isinstance(raw_attr, classmethod):
+            return
+        raw = raw_attr.__func__
+        if getattr(raw, '_simsched_wrapped', False):
+            return
+
+        def wrapper(c, target, context, *args, **kwargs):
+            blocked = _check_autonomy(c, target, context)
+            if blocked is not None:
+                return blocked
+            return raw(c, target, context, *args, **kwargs)
+
+        wrapper._simsched_wrapped = True
+        owner._test = classmethod(wrapper)
+    except Exception:
+        pass
+
+
+@inject_classmethod(SuperInteraction, '_test')
+def _test(original, cls, target, context, *args, **kwargs):
+    blocked = _check_autonomy(cls, target, context)
+    if blocked is not None:
+        return blocked
+    return original(cls, target, context, *args, **kwargs)
+
+
+# Also proactively hook StartCraftingAutonomouslySuperInteraction if it overrides _test
+try:
+    from crafting.crafting_interactions import (
+        StartCraftingAutonomouslySuperInteraction,
+        StartCraftingOrderAutonomouslySuperInteraction,
+    )
+    _ensure_early_block(StartCraftingAutonomouslySuperInteraction)
+    _ensure_early_block(StartCraftingOrderAutonomouslySuperInteraction)
+except Exception:
+    pass
+
+
+def backstop(sims):
+    """Second line of defence: cancel any autonomous blocked activity (including quick meals / yogurt)
+    that slipped past _test."""
+    runner = _runner()
+    if not runner.any_autonomy_limits:
+        return
+    for sim in sims:
+        for si, _running in game.sim_interactions(sim):
+            if not game.is_autonomous(si):
+                continue
+            aff = getattr(si, 'affordance', None)
+            if not aff:
+                continue
+            cats = categories(aff, instance=si)
+            if not cats:
+                continue
+            reason = block_reason(aff, sim, instance=si)
+            if reason:
+                log.info('backstop cancelled {} for {} ({})'.format(
+                    game.affordance_name(aff), game.sim_name(sim.sim_info), reason))
+                _ensure_early_block(aff)
+                game.cancel(si, 'SimSchedules: autonomy disabled')
+            elif cats & {'eat', 'cook'}:
+                if len(_logged_food) > _MAX_LOG_KEYS:
+                    _logged_food.clear()
+                key = (sim.sim_id, game.affordance_name(aff))
+                if key not in _logged_food:
+                    _logged_food.add(key)
+                    log.info('food action allowed: {} for {} ({})'.format(
+                        game.affordance_name(aff), game.sim_name(sim.sim_info), '/'.join(sorted(cats))))

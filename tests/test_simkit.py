@@ -1,0 +1,188 @@
+"""Automated tests for SimKit Core + Schedules module (runs under Python 3.7)."""
+import copy
+import json
+import os
+import sys
+import types
+
+PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(PROJ, 'core'))
+sys.path.insert(0, os.path.join(PROJ, 'modules', 'schedules'))
+
+
+def _install_game_stubs():
+    m_et = types.ModuleType('event_testing')
+    m_etr = types.ModuleType('event_testing.results')
+
+    class TestResult:
+        def __init__(self, result, reason=''):
+            self.result = bool(result)
+            self.reason = reason
+
+        def __bool__(self):
+            return self.result
+
+    m_etr.TestResult = TestResult
+    sys.modules['event_testing'] = m_et
+    sys.modules['event_testing.results'] = m_etr
+
+    m_int = types.ModuleType('interactions')
+    m_base = types.ModuleType('interactions.base')
+    m_si = types.ModuleType('interactions.base.super_interaction')
+
+    class SuperInteraction:
+        @classmethod
+        def _test(cls, target, context, *args, **kwargs):
+            return TestResult(True)
+
+    m_si.SuperInteraction = SuperInteraction
+    m_ctx = types.ModuleType('interactions.context')
+
+    class InteractionContext:
+        SOURCE_AUTONOMY = 1
+        SOURCE_PIE_MENU = 2
+        SOURCE_SCRIPT = 3
+
+        def __init__(self, sim, source, priority=None, insert_strategy=None):
+            self.sim = sim
+            self.source = source
+
+    class QueueInsertStrategy:
+        NEXT = 1
+
+    m_ctx.InteractionContext = InteractionContext
+    m_ctx.QueueInsertStrategy = QueueInsertStrategy
+    m_prio = types.ModuleType('interactions.priority')
+
+    class Priority:
+        High = 2
+
+    m_prio.Priority = Priority
+    sys.modules['interactions'] = m_int
+    sys.modules['interactions.base'] = m_base
+    sys.modules['interactions.base.super_interaction'] = m_si
+    sys.modules['interactions.context'] = m_ctx
+    sys.modules['interactions.priority'] = m_prio
+
+    for name in ('alarms', 'date_and_time', 'services'):
+        sys.modules[name] = types.ModuleType(name)
+
+
+def make_aff(name, recipe_name=None, is_picker=False):
+    attrs = {}
+    if recipe_name:
+        attrs['recipe'] = types.SimpleNamespace(__name__=recipe_name, recipe_tags=())
+    base = (object,)
+    if is_picker:
+        class PickerBase:
+            pass
+        base = (PickerBase,)
+    return type(name, base, attrs)
+
+
+def run_tests():
+    _install_game_stubs()
+
+    # Load packages without triggering Sims 4 Zone hooks
+    for pkg_name, pkg_dir in [
+        ('simkit_core', os.path.join(PROJ, 'core', 'simkit_core')),
+        ('simkit_schedules', os.path.join(PROJ, 'modules', 'schedules', 'simkit_schedules')),
+    ]:
+        p = types.ModuleType(pkg_name)
+        p.__path__ = [pkg_dir]
+        sys.modules[pkg_name] = p
+
+    from simkit_core import game, paths, registry
+    import tempfile
+    paths._base = tempfile.gettempdir()
+    from simkit_schedules import autonomy_block, classify, config, runner, schedule
+
+    # 1. Registry module registration & disable/enable toggle
+    toggled = []
+    registry._hub = dict(registry.DEFAULT_HUB)
+    registry.register_module('schedules', '模拟人日程表', '1.0.0', on_set_enabled=lambda en: toggled.append(en))
+    assert any(m['id'] == 'schedules' for m in registry.loaded_modules_summary())
+    assert registry.is_module_enabled('schedules')
+
+    # 2. Quick meals / Yogurt blocked EVEN during active EAT block when cooking=False
+    c = classify.Classifier(config.KEYWORDS)
+    r = runner.RUNNER
+    r.classifier = c
+    raw_sched = [{
+        'id': 1, 'name': 'Schedule 1', 'enabled': True,
+        'members': [{'id': 101, 'name': 'Test Sim'}],
+        'autonomy': {
+            'eating': False, 'sleeping': False, 'showering': True, 'cooking': False,
+            'working': True, 'homework': True, 'carry_over': True, 'required_carry': True,
+        },
+        'blocks': [
+            {'task': 'sleep', 'start': '00:00', 'end': '06:30'},
+            {'task': 'eat', 'start': '06:30', 'end': '07:30'},
+        ],
+    }]
+    r.schedules, errs = schedule.parse_schedules(raw_sched)
+    assert not errs
+    r._sched_by_id = {s.id: s for s in r.schedules}
+    r.any_autonomy_limits = True
+    autonomy_block.clear_cache()
+
+    fake_info = types.SimpleNamespace(sim_id=101, first_name='Test', last_name='Sim')
+    fake_sim = types.SimpleNamespace(sim_id=101, sim_info=fake_info, si_state=[], queue=[], inventory_component=[])
+    r.states[101] = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+
+    assert autonomy_block.block_reason(make_aff('generic_consume_food'), fake_sim) is None
+    assert autonomy_block.block_reason(make_aff('fridge_GrabLeftovers'), fake_sim) is None
+    assert autonomy_block.block_reason(make_aff('fridge_GrabSnackAutonomously'), fake_sim) is not None
+    assert autonomy_block.block_reason(make_aff('generic_fridge', recipe_name='recipe_Food_QuickMeal_Yogurt'), fake_sim) is not None
+
+    # Disabling schedules module in hub immediately disables autonomy blocking!
+    registry._hub['disabled_modules'] = ['schedules']
+    assert autonomy_block.block_reason(make_aff('fridge_GrabSnackAutonomously'), fake_sim) is None
+    registry._hub['disabled_modules'] = []
+
+    # 3. Sleep never carries over
+    st_sleep = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+    assert not r._can_carry(st_sleep, r.schedules)
+
+    # 4. Forced eating prefers prepared food & leftovers, never pushes snacks when cooking=False
+    pushed = []
+
+    class FakeObj:
+        def __init__(self, oid, name, affs, in_use=False):
+            self.id = oid
+            self.definition = types.SimpleNamespace(name=name)
+            self._super_affordances = affs
+            self.in_use = in_use
+            self.inventory_component = []
+            self.position = types.SimpleNamespace(__sub__=lambda s, o: types.SimpleNamespace(magnitude=lambda: 1.0))
+
+    aff_snack = make_aff('fridge_GrabSnackAutonomously')
+    aff_left = make_aff('fridge_GrabLeftovers')
+    aff_grab = make_aff('generic_food_Grab')
+
+    orig_lot, orig_inv, orig_tod, orig_push = game.lot_objects, game.inventory_objects, game.is_toddler, game.push
+    try:
+        game.is_toddler = lambda info: False
+        game.inventory_objects = lambda sim: []
+        platter = FakeObj(201, 'foodMulti_Pasta', [aff_grab], in_use=True)
+        fridge = FakeObj(202, 'fridge_Modern', [aff_snack, aff_left], in_use=True)
+        game.lot_objects = lambda: [fridge, platter]
+        game.push = lambda sim, aff, obj: (pushed.append((obj.id, aff.__name__)), aff in (aff_grab, aff_left))[1]
+
+        st = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+        assert r._start_eat(fake_sim, st, give_up=6)
+        assert pushed == [(201, 'generic_food_Grab')]
+
+        pushed.clear()
+        game.lot_objects = lambda: [fridge]
+        st2 = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+        assert r._start_eat(fake_sim, st2, give_up=6)
+        assert pushed == [(202, 'fridge_GrabLeftovers')]
+    finally:
+        game.lot_objects, game.inventory_objects, game.is_toddler, game.push = orig_lot, orig_inv, orig_tod, orig_push
+
+    print('ALL SIMKIT TESTS PASSED!')
+
+
+if __name__ == '__main__':
+    run_tests()

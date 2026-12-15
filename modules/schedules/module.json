@@ -1,0 +1,12 @@
+{
+  "id": "schedules",
+  "name": "模拟人日程表",
+  "version": "1.0.0",
+  "author": "tnagtoc",
+  "icon": "menu.png",
+  "ui_type": "builtin_schedules",
+  "config_file": "SimKit_Schedules_config.json",
+  "script_file": "SimKit_Schedules.ts4script",
+  "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
+  "changelog": "v1.0.0: 迁移为 SimKit 模块；修复强制吃饭失效、修复禁止自主做饭下偷吃优格速食、修复睡觉顺延挤占早餐。"
+}

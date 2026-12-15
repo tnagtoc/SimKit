@@ -1,0 +1,552 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace SimKitPanel
+{
+    public class ModuleManager
+    {
+        public string ModDir { get; private set; }
+        public string HubPath { get; private set; }
+        public string InstalledPath { get; private set; }
+        public string PendingDir { get; private set; }
+        public string PendingJsonPath { get; private set; }
+
+        public Dictionary<string, object> Hub { get; private set; }
+        public Dictionary<string, object> Installed { get; private set; }
+        public Dictionary<string, object> RemoteCatalog { get; private set; }
+        public string LastCatalogError { get; private set; }
+        public string LastCatalogSource { get; private set; }
+
+        public ModuleManager(string modDir)
+        {
+            ModDir = modDir;
+            HubPath = Path.Combine(modDir, "SimKit_hub.json");
+            InstalledPath = Path.Combine(modDir, "SimKit_installed.json");
+            PendingDir = Path.Combine(modDir, "_pending_updates");
+            PendingJsonPath = Path.Combine(PendingDir, "pending.json");
+
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
+
+            CleanupOldSelfExe();
+            LoadHub();
+            LoadInstalled();
+            ApplyPendingUpdatesIfSafe();
+        }
+
+        public static bool IsSims4Running()
+        {
+            foreach (string name in new[] { "TS4_x64", "TS4_DX9_x64", "TS4" })
+            {
+                try
+                {
+                    if (Process.GetProcessesByName(name).Length > 0) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        public void CleanupOldSelfExe()
+        {
+            try
+            {
+                string selfExe = Process.GetCurrentProcess().MainModule.FileName;
+                string oldExe = selfExe + ".old";
+                if (File.Exists(oldExe)) File.Delete(oldExe);
+            }
+            catch { }
+        }
+
+        public void LoadHub()
+        {
+            if (File.Exists(HubPath))
+            {
+                try { Hub = JsonHelper.LoadDict(HubPath); }
+                catch { Hub = new Dictionary<string, object>(); }
+            }
+            else
+            {
+                Hub = new Dictionary<string, object>();
+            }
+
+            if (!Hub.ContainsKey("menu_hotkey")) Hub["menu_hotkey"] = "ctrl+shift+m";
+            if (!Hub.ContainsKey("language")) Hub["language"] = "zh_cn";
+            JsonHelper.EnsureList(Hub, "disabled_modules");
+            var urls = JsonHelper.EnsureList(Hub, "catalog_urls");
+            if (urls.Count == 0)
+            {
+                foreach (var u in AppMeta.DefaultCatalogUrls) urls.Add(u);
+            }
+            if (!Hub.ContainsKey("download_proxy")) Hub["download_proxy"] = "";
+        }
+
+        public void SaveHub()
+        {
+            JsonHelper.SaveAtomic(HubPath, Hub);
+        }
+
+        public List<string> GetCatalogUrls()
+        {
+            return JsonHelper.EnsureList(Hub, "catalog_urls").Select(x => x.ToString()).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+        }
+
+        public string GetDownloadProxy()
+        {
+            return JsonHelper.GetStr(Hub, "download_proxy", "").Trim();
+        }
+
+        public bool IsModuleEnabled(string modId)
+        {
+            var dis = JsonHelper.EnsureList(Hub, "disabled_modules").Select(x => x.ToString()).ToList();
+            return !dis.Contains(modId);
+        }
+
+        public void SetModuleEnabled(string modId, bool enabled)
+        {
+            var dis = JsonHelper.EnsureList(Hub, "disabled_modules");
+            dis.RemoveAll(x => string.Equals(x != null ? x.ToString() : "", modId, StringComparison.OrdinalIgnoreCase));
+            if (!enabled) dis.Add(modId);
+            SaveHub();
+        }
+
+        public void LoadInstalled()
+        {
+            if (File.Exists(InstalledPath))
+            {
+                try { Installed = JsonHelper.LoadDict(InstalledPath); }
+                catch { Installed = new Dictionary<string, object>(); }
+            }
+            else
+            {
+                Installed = new Dictionary<string, object>();
+            }
+            if (!Installed.ContainsKey("core_version")) Installed["core_version"] = "1.0.0";
+            Installed["panel_version"] = AppMeta.PanelVersion;
+            var mods = JsonHelper.EnsureDict(Installed, "modules");
+
+            // Auto-detect Schedules script if present on disk but not yet recorded
+            string schedScript = Path.Combine(ModDir, "SimKit_Schedules.ts4script");
+            if (File.Exists(schedScript) && !mods.ContainsKey("schedules"))
+            {
+                mods["schedules"] = new Dictionary<string, object>
+                {
+                    { "id", "schedules" },
+                    { "name", "模拟人日程表" },
+                    { "version", "1.0.0" },
+                    { "icon", "menu.png" },
+                    { "ui_type", "builtin_schedules" },
+                    { "config_file", "SimKit_Schedules_config.json" },
+                    { "description", "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行与禁吃优格等速食。" },
+                    { "files", new List<object> { "SimKit_Schedules.ts4script" } }
+                };
+            }
+
+            // Auto-discover any manually dropped SimKit_*_module.json descriptors
+            try
+            {
+                if (Directory.Exists(ModDir))
+                {
+                    foreach (string mf in Directory.GetFiles(ModDir, "SimKit_*_module.json"))
+                    {
+                        var md = JsonHelper.LoadDict(mf);
+                        string id = JsonHelper.GetStr(md, "id");
+                        if (!string.IsNullOrEmpty(id))
+                            mods[id] = md;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public void SaveInstalled()
+        {
+            Installed["panel_version"] = AppMeta.PanelVersion;
+            JsonHelper.SaveAtomic(InstalledPath, Installed);
+        }
+
+        public List<Dictionary<string, object>> GetInstalledModules()
+        {
+            var mods = JsonHelper.EnsureDict(Installed, "modules");
+            var res = new List<Dictionary<string, object>>();
+            foreach (var kv in mods)
+            {
+                var d = kv.Value as Dictionary<string, object>;
+                if (d == null) continue;
+                if (!d.ContainsKey("id")) d["id"] = kv.Key;
+                res.Add(d);
+            }
+            return res.OrderBy(m => JsonHelper.GetStr(m, "id") == "schedules" ? "0" : JsonHelper.GetStr(m, "id")).ToList();
+        }
+
+        public bool HasPendingUpdates()
+        {
+            return File.Exists(PendingJsonPath);
+        }
+
+        public string ApplyPendingUpdatesIfSafe()
+        {
+            if (!File.Exists(PendingJsonPath) || IsSims4Running())
+                return null;
+            try
+            {
+                var pend = JsonHelper.LoadDict(PendingJsonPath);
+                var actions = JsonHelper.EnsureList(pend, "actions");
+                int applied = 0;
+                foreach (var obj in actions)
+                {
+                    var act = obj as Dictionary<string, object>;
+                    if (act == null) continue;
+                    string kind = JsonHelper.GetStr(act, "kind");
+                    if (kind == "copy")
+                    {
+                        string staged = Path.Combine(PendingDir, JsonHelper.GetStr(act, "staged"));
+                        string target = Path.Combine(ModDir, JsonHelper.GetStr(act, "target"));
+                        if (File.Exists(staged))
+                        {
+                            File.Copy(staged, target, true);
+                            applied++;
+                        }
+                    }
+                    else if (kind == "delete")
+                    {
+                        string target = Path.Combine(ModDir, JsonHelper.GetStr(act, "target"));
+                        if (File.Exists(target)) File.Delete(target);
+                        applied++;
+                    }
+                    else if (kind == "register_module")
+                    {
+                        var meta = act.ContainsKey("meta") ? act["meta"] as Dictionary<string, object> : null;
+                        if (meta != null)
+                        {
+                            string id = JsonHelper.GetStr(meta, "id");
+                            if (!string.IsNullOrEmpty(id))
+                                JsonHelper.EnsureDict(Installed, "modules")[id] = meta;
+                        }
+                    }
+                    else if (kind == "unregister_module")
+                    {
+                        string id = JsonHelper.GetStr(act, "id");
+                        JsonHelper.EnsureDict(Installed, "modules").Remove(id);
+                    }
+                    else if (kind == "set_core_version")
+                    {
+                        Installed["core_version"] = JsonHelper.GetStr(act, "version", "1.0.0");
+                    }
+                }
+                SaveInstalled();
+                try { Directory.Delete(PendingDir, true); } catch { }
+                return applied > 0 ? string.Format("已自动应用 {0} 项待生效更新！", applied) : null;
+            }
+            catch (Exception ex)
+            {
+                return "应用暂存更新失败: " + ex.Message;
+            }
+        }
+
+        private void StageAction(Dictionary<string, object> action)
+        {
+            Directory.CreateDirectory(PendingDir);
+            Dictionary<string, object> pend = File.Exists(PendingJsonPath)
+                ? JsonHelper.LoadDict(PendingJsonPath)
+                : new Dictionary<string, object>();
+            JsonHelper.EnsureList(pend, "actions").Add(action);
+            JsonHelper.SaveAtomic(PendingJsonPath, pend);
+        }
+
+        private string ApplyProxy(string url)
+        {
+            string proxy = GetDownloadProxy();
+            if (string.IsNullOrEmpty(proxy)) return url;
+            if (url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("https://raw.githubusercontent.com/", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!proxy.EndsWith("/")) proxy += "/";
+                return proxy + url;
+            }
+            return url;
+        }
+
+        private static string ComputeSha256(byte[] data)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(data);
+                var sb = new StringBuilder(hash.Length * 2);
+                foreach (byte b in hash) sb.AppendFormat("{0:x2}", b);
+                return sb.ToString();
+            }
+        }
+
+        private byte[] DownloadBytes(string url)
+        {
+            using (var wc = new WebClient())
+            {
+                wc.Headers.Add("User-Agent", "SimKit-Panel/" + AppMeta.PanelVersion);
+                return wc.DownloadData(ApplyProxy(url));
+            }
+        }
+
+        public Task<bool> FetchCatalogAsync()
+        {
+            return Task.Run(() =>
+            {
+                LastCatalogError = null;
+                var errs = new List<string>();
+                foreach (string url in GetCatalogUrls())
+                {
+                    try
+                    {
+                        byte[] raw = DownloadBytes(url);
+                        string txt = Encoding.UTF8.GetString(raw);
+                        var cat = JsonHelper.ParseDict(txt);
+                        if (cat.ContainsKey("modules") || cat.ContainsKey("panel") || cat.ContainsKey("core"))
+                        {
+                            RemoteCatalog = cat;
+                            LastCatalogSource = url;
+                            return true;
+                        }
+                        errs.Add(url + " -> 清单格式无效");
+                    }
+                    catch (Exception ex)
+                    {
+                        errs.Add(url + " -> " + ex.Message);
+                    }
+                }
+                LastCatalogError = string.Join("\n", errs);
+                return false;
+            });
+        }
+
+        public int CountAvailableUpdates()
+        {
+            if (RemoteCatalog == null) return 0;
+            int n = 0;
+            var p = RemoteCatalog.ContainsKey("panel") ? RemoteCatalog["panel"] as Dictionary<string, object> : null;
+            if (p != null && VersionHelper.IsNewer(JsonHelper.GetStr(p, "version"), AppMeta.PanelVersion)) n++;
+            var c = RemoteCatalog.ContainsKey("core") ? RemoteCatalog["core"] as Dictionary<string, object> : null;
+            if (c != null && VersionHelper.IsNewer(JsonHelper.GetStr(c, "version"), JsonHelper.GetStr(Installed, "core_version", "1.0.0"))) n++;
+
+            var instMods = JsonHelper.EnsureDict(Installed, "modules");
+            foreach (var o in JsonHelper.EnsureList(RemoteCatalog, "modules"))
+            {
+                var rm = o as Dictionary<string, object>;
+                if (rm == null) continue;
+                string id = JsonHelper.GetStr(rm, "id");
+                if (instMods.ContainsKey(id))
+                {
+                    var lm = instMods[id] as Dictionary<string, object>;
+                    if (VersionHelper.IsNewer(JsonHelper.GetStr(rm, "version"), JsonHelper.GetStr(lm, "version", "0.0.0")))
+                        n++;
+                }
+            }
+            return n;
+        }
+
+        public Task<string> InstallOrUpdateModuleAsync(Dictionary<string, object> remoteMod)
+        {
+            return Task.Run(() =>
+            {
+                string id = JsonHelper.GetStr(remoteMod, "id");
+                string name = JsonHelper.GetStr(remoteMod, "name", id);
+                string zipUrl = JsonHelper.GetStr(remoteMod, "zip_url");
+                string expectedSha = JsonHelper.GetStr(remoteMod, "sha256").ToLowerInvariant();
+                if (string.IsNullOrEmpty(zipUrl))
+                    throw new Exception("模块清单缺少 zip_url 下载地址");
+
+                byte[] zipBytes = DownloadBytes(zipUrl);
+                if (!string.IsNullOrEmpty(expectedSha))
+                {
+                    string actual = ComputeSha256(zipBytes);
+                    if (!string.Equals(actual, expectedSha, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception("SHA-256 校验失败，文件可能已损坏！");
+                }
+
+                string tmpZip = Path.Combine(Path.GetTempPath(), "simkit_mod_" + id + ".zip");
+                File.WriteAllBytes(tmpZip, zipBytes);
+                try
+                {
+                    return InstallModuleFromZipInternal(tmpZip, remoteMod);
+                }
+                finally
+                {
+                    try { File.Delete(tmpZip); } catch { }
+                }
+            });
+        }
+
+        public string ImportLocalZip(string zipPath)
+        {
+            return InstallModuleFromZipInternal(zipPath, null);
+        }
+
+        private string InstallModuleFromZipInternal(string zipPath, Dictionary<string, object> catalogFallback)
+        {
+            bool gameRunning = IsSims4Running();
+            Dictionary<string, object> meta = null;
+            var extractedFiles = new List<Tuple<string, byte[]>>();
+
+            using (var archive = ZipFile.OpenRead(zipPath))
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name)) continue;
+                    using (var ms = new MemoryStream())
+                    using (var es = entry.Open())
+                    {
+                        es.CopyTo(ms);
+                        byte[] bytes = ms.ToArray();
+                        if (entry.Name.Equals("module.json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            meta = JsonHelper.ParseDict(Encoding.UTF8.GetString(bytes));
+                        }
+                        else if (entry.Name.EndsWith(".ts4script", StringComparison.OrdinalIgnoreCase) ||
+                                 entry.Name.EndsWith(".package", StringComparison.OrdinalIgnoreCase) ||
+                                 entry.Name.EndsWith("_module.json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            extractedFiles.Add(Tuple.Create(entry.Name, bytes));
+                        }
+                    }
+                }
+            }
+
+            if (meta == null && catalogFallback != null)
+                meta = new Dictionary<string, object>(catalogFallback);
+            if (meta == null || string.IsNullOrEmpty(JsonHelper.GetStr(meta, "id")))
+                throw new Exception("压缩包内缺少有效的 module.json 描述文件。");
+
+            string id = JsonHelper.GetStr(meta, "id");
+            string name = JsonHelper.GetStr(meta, "name", id);
+            meta["files"] = extractedFiles.Select(f => (object)f.Item1).ToList();
+
+            if (!gameRunning)
+            {
+                Directory.CreateDirectory(ModDir);
+                foreach (var f in extractedFiles)
+                    File.WriteAllBytes(Path.Combine(ModDir, f.Item1), f.Item2);
+                JsonHelper.EnsureDict(Installed, "modules")[id] = meta;
+                SaveInstalled();
+                return string.Format("模块「{0}」v{1} 已安装完成！重启或进入游戏即可生效。", name, JsonHelper.GetStr(meta, "version", "1.0.0"));
+            }
+            else
+            {
+                Directory.CreateDirectory(PendingDir);
+                foreach (var f in extractedFiles)
+                {
+                    string stagedName = id + "__" + f.Item1;
+                    File.WriteAllBytes(Path.Combine(PendingDir, stagedName), f.Item2);
+                    StageAction(new Dictionary<string, object> { { "kind", "copy" }, { "staged", stagedName }, { "target", f.Item1 } });
+                }
+                StageAction(new Dictionary<string, object> { { "kind", "register_module" }, { "meta", meta } });
+                return string.Format("模块「{0}」已下载并校验完毕！检测到《模拟人生 4》正在运行，关闭游戏后将自动应用安装。", name);
+            }
+        }
+
+        public string UninstallModule(string modId)
+        {
+            var mods = JsonHelper.EnsureDict(Installed, "modules");
+            var meta = mods.ContainsKey(modId) ? mods[modId] as Dictionary<string, object> : null;
+            if (meta == null) return "未找到该模块。";
+            string name = JsonHelper.GetStr(meta, "name", modId);
+            var files = JsonHelper.EnsureList(meta, "files").Select(x => x.ToString()).ToList();
+            string scriptFile = JsonHelper.GetStr(meta, "script_file");
+            if (!string.IsNullOrEmpty(scriptFile) && !files.Contains(scriptFile)) files.Add(scriptFile);
+
+            bool gameRunning = IsSims4Running();
+            if (!gameRunning)
+            {
+                foreach (string fn in files)
+                {
+                    string p = Path.Combine(ModDir, fn);
+                    if (File.Exists(p)) File.Delete(p);
+                }
+                mods.Remove(modId);
+                SaveInstalled();
+                return string.Format("已卸载模块「{0}」（个人配置文件已保留）。", name);
+            }
+            else
+            {
+                foreach (string fn in files)
+                    StageAction(new Dictionary<string, object> { { "kind", "delete" }, { "target", fn } });
+                StageAction(new Dictionary<string, object> { { "kind", "unregister_module" }, { "id", modId } });
+                SetModuleEnabled(modId, false);
+                return string.Format("已暂停模块「{0}」，文件将在关闭《模拟人生 4》后自动清理。", name);
+            }
+        }
+
+        public Task<string> UpdateCoreAsync(Dictionary<string, object> coreSpec)
+        {
+            return Task.Run(() =>
+            {
+                string ver = JsonHelper.GetStr(coreSpec, "version", "1.0.0");
+                var files = JsonHelper.EnsureList(coreSpec, "files");
+                var downloaded = new List<Tuple<string, byte[]>>();
+                foreach (var fo in files)
+                {
+                    var fd = fo as Dictionary<string, object>;
+                    if (fd == null) continue;
+                    string fn = JsonHelper.GetStr(fd, "name");
+                    string url = JsonHelper.GetStr(fd, "url");
+                    string sha = JsonHelper.GetStr(fd, "sha256");
+                    byte[] data = DownloadBytes(url);
+                    if (!string.IsNullOrEmpty(sha) && !string.Equals(ComputeSha256(data), sha, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception(fn + " SHA-256 校验失败！");
+                    downloaded.Add(Tuple.Create(fn, data));
+                }
+
+                bool gameRunning = IsSims4Running();
+                if (!gameRunning)
+                {
+                    foreach (var d in downloaded)
+                        File.WriteAllBytes(Path.Combine(ModDir, d.Item1), d.Item2);
+                    Installed["core_version"] = ver;
+                    SaveInstalled();
+                    return string.Format("SimKit Core 已更新至 v{0}！", ver);
+                }
+                else
+                {
+                    Directory.CreateDirectory(PendingDir);
+                    foreach (var d in downloaded)
+                    {
+                        string st = "core__" + d.Item1;
+                        File.WriteAllBytes(Path.Combine(PendingDir, st), d.Item2);
+                        StageAction(new Dictionary<string, object> { { "kind", "copy" }, { "staged", st }, { "target", d.Item1 } });
+                    }
+                    StageAction(new Dictionary<string, object> { { "kind", "set_core_version" }, { "version", ver } });
+                    return string.Format("SimKit Core v{0} 已下载暂存，关闭游戏后将自动应用！", ver);
+                }
+            });
+        }
+
+        public Task<string> SelfUpdatePanelAsync(Dictionary<string, object> panelSpec)
+        {
+            return Task.Run(() =>
+            {
+                string url = JsonHelper.GetStr(panelSpec, "url");
+                string sha = JsonHelper.GetStr(panelSpec, "sha256");
+                if (string.IsNullOrEmpty(url)) throw new Exception("缺少面板下载地址");
+
+                byte[] exeBytes = DownloadBytes(url);
+                if (!string.IsNullOrEmpty(sha) && !string.Equals(ComputeSha256(exeBytes), sha, StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("新版面板 SHA-256 校验失败！");
+
+                string selfExe = Process.GetCurrentProcess().MainModule.FileName;
+                string newExe = selfExe + ".new";
+                string oldExe = selfExe + ".old";
+
+                File.WriteAllBytes(newExe, exeBytes);
+                if (File.Exists(oldExe)) File.Delete(oldExe);
+                File.Move(selfExe, oldExe);
+                File.Move(newExe, selfExe);
+                return selfExe;
+            });
+        }
+    }
+}

@@ -1,0 +1,246 @@
+"""Pure schedule logic (no game imports) so it can be tested outside the game.
+
+A schedule is a named group: members (Sims), activity blocks and autonomy switches.
+Each Sim belongs to at most one schedule. A Sim that is in no schedule is free."""
+import re
+
+DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+DAY_GROUPS = {
+    'everyday': set(range(7)),
+    'daily': set(range(7)),
+    'all': set(range(7)),
+    'weekdays': {1, 2, 3, 4, 5},
+    'weekends': {0, 6},
+    'weekend': {0, 6},
+}
+TASK_ALIASES = {
+    'sleep': 'sleep', 'sleeping': 'sleep', 'bed': 'sleep',
+    'eat': 'eat', 'eating': 'eat', 'meal': 'eat', 'food': 'eat',
+    'shower': 'shower', 'showering': 'shower', 'bath': 'shower', 'bathe': 'shower',
+    'work': 'work', 'working': 'work', 'job': 'work',
+    'homework': 'homework', 'study': 'homework',
+}
+TASKS = ('sleep', 'eat', 'shower', 'work', 'homework')
+AUTONOMY_KINDS = ('eating', 'sleeping', 'showering', 'cooking', 'working', 'homework')
+AUTONOMY_CATEGORY = {
+    'eating': 'eat',
+    'sleeping': 'sleep',
+    'showering': 'shower',
+    'cooking': 'cook',
+    'working': 'work',
+    'homework': 'homework',
+}
+CATEGORY_KIND = {v: k for k, v in AUTONOMY_CATEGORY.items()}
+TASK_KIND = {
+    'sleep': 'sleeping',
+    'eat': 'eating',
+    'shower': 'showering',
+    'work': 'working',
+    'homework': 'homework',
+}
+
+
+def norm_name(s):
+    return ' '.join(str(s).replace('_', ' ').lower().split())
+
+
+def parse_time(s):
+    """'22:00', '7:30', '7am', '10:15pm', '6' -> minutes since midnight."""
+    t = str(s).strip().lower().replace(' ', '').replace('.', ':')
+    m = re.fullmatch(r'(\d{1,2})(?::(\d{2}))?(am|pm)?', t)
+    if not m:
+        raise ValueError('bad time "{}" (use e.g. 22:00 or 7:30am)'.format(s))
+    h = int(m.group(1))
+    mi = int(m.group(2) or 0)
+    ap = m.group(3)
+    if mi > 59:
+        raise ValueError('bad time "{}"'.format(s))
+    if ap:
+        if not 1 <= h <= 12:
+            raise ValueError('bad time "{}"'.format(s))
+        h = (h % 12 + 12) if ap == 'pm' else (h % 12)
+    if h == 24 and mi == 0:
+        h = 0
+    if h > 23:
+        raise ValueError('bad time "{}"'.format(s))
+    return h * 60 + mi
+
+
+def fmt_time(minutes):
+    return '{:02d}:{:02d}'.format(minutes // 60, minutes % 60)
+
+
+def parse_days(days):
+    if days is None or days == '':
+        return set(range(7))
+    if isinstance(days, str):
+        days = [d for d in re.split(r'[,\s]+', days) if d]
+    out = set()
+    for d in days:
+        d = str(d).strip().lower()
+        if d in DAY_GROUPS:
+            out |= DAY_GROUPS[d]
+            continue
+        if d[:3] in DAY_NAMES:
+            out.add(DAY_NAMES.index(d[:3]))
+            continue
+        raise ValueError('bad day "{}"'.format(d))
+    return out
+
+
+def fmt_days(days):
+    if days == set(range(7)):
+        return 'every day'
+    if days == DAY_GROUPS['weekdays']:
+        return 'weekdays'
+    if days == DAY_GROUPS['weekends']:
+        return 'weekends'
+    return ','.join(DAY_NAMES[d] for d in sorted(days))
+
+
+class Block:
+
+    def __init__(self, index, task, start, end, days):
+        self.index = index
+        self.task = task
+        self.start = start
+        self.end = end
+        self.days = days
+
+    def describe(self):
+        return '{} {}-{} {}'.format(self.task, fmt_time(self.start), fmt_time(self.end), fmt_days(self.days))
+
+    def block_day(self, dow, minute, abs_day):
+        """If active now, return the absolute day the current block started on, else None."""
+        s = self.start
+        e = self.end
+        if s < e:
+            if s <= minute < e and dow in self.days:
+                return abs_day
+            return None
+        if minute >= s and dow in self.days:
+            return abs_day
+        if (minute < e or s == e) and minute < s and (dow - 1) % 7 in self.days:
+            return abs_day - 1
+        return None
+
+    def week_intervals(self):
+        """Minutes of the week this block covers, as (start, end) pairs."""
+        length = (self.end - self.start) % 1440 or 1440
+        out = []
+        for d in self.days:
+            a = d * 1440 + self.start
+            b = a + length
+            if b <= 10080:
+                out.append((a, b))
+                continue
+            out += [(a, 10080), (0, b - 10080)]
+        return out
+
+
+def blocks_overlap(a, b):
+    for x0, x1 in a.week_intervals():
+        for y0, y1 in b.week_intervals():
+            if x0 < y1 and y0 < x1:
+                return True
+    return False
+
+
+def parse_block(index, raw):
+    if not isinstance(raw, dict):
+        raise ValueError('activity must be an object')
+    task = TASK_ALIASES.get(str(raw.get('task', '')).strip().lower())
+    if not task:
+        raise ValueError('unknown activity "{}" (use sleep, eat, shower, work, homework)'.format(raw.get('task')))
+    return Block(index, task, parse_time(raw.get('start')), parse_time(raw.get('end')), parse_days(raw.get('days')))
+
+
+class Schedule:
+
+    def __init__(self, sid, name, enabled, members, autonomy, blocks, carry_over=True, required_carry=False):
+        self.id = sid
+        self.name = name
+        self.enabled = enabled
+        self.member_ids = {m['id'] for m in members if m.get('id') is not None}
+        self.member_names = {norm_name(m.get('name', '')) for m in members if m.get('id') is None}
+        self.members = members
+        self.autonomy = autonomy
+        self.carry_over = carry_over
+        self.required_carry = required_carry
+        self.blocks = blocks
+
+    def has_member(self, sim_id, name):
+        return sim_id in self.member_ids or norm_name(name) in self.member_names
+
+    def active_block(self, dow, minute, abs_day):
+        """The first block active now -> (block, block_day) or (None, None)."""
+        for b in self.blocks:
+            bd = b.block_day(dow, minute, abs_day)
+            if bd is not None:
+                return b, bd
+        return None, None
+
+    def active_blocks(self, dow, minute, abs_day):
+        """Every block active now, in list order -> [(block, block_day), ...]."""
+        out = []
+        for b in self.blocks:
+            bd = b.block_day(dow, minute, abs_day)
+            if bd is not None:
+                out.append((b, bd))
+        return out
+
+    def autonomy_on(self, kind):
+        return kind in self.autonomy
+
+    def blocked_categories(self):
+        return {AUTONOMY_CATEGORY[k] for k in AUTONOMY_KINDS if not self.autonomy_on(k)}
+
+
+def parse_schedules(raw_list):
+    """-> (schedules, problems). Bad activities are skipped; a Sim may belong to several schedules."""
+    out = []
+    problems = []
+    for i, raw in enumerate(raw_list or []):
+        if not isinstance(raw, dict):
+            problems.append('schedule #{} is not valid'.format(i + 1))
+            continue
+        name = str(raw.get('name') or 'Schedule {}'.format(i + 1))
+        blocks = []
+        for j, rb in enumerate(raw.get('blocks') or []):
+            if isinstance(rb, dict) and rb.get('enabled', True) is False:
+                continue
+            try:
+                blocks.append(parse_block(j, rb))
+            except Exception as ex:
+                problems.append('{}, activity #{}: {}'.format(name, j + 1, ex))
+        members = []
+        seen_ids = set()
+        seen_names = set()
+        for m in raw.get('members') or []:
+            if isinstance(m, str):
+                m = {'name': m}
+            if not isinstance(m, dict):
+                continue
+            mid = m.get('id')
+            mname = norm_name(m.get('name', ''))
+            if (mid is not None and mid in seen_ids) or (mid is None and mname in seen_names):
+                problems.append('{} is listed twice in "{}"; using the first'.format(m.get('name', mid), name))
+                continue
+            if mid is not None:
+                seen_ids.add(mid)
+            elif mname:
+                seen_names.add(mname)
+            members.append(m)
+        auto = raw.get('autonomy') or {}
+        autonomy = {k for k in AUTONOMY_KINDS if auto.get(k, True)}
+        out.append(Schedule(raw.get('id', i + 1), name, raw.get('enabled', True) is not False, members, autonomy,
+                            blocks, carry_over=bool(auto.get('carry_over', True)),
+                            required_carry=bool(auto.get('required_carry', False))))
+    return out, problems
+
+
+def find_schedule(schedules, sim_id, name):
+    for s in schedules:
+        if s.has_member(sim_id, name):
+            return s
+    return None

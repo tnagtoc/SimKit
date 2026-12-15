@@ -1,0 +1,635 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace SimKitPanel
+{
+    public class SchedulesView : Grid
+    {
+        private readonly Window _owner;
+        private readonly string _modDir;
+        private readonly string _configPath;
+        private readonly Action<string> _onToast;
+
+        public Dictionary<string, object> Cfg { get; private set; }
+        private Dictionary<string, object> _live = new Dictionary<string, object>();
+        private int? _selectedSid;
+        private int _activeSubTab;
+
+        private StackPanel _schedListPanel;
+        private TextBlock _bannerTitle;
+        private TextBlock _bannerSub;
+        private Button _masterBtn;
+        private readonly Button[] _tabBtns = new Button[3];
+        private readonly UIElement[] _tabPages = new UIElement[3];
+
+        private Canvas _timelineCanvas;
+        private StackPanel _blocksPanel;
+        private StackPanel _membersPanel;
+        private StackPanel _livePickerPanel;
+        private StackPanel _autonomyPanel;
+
+        public SchedulesView(Window owner, string modDir, Action<string> onToast)
+        {
+            _owner = owner;
+            _modDir = modDir;
+            _onToast = onToast;
+            _configPath = System.IO.Path.Combine(_modDir, "SimKit_Schedules_config.json");
+
+            // Auto-migrate legacy SimSchedules_config.json if present
+            string legacy = System.IO.Path.Combine(_modDir, "SimSchedules_config.json");
+            if (!File.Exists(_configPath) && File.Exists(legacy))
+            {
+                try { File.Copy(legacy, _configPath, false); } catch { }
+            }
+
+            Cfg = LoadConfig();
+            var scheds = JsonHelper.EnsureList(Cfg, "schedules");
+            if (scheds.Count > 0 && scheds[0] is Dictionary<string, object>)
+                _selectedSid = JsonHelper.GetInt((Dictionary<string, object>)scheds[0], "id", 1);
+
+            ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(228) });
+            ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var sb = BuildSidebar();
+            Grid.SetColumn(sb, 0);
+            Children.Add(sb);
+
+            var right = BuildRight();
+            Grid.SetColumn(right, 2);
+            Children.Add(right);
+
+            SwitchTab(0);
+            RefreshAll();
+        }
+
+        private Dictionary<string, object> LoadConfig()
+        {
+            if (File.Exists(_configPath))
+            {
+                try
+                {
+                    var d = JsonHelper.LoadDict(_configPath);
+                    JsonHelper.EnsureDict(d, "settings");
+                    JsonHelper.EnsureList(d, "schedules");
+                    return d;
+                }
+                catch { }
+            }
+            return new Dictionary<string, object>
+            {
+                { "config_version", 4 },
+                { "settings", new Dictionary<string, object> {
+                    { "schedules_enabled", true },
+                    { "check_every_sim_minutes", 1 },
+                    { "give_up_after_failed_attempts", 6 },
+                    { "menu_hotkey", "ctrl+shift+m" },
+                    { "language", "zh_cn" },
+                    { "eat_at_table", true },
+                    { "sleep_in_bed", false }
+                }},
+                { "schedules", new List<object>() }
+            };
+        }
+
+        public void SaveConfig(string toast = "已自动保存并同步至游戏")
+        {
+            JsonHelper.SaveAtomic(_configPath, Cfg);
+            _onToast(toast);
+        }
+
+        public void UpdateLive(Dictionary<string, object> live)
+        {
+            _live = live ?? new Dictionary<string, object>();
+            if (_activeSubTab == 0) DrawTimeline();
+            else if (_activeSubTab == 1)
+            {
+                var sch = SelectedSchedule();
+                if (sch != null) RenderLivePicker(sch);
+            }
+        }
+
+        private Dictionary<string, object> SelectedSchedule()
+        {
+            var list = JsonHelper.EnsureList(Cfg, "schedules");
+            foreach (var item in list)
+            {
+                var d = item as Dictionary<string, object>;
+                if (d != null && _selectedSid.HasValue && JsonHelper.GetInt(d, "id", -1) == _selectedSid.Value)
+                    return d;
+            }
+            return null;
+        }
+
+        private UIElement BuildSidebar()
+        {
+            var card = new Border
+            {
+                Background = Brushes.White, CornerRadius = new CornerRadius(12),
+                BorderBrush = AppMeta.Brush("#DCE4F0"), BorderThickness = new Thickness(1), Padding = new Thickness(11)
+            };
+            var dock = new DockPanel();
+
+            var top = new StackPanel();
+            var hdr = new DockPanel { Margin = new Thickness(2, 0, 0, 8) };
+            _masterBtn = UiFactory.MakeButton("", "#E6F7EF", "#1F9D68", true, 8, 3);
+            _masterBtn.FontSize = 11;
+            _masterBtn.Click += (s, e) => ToggleMaster();
+            DockPanel.SetDock(_masterBtn, Dock.Right);
+            hdr.Children.Add(_masterBtn);
+            hdr.Children.Add(new TextBlock { Text = "日程表", FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center });
+            top.Children.Add(hdr);
+
+            var addBtn = UiFactory.MakeButton("新建日程表", "#3B6EF5", "#FFFFFF", true, 10, 7, null, "create.png", 17);
+            addBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            addBtn.Margin = new Thickness(0, 0, 0, 10);
+            addBtn.Click += (s, e) => CreateSchedule();
+            top.Children.Add(addBtn);
+            DockPanel.SetDock(top, Dock.Top);
+            dock.Children.Add(top);
+
+            var bottom = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            bottom.ColumnDefinitions.Add(new ColumnDefinition());
+            bottom.ColumnDefinitions.Add(new ColumnDefinition());
+            bottom.ColumnDefinitions.Add(new ColumnDefinition());
+            var bRen = UiFactory.MakeButton("重命名", "#F5F7FB", "#2D3648", false, 5, 5, "#DCE4F0");
+            bRen.FontSize = 11.5; bRen.Margin = new Thickness(0, 0, 3, 0); bRen.Click += (s, e) => RenameSchedule();
+            var bTog = UiFactory.MakeButton("启/停", "#F5F7FB", "#2D3648", false, 5, 5, "#DCE4F0");
+            bTog.FontSize = 11.5; bTog.Margin = new Thickness(2, 0, 2, 0); bTog.Click += (s, e) => ToggleSchedule();
+            var bDel = UiFactory.MakeButton("删除", "#FFF5F6", "#D94352", false, 5, 5, "#F6CCD0");
+            bDel.FontSize = 11.5; bDel.Margin = new Thickness(3, 0, 0, 0); bDel.Click += (s, e) => DeleteSchedule();
+            Grid.SetColumn(bRen, 0); Grid.SetColumn(bTog, 1); Grid.SetColumn(bDel, 2);
+            bottom.Children.Add(bRen); bottom.Children.Add(bTog); bottom.Children.Add(bDel);
+            DockPanel.SetDock(bottom, Dock.Bottom);
+            dock.Children.Add(bottom);
+
+            _schedListPanel = new StackPanel();
+            dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _schedListPanel });
+            card.Child = dock;
+            return card;
+        }
+
+        private UIElement BuildRight()
+        {
+            var dock = new DockPanel();
+
+            var banner = new Border
+            {
+                Background = Brushes.White, CornerRadius = new CornerRadius(12),
+                BorderBrush = AppMeta.Brush("#DCE4F0"), BorderThickness = new Thickness(1),
+                Padding = new Thickness(15, 10, 15, 10), Margin = new Thickness(0, 0, 0, 10)
+            };
+            var bd = new DockPanel();
+            _bannerSub = new TextBlock { FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(_bannerSub, Dock.Right);
+            bd.Children.Add(_bannerSub);
+            _bannerTitle = new TextBlock { FontFamily = UiFactory.MainFont, FontSize = 14.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center };
+            bd.Children.Add(_bannerTitle);
+            banner.Child = bd;
+            DockPanel.SetDock(banner, Dock.Top);
+            dock.Children.Add(banner);
+
+            var tabBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            string[] names = { "日程时间表", "成员管理", "自主权与禁速食" };
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = i;
+                var tb = UiFactory.MakeButton(names[i], "#FFFFFF", "#5F6B82", true, 15, 6, "#DCE4F0");
+                tb.Margin = new Thickness(0, 0, 8, 0);
+                tb.Click += (s, e) => SwitchTab(idx);
+                _tabBtns[i] = tb;
+                tabBar.Children.Add(tb);
+            }
+            DockPanel.SetDock(tabBar, Dock.Top);
+            dock.Children.Add(tabBar);
+
+            var host = new Border
+            {
+                Background = Brushes.White, CornerRadius = new CornerRadius(12),
+                BorderBrush = AppMeta.Brush("#DCE4F0"), BorderThickness = new Thickness(1), Padding = new Thickness(15, 13, 15, 13)
+            };
+            var g = new Grid();
+            _tabPages[0] = BuildBlocksPage();
+            _tabPages[1] = BuildMembersPage();
+            _tabPages[2] = BuildAutonomyPage();
+            for (int i = 0; i < 3; i++) g.Children.Add(_tabPages[i]);
+            host.Child = g;
+            dock.Children.Add(host);
+            return dock;
+        }
+
+        private UIElement BuildBlocksPage()
+        {
+            var dock = new DockPanel();
+            var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var addBtn = UiFactory.MakeButton("＋ 添加活动时段", "#3B6EF5", "#FFFFFF", true, 13, 5);
+            addBtn.Click += (s, e) => AddBlock();
+            DockPanel.SetDock(addBtn, Dock.Right);
+            hdr.Children.Add(addBtn);
+            hdr.Children.Add(new TextBlock { Text = "24 小时日程时间轴（点击色块可直接编辑）", FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center });
+            top.Children.Add(hdr);
+
+            var tlBorder = new Border
+            {
+                Background = AppMeta.Brush("#F8FAFD"), BorderBrush = AppMeta.Brush("#DCE4F0"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10), Height = 82, ClipToBounds = true
+            };
+            _timelineCanvas = new Canvas { Background = Brushes.Transparent };
+            _timelineCanvas.SizeChanged += (s, e) => DrawTimeline();
+            tlBorder.Child = _timelineCanvas;
+            top.Children.Add(tlBorder);
+            DockPanel.SetDock(top, Dock.Top);
+            dock.Children.Add(top);
+
+            _blocksPanel = new StackPanel();
+            dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _blocksPanel });
+            return dock;
+        }
+
+        private UIElement BuildMembersPage()
+        {
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+
+            var ld = new DockPanel();
+            var lh = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var man = UiFactory.MakeButton("＋ 手动添加", "#EFF3F9", "#2D3648", false, 9, 4);
+            man.Click += (s, e) => AddMemberManual();
+            DockPanel.SetDock(man, Dock.Right);
+            lh.Children.Add(man);
+            lh.Children.Add(new TextBlock { Text = "当前成员", FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+            DockPanel.SetDock(lh, Dock.Top);
+            ld.Children.Add(lh);
+            _membersPanel = new StackPanel { Margin = new Thickness(6) };
+            ld.Children.Add(new Border { Background = AppMeta.Brush("#F8FAFD"), BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _membersPanel } });
+            Grid.SetColumn(ld, 0);
+            g.Children.Add(ld);
+
+            var rd = new DockPanel();
+            var rh = new TextBlock { Text = "游戏内小人（一键加入/移出）", FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 3, 0, 11) };
+            DockPanel.SetDock(rh, Dock.Top);
+            rd.Children.Add(rh);
+            _livePickerPanel = new StackPanel { Margin = new Thickness(6) };
+            rd.Children.Add(new Border { Background = AppMeta.Brush("#F8FAFD"), BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _livePickerPanel } });
+            Grid.SetColumn(rd, 2);
+            g.Children.Add(rd);
+            return g;
+        }
+
+        private UIElement BuildAutonomyPage()
+        {
+            var dock = new DockPanel();
+            var tip = new Border
+            {
+                Background = AppMeta.Brush("#FFF8EB"), BorderBrush = AppMeta.Brush("#F4D9A6"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8), Padding = new Thickness(11, 7, 11, 7), Margin = new Thickness(0, 0, 0, 9),
+                Child = new TextBlock
+                {
+                    Text = "开启 = 建议执行（允许平时自主）；关闭 = 强制按点执行并禁止平时自主。关闭「做饭与速食自主」将彻底禁止优格等一切速食。",
+                    FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#8C5500"), TextWrapping = TextWrapping.Wrap
+                }
+            };
+            DockPanel.SetDock(tip, Dock.Top);
+            dock.Children.Add(tip);
+            _autonomyPanel = new StackPanel();
+            dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _autonomyPanel });
+            return dock;
+        }
+
+        private void SwitchTab(int idx)
+        {
+            _activeSubTab = idx;
+            for (int i = 0; i < 3; i++)
+            {
+                bool a = i == idx;
+                _tabPages[i].Visibility = a ? Visibility.Visible : Visibility.Collapsed;
+                _tabBtns[i].Background = AppMeta.Brush(a ? "#3B6EF5" : "#FFFFFF");
+                _tabBtns[i].Foreground = AppMeta.Brush(a ? "#FFFFFF" : "#4A5568");
+                _tabBtns[i].BorderBrush = AppMeta.Brush(a ? "#3B6EF5" : "#DCE4F0");
+            }
+            if (idx == 0) DrawTimeline();
+        }
+
+        public void RefreshAll()
+        {
+            var settings = JsonHelper.EnsureDict(Cfg, "settings");
+            bool en = JsonHelper.GetBool(settings, "schedules_enabled", true);
+            _masterBtn.Content = en ? "▶ 运行中" : "⏸ 已暂停";
+            _masterBtn.Background = AppMeta.Brush(en ? "#E6F7EF" : "#FDECEC");
+            _masterBtn.Foreground = AppMeta.Brush(en ? "#1F9D68" : "#D94352");
+            RenderSidebar();
+            RenderSelectedSchedule();
+        }
+
+        private void RenderSidebar()
+        {
+            _schedListPanel.Children.Clear();
+            var list = JsonHelper.EnsureList(Cfg, "schedules");
+            if (list.Count == 0)
+            {
+                _schedListPanel.Children.Add(new TextBlock { Text = "暂无日程表\n点击上方新建", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#7B879D"), Margin = new Thickness(0, 24, 0, 0) });
+                return;
+            }
+            foreach (var obj in list)
+            {
+                var s = obj as Dictionary<string, object>;
+                if (s == null) continue;
+                int sid = JsonHelper.GetInt(s, "id", 0);
+                bool sel = _selectedSid.HasValue && sid == _selectedSid.Value;
+                bool on = JsonHelper.GetBool(s, "enabled", true);
+                var card = new Border
+                {
+                    Background = AppMeta.Brush(sel ? "#E7EFFF" : "#F8FAFD"),
+                    BorderBrush = AppMeta.Brush(sel ? "#3B6EF5" : "#E4EAF3"),
+                    BorderThickness = new Thickness(sel ? 2 : 1), CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand
+                };
+                var sp = new StackPanel();
+                sp.Children.Add(new TextBlock { Text = JsonHelper.GetStr(s, "name", "未命名") + (on ? "" : " [停用]"), FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(on ? "#1E2433" : "#8A95A8"), TextTrimming = TextTrimming.CharacterEllipsis });
+                sp.Children.Add(new TextBlock { Text = string.Format("{0} 人 · {1} 个时段", JsonHelper.EnsureList(s, "members").Count, JsonHelper.EnsureList(s, "blocks").Count), FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 2, 0, 0) });
+                card.Child = sp;
+                int cap = sid;
+                card.MouseLeftButtonUp += (se, e) => { _selectedSid = cap; RenderSidebar(); RenderSelectedSchedule(); };
+                _schedListPanel.Children.Add(card);
+            }
+        }
+
+        private void RenderSelectedSchedule()
+        {
+            var sch = SelectedSchedule();
+            if (sch == null)
+            {
+                _bannerTitle.Text = "请选择或新建日程表"; _bannerSub.Text = "";
+                _blocksPanel.Children.Clear(); _membersPanel.Children.Clear(); _autonomyPanel.Children.Clear();
+                DrawTimeline(); return;
+            }
+            bool on = JsonHelper.GetBool(sch, "enabled", true);
+            var auto = JsonHelper.EnsureDict(sch, "autonomy");
+            bool cookOn = JsonHelper.GetBool(auto, "cooking", true);
+            _bannerTitle.Text = JsonHelper.GetStr(sch, "name", "未命名") + (on ? "" : "（已停用）");
+            _bannerSub.Text = string.Format("{0} 人 · {1} 时段 · {2}", JsonHelper.EnsureList(sch, "members").Count, JsonHelper.EnsureList(sch, "blocks").Count, cookOn ? "允许做饭/速食" : "已禁止做饭与优格等速食");
+            DrawTimeline();
+            RenderBlocks(sch);
+            RenderMembers(sch);
+            RenderAutonomy(sch);
+        }
+
+        private void DrawTimeline()
+        {
+            if (_timelineCanvas == null) return;
+            _timelineCanvas.Children.Clear();
+            double w = _timelineCanvas.ActualWidth; if (w < 100) w = 660;
+            double h = _timelineCanvas.ActualHeight; if (h < 40) h = 80;
+            double padL = 14, padR = 14, usable = Math.Max(100, w - padL - padR);
+
+            for (int hr = 0; hr <= 24; hr += 2)
+            {
+                double x = padL + (hr / 24.0) * usable;
+                _timelineCanvas.Children.Add(new Line { X1 = x, Y1 = 21, X2 = x, Y2 = h - 7, Stroke = AppMeta.Brush("#E3E9F3"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 2 } });
+                var lbl = new TextBlock { Text = string.Format("{0:D2}:00", hr), FontFamily = UiFactory.MonoFont, FontSize = 9, Foreground = AppMeta.Brush("#7B879D") };
+                Canvas.SetLeft(lbl, x - 14); Canvas.SetTop(lbl, 4);
+                _timelineCanvas.Children.Add(lbl);
+            }
+
+            var sch = SelectedSchedule();
+            if (sch != null)
+            {
+                var blocks = JsonHelper.EnsureList(sch, "blocks");
+                for (int idx = 0; idx < blocks.Count; idx++)
+                {
+                    var rb = blocks[idx] as Dictionary<string, object>;
+                    if (rb == null) continue;
+                    var meta = AppMeta.GetTask(JsonHelper.GetStr(rb, "task", "eat"));
+                    int sMin, eMin;
+                    try { sMin = TimeDaysHelper.ParseTime(JsonHelper.GetStr(rb, "start", "00:00")); eMin = TimeDaysHelper.ParseTime(JsonHelper.GetStr(rb, "end", "01:00")); }
+                    catch { continue; }
+                    var segs = sMin < eMin ? new[] { Tuple.Create(sMin, eMin) } : new[] { Tuple.Create(sMin, 1440), Tuple.Create(0, eMin) };
+                    int cap = idx;
+                    foreach (var seg in segs)
+                    {
+                        if (seg.Item2 <= seg.Item1) continue;
+                        double x1 = padL + (seg.Item1 / 1440.0) * usable, x2 = padL + (seg.Item2 / 1440.0) * usable;
+                        var bar = new Border
+                        {
+                            Width = Math.Max(6, x2 - x1), Height = h - 36, Background = AppMeta.Brush(meta.Bg),
+                            BorderBrush = AppMeta.Brush(meta.Accent), BorderThickness = new Thickness(1.6), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand,
+                            ToolTip = string.Format("{0} {1}-{2} ({3})", meta.Label, JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end"), TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null))
+                        };
+                        if (x2 - x1 >= 32)
+                            bar.Child = new TextBlock { Text = meta.Label, FontFamily = UiFactory.MainFont, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(meta.Accent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                        bar.MouseLeftButtonUp += (s, e) => EditBlock(cap);
+                        Canvas.SetLeft(bar, x1); Canvas.SetTop(bar, 25);
+                        _timelineCanvas.Children.Add(bar);
+                    }
+                }
+            }
+
+            string simTime = JsonHelper.GetStr(_live, "sim_time", "");
+            if (simTime.Contains(":") && !simTime.Contains("--"))
+            {
+                try
+                {
+                    var p = simTime.Split(':');
+                    double xm = padL + ((int.Parse(p[0]) * 60 + int.Parse(p[1])) / 1440.0) * usable;
+                    _timelineCanvas.Children.Add(new Line { X1 = xm, Y1 = 17, X2 = xm, Y2 = h - 4, Stroke = AppMeta.Brush("#E04F5F"), StrokeThickness = 2 });
+                    var dot = new Ellipse { Width = 8, Height = 8, Fill = AppMeta.Brush("#E04F5F") };
+                    Canvas.SetLeft(dot, xm - 4); Canvas.SetTop(dot, 14);
+                    _timelineCanvas.Children.Add(dot);
+                }
+                catch { }
+            }
+        }
+
+        private void RenderBlocks(Dictionary<string, object> sch)
+        {
+            _blocksPanel.Children.Clear();
+            var blocks = JsonHelper.EnsureList(sch, "blocks");
+            var auto = JsonHelper.EnsureDict(sch, "autonomy");
+            if (blocks.Count == 0)
+            {
+                _blocksPanel.Children.Add(new TextBlock { Text = "还没有活动时段，点击右上角「＋ 添加活动时段」。", FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#7B879D"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 0) });
+                return;
+            }
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                var rb = blocks[i] as Dictionary<string, object>;
+                if (rb == null) continue;
+                int idx = i;
+                var meta = AppMeta.GetTask(JsonHelper.GetStr(rb, "task", "eat"));
+                bool isReq = !JsonHelper.GetBool(auto, meta.Kind, true);
+                var card = new Border { Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(0, 0, 0, 7) };
+                var dock = new DockPanel();
+                var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                if (i > 0) { var up = UiFactory.MakeButton("↑", "#FFFFFF", "#4B5568", false, 7, 4, "#D4DCEB"); up.Margin = new Thickness(0, 0, 4, 0); up.Click += (s, e) => MoveBlock(idx, -1); btns.Children.Add(up); }
+                if (i < blocks.Count - 1) { var dn = UiFactory.MakeButton("↓", "#FFFFFF", "#4B5568", false, 7, 4, "#D4DCEB"); dn.Margin = new Thickness(0, 0, 4, 0); dn.Click += (s, e) => MoveBlock(idx, 1); btns.Children.Add(dn); }
+                var ed = UiFactory.MakeButton("编辑", "#FFFFFF", "#2D3648", false, 9, 4, "#D4DCEB"); ed.Margin = new Thickness(0, 0, 4, 0); ed.Click += (s, e) => EditBlock(idx);
+                var del = UiFactory.MakeButton("删除", "#FFF5F6", "#D94352", false, 9, 4, "#F6CCD0"); del.Click += (s, e) => RemoveBlock(idx);
+                btns.Children.Add(ed); btns.Children.Add(del);
+                DockPanel.SetDock(btns, Dock.Right);
+                dock.Children.Add(btns);
+
+                var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var ic = IconStore.Get(meta.IconName);
+                if (ic != null) left.Children.Add(new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(8), Background = AppMeta.Brush(meta.Bg), Margin = new Thickness(0, 0, 10, 0), Child = new Image { Source = ic, Width = 22, Height = 22 } });
+                var info = new StackPanel();
+                var r1 = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                r1.Children.Add(new TextBlock { Text = meta.Label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(meta.Accent) });
+                r1.Children.Add(new TextBlock { Text = string.Format("  {0} — {1}", JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end")), FontFamily = UiFactory.MonoFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+                r1.Children.Add(new Border { Background = AppMeta.Brush(isReq ? "#FDECEC" : "#E8F5E9"), CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1.5, 6, 1.5), Margin = new Thickness(8, 0, 0, 0), Child = new TextBlock { Text = isReq ? "强制执行" : "建议执行", FontFamily = UiFactory.MainFont, FontSize = 10, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(isReq ? "#D94352" : "#1F9D68") } });
+                info.Children.Add(r1);
+                info.Children.Add(new TextBlock { Text = TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null), FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 2, 0, 0) });
+                left.Children.Add(info);
+                dock.Children.Add(left);
+                card.Child = dock;
+                _blocksPanel.Children.Add(card);
+            }
+        }
+
+        private void RenderMembers(Dictionary<string, object> sch)
+        {
+            _membersPanel.Children.Clear();
+            var members = JsonHelper.EnsureList(sch, "members");
+            if (members.Count == 0)
+                _membersPanel.Children.Add(new TextBlock { Text = "暂无成员", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#7B879D"), Margin = new Thickness(0, 22, 0, 0) });
+            else
+            {
+                foreach (var obj in members)
+                {
+                    var m = obj as Dictionary<string, object>;
+                    long? mid = m != null ? JsonHelper.GetLongNullable(m, "id") : null;
+                    string mname = m != null ? JsonHelper.GetStr(m, "name", "?") : (obj != null ? obj.ToString() : "?");
+                    var row = new Border { Background = Brushes.White, BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 5) };
+                    var d = new DockPanel();
+                    var rm = UiFactory.MakeButton("移出", "#FFF5F6", "#D94352", false, 9, 3, "#F6CCD0");
+                    rm.Click += (s, e) => RemoveMember(mid, mname);
+                    DockPanel.SetDock(rm, Dock.Right);
+                    d.Children.Add(rm);
+                    d.Children.Add(new TextBlock { Text = mname, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center });
+                    row.Child = d;
+                    _membersPanel.Children.Add(row);
+                }
+            }
+            RenderLivePicker(sch);
+        }
+
+        private void RenderLivePicker(Dictionary<string, object> sch)
+        {
+            _livePickerPanel.Children.Clear();
+            var sims = JsonHelper.EnsureList(_live, "sims");
+            if (sims.Count == 0)
+            {
+                _livePickerPanel.Children.Add(new TextBlock { Text = "进入游戏生活模式后，\n家庭小人会自动出现在这里。", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#7B879D"), Margin = new Thickness(0, 22, 0, 0) });
+                return;
+            }
+            var mIds = new HashSet<long>();
+            var mNames = new HashSet<string>();
+            foreach (var o in JsonHelper.EnsureList(sch, "members"))
+            {
+                var d = o as Dictionary<string, object>;
+                if (d == null) continue;
+                var lid = JsonHelper.GetLongNullable(d, "id");
+                if (lid.HasValue) mIds.Add(lid.Value);
+                mNames.Add(TimeDaysHelper.NormName(JsonHelper.GetStr(d, "name")));
+            }
+            foreach (var o in sims)
+            {
+                var s = o as Dictionary<string, object>;
+                if (s == null) continue;
+                long? sid = JsonHelper.GetLongNullable(s, "id");
+                string sname = JsonHelper.GetStr(s, "name", "?");
+                bool joined = (sid.HasValue && mIds.Contains(sid.Value)) || mNames.Contains(TimeDaysHelper.NormName(sname));
+                var row = new Border { Background = Brushes.White, BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 5) };
+                var d = new DockPanel();
+                var btn = joined ? UiFactory.MakeButton("✓ 已加入", "#E8F5E9", "#1F9D68", true, 9, 3) : UiFactory.MakeButton("＋ 加入", "#3B6EF5", "#FFFFFF", true, 9, 3);
+                btn.Click += (se, e) => { if (joined) RemoveMember(sid, sname); else AddMember(sid, sname); };
+                DockPanel.SetDock(btn, Dock.Right);
+                d.Children.Add(btn);
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(new TextBlock { Text = sname, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+                sp.Children.Add(new TextBlock { Text = string.Format(" [{0}]", JsonHelper.GetBool(s, "in_household") ? "本户" : "访客"), FontFamily = UiFactory.MainFont, FontSize = 10.5, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center });
+                d.Children.Add(sp);
+                row.Child = d;
+                _livePickerPanel.Children.Add(row);
+            }
+        }
+
+        private void RenderAutonomy(Dictionary<string, object> sch)
+        {
+            _autonomyPanel.Children.Clear();
+            var auto = JsonHelper.EnsureDict(sch, "autonomy");
+            foreach (var item in AppMeta.AutonomyItems)
+            {
+                bool val = JsonHelper.GetBool(auto, item.Key, item.DefaultVal);
+                string key = item.Key;
+                var card = new Border { Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(13, 10, 13, 10), Margin = new Thickness(0, 0, 0, 7) };
+                var dock = new DockPanel();
+                var btn = UiFactory.MakeButton(val ? "已开启（自主/建议）" : "已关闭（强制/禁止）", val ? "#E8F5E9" : "#FDECEC", val ? "#1F9D68" : "#D94352", true, 12, 5);
+                btn.VerticalAlignment = VerticalAlignment.Center; btn.Margin = new Thickness(10, 0, 0, 0);
+                btn.Click += (s, e) => { auto[key] = !val; SaveConfig("自主权已更新并同步"); RenderSelectedSchedule(); };
+                DockPanel.SetDock(btn, Dock.Right);
+                dock.Children.Add(btn);
+
+                var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var ic = IconStore.Get(item.IconName);
+                if (ic != null) left.Children.Add(new Image { Source = ic, Width = 28, Height = 28, Margin = new Thickness(0, 0, 11, 0) });
+                var txt = new StackPanel();
+                txt.Children.Add(new TextBlock { Text = item.Title, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+                txt.Children.Add(new TextBlock { Text = val ? item.DescOn : item.DescOff, FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush(val ? "#5F6B82" : "#B83B4A"), TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 2, 0, 0) });
+                left.Children.Add(txt);
+                dock.Children.Add(left);
+                card.Child = dock;
+                _autonomyPanel.Children.Add(card);
+            }
+        }
+
+        private void ToggleMaster() { var s = JsonHelper.EnsureDict(Cfg, "settings"); s["schedules_enabled"] = !JsonHelper.GetBool(s, "schedules_enabled", true); SaveConfig("已切换日程总开关"); RefreshAll(); }
+        private void CreateSchedule()
+        {
+            var list = JsonHelper.EnsureList(Cfg, "schedules");
+            int nextId = 1;
+            foreach (var o in list) { var d = o as Dictionary<string, object>; if (d != null) nextId = Math.Max(nextId, JsonHelper.GetInt(d, "id", 0) + 1); }
+            var dlg = new PromptDialog(_owner, "新建日程表", "请输入新日程表名称：", "日程表 " + nextId);
+            if (dlg.ShowDialog() != true || string.IsNullOrEmpty(dlg.ResultText)) return;
+            list.Add(new Dictionary<string, object> {
+                { "id", nextId }, { "name", dlg.ResultText }, { "enabled", true }, { "members", new List<object>() },
+                { "autonomy", new Dictionary<string, object> { { "eating", true }, { "sleeping", true }, { "showering", true }, { "cooking", false }, { "working", true }, { "homework", true }, { "carry_over", true }, { "required_carry", false } } },
+                { "blocks", new List<object>() }
+            });
+            _selectedSid = nextId; SaveConfig("已新建日程表"); RefreshAll();
+        }
+        private void RenameSchedule() { var sch = SelectedSchedule(); if (sch == null) return; var dlg = new PromptDialog(_owner, "重命名", "新名称：", JsonHelper.GetStr(sch, "name")); if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.ResultText)) { sch["name"] = dlg.ResultText; SaveConfig("已重命名"); RefreshAll(); } }
+        private void ToggleSchedule() { var sch = SelectedSchedule(); if (sch == null) return; sch["enabled"] = !JsonHelper.GetBool(sch, "enabled", true); SaveConfig("已更新启用状态"); RefreshAll(); }
+        private void DeleteSchedule()
+        {
+            var sch = SelectedSchedule(); if (sch == null) return;
+            if (MessageBox.Show(_owner, "确定删除「" + JsonHelper.GetStr(sch, "name") + "」？", "确认删除", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            var list = JsonHelper.EnsureList(Cfg, "schedules"); list.Remove(sch);
+            _selectedSid = list.Count > 0 && list[0] is Dictionary<string, object> ? (int?)JsonHelper.GetInt((Dictionary<string, object>)list[0], "id", 1) : null;
+            SaveConfig("已删除"); RefreshAll();
+        }
+        private void AddBlock() { var sch = SelectedSchedule(); if (sch == null) return; var dlg = new BlockEditorWindow(_owner); if (dlg.ShowDialog() == true && dlg.ResultBlock != null) { JsonHelper.EnsureList(sch, "blocks").Add(dlg.ResultBlock); SaveConfig("已添加时段"); RenderSelectedSchedule(); RenderSidebar(); } }
+        private void EditBlock(int idx) { var sch = SelectedSchedule(); if (sch == null) return; var blocks = JsonHelper.EnsureList(sch, "blocks"); if (idx < 0 || idx >= blocks.Count) return; var dlg = new BlockEditorWindow(_owner, blocks[idx] as Dictionary<string, object>); if (dlg.ShowDialog() == true && dlg.ResultBlock != null) { blocks[idx] = dlg.ResultBlock; SaveConfig("已更新时段"); RenderSelectedSchedule(); } }
+        private void RemoveBlock(int idx) { var sch = SelectedSchedule(); if (sch == null) return; var blocks = JsonHelper.EnsureList(sch, "blocks"); if (idx >= 0 && idx < blocks.Count) { blocks.RemoveAt(idx); SaveConfig("已删除时段"); RenderSelectedSchedule(); RenderSidebar(); } }
+        private void MoveBlock(int idx, int delta) { var sch = SelectedSchedule(); if (sch == null) return; var b = JsonHelper.EnsureList(sch, "blocks"); int j = idx + delta; if (j >= 0 && j < b.Count) { var t = b[idx]; b[idx] = b[j]; b[j] = t; SaveConfig("已调整顺序"); RenderBlocks(sch); DrawTimeline(); } }
+        private void AddMember(long? id, string name) { var sch = SelectedSchedule(); if (sch == null) return; var e = new Dictionary<string, object> { { "name", name } }; if (id.HasValue) e["id"] = id.Value; JsonHelper.EnsureList(sch, "members").Add(e); SaveConfig("已加入 " + name); RenderSelectedSchedule(); RenderSidebar(); }
+        private void AddMemberManual() { var sch = SelectedSchedule(); if (sch == null) return; var dlg = new PromptDialog(_owner, "手动添加成员", "请输入模拟人完整姓名："); if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.ResultText)) AddMember(null, dlg.ResultText); }
+        private void RemoveMember(long? id, string name)
+        {
+            var sch = SelectedSchedule(); if (sch == null) return;
+            string norm = TimeDaysHelper.NormName(name);
+            JsonHelper.EnsureList(sch, "members").RemoveAll(o => { var d = o as Dictionary<string, object>; if (d == null) return TimeDaysHelper.NormName(o != null ? o.ToString() : "") == norm; var mid = JsonHelper.GetLongNullable(d, "id"); if (id.HasValue && mid.HasValue) return id.Value == mid.Value; return TimeDaysHelper.NormName(JsonHelper.GetStr(d, "name")) == norm; });
+            SaveConfig("已移出 " + name); RenderSelectedSchedule(); RenderSidebar();
+        }
+    }
+}
