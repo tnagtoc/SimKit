@@ -417,6 +417,32 @@ def run_tests():
                 game.need_percent = lambda s, t: 0.40 if t == 'sleep' else 0.50
                 assert r._can_carry(st_sl_hi, sn_scheds, sim=fake_sim) is True
                 assert r._can_carry(st_sh_hi, sn_scheds, sim=fake_sim) is True
+
+                # 11. Forced ('require') tasks skip if motive is already FULL (>= 98%),
+                # but do NOT skip if merely 85% (only suggest skips at 80%)!
+                orig_motive = game.motive_percent
+                try:
+                    game.need_percent = lambda s, t: 0.99
+                    game.motive_percent = lambda info, m: 0.99
+                    st_req_sh = runner.TaskState((1, 3, 10, 'shower', 'require'), 'shower', 0, 'Schedule 1', 'require')
+                    r._handle_shower(fake_sim, st_req_sh, running=[], queued=[], give_up=6)
+                    assert st_req_sh.status == 'skipped'
+
+                    st_req_eat = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    r._handle_eat_idle(fake_sim, st_req_eat, was_active=False, give_up=6)
+                    assert st_req_eat.status == 'skipped'
+
+                    st_req_sl = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+                    r._handle_sleep_idle(fake_sim, st_req_sl, was_active=False)
+                    assert st_req_sl.status == 'skipped'
+
+                    # At 85% (not full), forced shower still runs (does not skip)
+                    game.need_percent = lambda s, t: 0.85
+                    st_req_sh85 = runner.TaskState((1, 3, 10, 'shower', 'require'), 'shower', 0, 'Schedule 1', 'require')
+                    r._handle_shower(fake_sim, st_req_sh85, running=[], queued=[], give_up=6)
+                    assert st_req_sh85.status != 'skipped'
+                finally:
+                    game.motive_percent = orig_motive
             finally:
                 game.need_percent = orig_need
 

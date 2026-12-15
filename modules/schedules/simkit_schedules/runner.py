@@ -12,6 +12,7 @@ MAX_PUSH_TRIES_PER_TICK = 4
 MAX_EAT_SCAN_PER_TICK = 12
 MAX_EAT_PUSHES_PER_TICK = 4
 NEED_FULL = 0.8
+NEED_MAX = 0.98
 NEED_LOW = 0.3
 STUCK_TICKS = 20
 
@@ -494,10 +495,9 @@ class Runner:
             if (st.task != 'shower' or st.status in ('done', 'gave_up', 'skipped', 'cancelled')
                     or game.is_toddler(sim.sim_info) or self.showers.line_of(sim.sim_id)[0] is not None):
                 continue
-            if st.mode == 'suggest':
-                pct = game.need_percent(sim, 'shower')
-                if pct is not None and pct >= NEED_FULL:
-                    continue
+            pct = game.need_percent(sim, 'shower')
+            if pct is not None and pct >= (NEED_FULL if st.mode == 'suggest' else NEED_MAX):
+                continue
             new.append((sim, st))
         if not new:
             return
@@ -528,12 +528,11 @@ class Runner:
         if st.status == 'queued':
             st.attempts += 1
             st.status = 'pending'
-        if st.mode == 'suggest':
-            pct = game.need_percent(sim, 'shower')
-            if pct is not None and pct >= NEED_FULL:
-                st.status, st.note = 'skipped', 'not dirty'
-                self.showers.remove(sid)
-                return
+        pct = game.need_percent(sim, 'shower')
+        if pct is not None and pct >= (NEED_FULL if st.mode == 'suggest' else NEED_MAX):
+            st.status, st.note = 'skipped', 'not dirty'
+            self.showers.remove(sid)
+            return
         if self._block_others(sim, st):
             return
         if st.attempts >= give_up:
@@ -990,11 +989,10 @@ class Runner:
         if self._is_helper_for_other(sim.sim_id):
             st.status, st.note = 'waiting', 'putting a toddler to bed'
             return
-        if st.mode == 'suggest':
-            pct = game.need_percent(sim, 'sleep')
-            if pct is not None and pct >= NEED_FULL:
-                st.status, st.note = 'skipped', 'not tired'
-                return
+        pct = game.need_percent(sim, 'sleep')
+        if pct is not None and pct >= (NEED_FULL if st.mode == 'suggest' else NEED_MAX):
+            st.status, st.note = 'skipped', 'not tired'
+            return
         others = self._other_sis(sim, st)
         if others:
             if self._player_others(sim, st):
@@ -1185,11 +1183,10 @@ class Runner:
         if st.status == 'queued':
             st.attempts += 1
             st.status = 'pending'
-        if st.mode == 'suggest':
-            pct = game.need_percent(sim, 'shower')
-            if pct is not None and pct >= NEED_FULL:
-                st.status, st.note = 'skipped', 'not dirty'
-                return
+        pct = game.need_percent(sim, 'shower')
+        if pct is not None and pct >= (NEED_FULL if st.mode == 'suggest' else NEED_MAX):
+            st.status, st.note = 'skipped', 'not dirty'
+            return
         if st.attempts >= give_up:
             st.status = 'gave_up'
             log.info('gave up on cleaning toddler {}'.format(game.sim_name(sim.sim_info)))
@@ -1420,18 +1417,18 @@ class Runner:
             if game.is_toddler(sim.sim_info) and not st.own_meal_done:
                 st.own_meal_done = True
                 pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
-                if st.mode == 'require' or (pct is not None and pct < NEED_FULL):
+                thresh = NEED_FULL if st.mode == 'suggest' else NEED_MAX
+                if pct is None or pct < thresh:
                     st.status = 'pending'
                     return self._feed_toddler_idle(sim, st, give_up)
                 st.status = 'done'
                 return
             st.status = 'done'
             return
-        if st.mode == 'suggest':
-            pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
-            if pct is not None and pct >= NEED_FULL:
-                st.status, st.note = 'skipped', 'not hungry'
-                return
+        pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
+        if pct is not None and pct >= (NEED_FULL if st.mode == 'suggest' else NEED_MAX):
+            st.status, st.note = 'skipped', 'not hungry'
+            return
         if getattr(self, '_eat_budget', 0) <= 0:
             st.status, st.note = 'waiting', 'waiting for a turn to eat'
             return
