@@ -26,6 +26,7 @@ namespace SimKitPanel
         private Dictionary<string, object> _live = new Dictionary<string, object>();
         private string _activePageKey = "schedules";
         private bool _pinnedTop;
+        private bool _railCollapsed;
 
         private Border _outerBorder;
         private Border _liveBadge;
@@ -33,6 +34,9 @@ namespace SimKitPanel
         private TextBlock _saveBadge;
         private Button _pinBtn;
 
+        private ColumnDefinition _railCol;
+        private TextBlock _railHeaderLabel;
+        private Button _railToggleBtn;
         private StackPanel _railModulesPanel;
         private Button _railStoreBtn;
         private Button _railLiveBtn;
@@ -72,8 +76,11 @@ namespace SimKitPanel
             var appIcon = IconStore.Get("menu.png");
             if (appIcon != null) Icon = appIcon;
 
+            _railCollapsed = JsonHelper.GetBool(_mgr.Hub, "rail_collapsed", false);
+
             BuildUi();
             BuildViews();
+            ApplyRailState();
             RebuildRail();
             NavigateTo(_mgr.GetInstalledModules().Any(m => JsonHelper.GetStr(m, "id") == "schedules") ? "mod:schedules" : "store");
             PollLive();
@@ -125,7 +132,8 @@ namespace SimKitPanel
             root.Children.Add(hdr);
 
             var body = new Grid { Margin = new Thickness(12, 12, 14, 14) };
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(168) });
+            _railCol = new ColumnDefinition { Width = new GridLength(_railCollapsed ? 60 : 176) };
+            body.ColumnDefinitions.Add(_railCol);
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -200,20 +208,39 @@ namespace SimKitPanel
         {
             var rail = new Border
             {
-                Background = AppMeta.Brush("#1F2636"), CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 12, 10, 12)
+                Background = AppMeta.Brush("#1F2636"), CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 10, 8, 10)
             };
             var dock = new DockPanel();
+
+            // Top row: label + collapse/expand toggle button
+            var topBar = new DockPanel { Margin = new Thickness(2, 0, 2, 10) };
+            _railToggleBtn = UiFactory.MakeButton(_railCollapsed ? "»" : "«", "#2A3347", "#D5DDF0", true, 8, 4);
+            _railToggleBtn.ToolTip = _railCollapsed ? "展开模块侧边栏" : "收起模块侧边栏";
+            _railToggleBtn.Click += (s, e) => ToggleRail();
+            DockPanel.SetDock(_railToggleBtn, Dock.Right);
+            topBar.Children.Add(_railToggleBtn);
+
+            _railHeaderLabel = new TextBlock
+            {
+                Text = "已安装模组", FontFamily = UiFactory.MainFont, FontSize = 11.5, FontWeight = FontWeights.Bold,
+                Foreground = AppMeta.Brush("#8D9BB8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0)
+            };
+            topBar.Children.Add(_railHeaderLabel);
+            DockPanel.SetDock(topBar, Dock.Top);
+            dock.Children.Add(topBar);
 
             var bottom = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
             bottom.Children.Add(new Border { Height = 1, Background = AppMeta.Brush("#313B52"), Margin = new Thickness(2, 0, 2, 10) });
 
-            _railLiveBtn = UiFactory.MakeButton("实时监控与日志", "#2A3347", "#D5DDF0", true, 10, 8);
+            _railLiveBtn = UiFactory.MakeButton("实时监控", "#2A3347", "#D5DDF0", true, 8, 8);
             _railLiveBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
             _railLiveBtn.Margin = new Thickness(0, 0, 0, 6);
+            _railLiveBtn.ToolTip = "实时监控与日志";
             _railLiveBtn.Click += (s, e) => NavigateTo("live");
 
-            _railStoreBtn = UiFactory.MakeButton("模块中心 / 更新", "#2A3347", "#D5DDF0", true, 10, 8, null, "create.png", 16);
+            _railStoreBtn = UiFactory.MakeButton("模块中心", "#2A3347", "#D5DDF0", true, 8, 8, null, "create.png", 16);
             _railStoreBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _railStoreBtn.ToolTip = "模块中心 / 在线更新";
             _railStoreBtn.Click += (s, e) => NavigateTo("store");
 
             bottom.Children.Add(_railLiveBtn);
@@ -221,15 +248,34 @@ namespace SimKitPanel
             DockPanel.SetDock(bottom, Dock.Bottom);
             dock.Children.Add(bottom);
 
-            var topLbl = new TextBlock { Text = "已安装模块", FontFamily = UiFactory.MainFont, FontSize = 11, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#7F8CA8"), Margin = new Thickness(6, 0, 0, 8) };
-            DockPanel.SetDock(topLbl, Dock.Top);
-            dock.Children.Add(topLbl);
-
             _railModulesPanel = new StackPanel();
             dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _railModulesPanel });
 
             rail.Child = dock;
             return rail;
+        }
+
+        private void ToggleRail()
+        {
+            _railCollapsed = !_railCollapsed;
+            _mgr.Hub["rail_collapsed"] = _railCollapsed;
+            _mgr.SaveHub();
+            ApplyRailState();
+            RebuildRail();
+        }
+
+        private void ApplyRailState()
+        {
+            if (_railCol != null)
+                _railCol.Width = new GridLength(_railCollapsed ? 60 : 176);
+            if (_railHeaderLabel != null)
+                _railHeaderLabel.Visibility = _railCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            if (_railToggleBtn != null)
+            {
+                _railToggleBtn.Content = _railCollapsed ? "»" : "«";
+                _railToggleBtn.ToolTip = _railCollapsed ? "展开模组侧边栏" : "收起模组侧边栏";
+                _railToggleBtn.HorizontalAlignment = _railCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            }
         }
 
         private void BuildViews()
@@ -295,17 +341,47 @@ namespace SimKitPanel
                 string pageKey = "mod:" + id;
                 bool active = _activePageKey == pageKey;
 
-                var btn = UiFactory.MakeButton(en ? name : name + " (停)", active ? "#3B6EF5" : "#2A3347", active ? "#FFFFFF" : (en ? "#D5DDF0" : "#7F8CA8"), true, 10, 9, null, icon, 18);
+                Button btn;
+                if (_railCollapsed)
+                {
+                    btn = UiFactory.MakeButton("", active ? "#3B6EF5" : "#2A3347", "#FFFFFF", true, 6, 8);
+                    var img = IconStore.Get(icon);
+                    btn.Content = img != null
+                        ? (object)new Image { Source = img, Width = 22, Height = 22 }
+                        : name.Substring(0, 1);
+                }
+                else
+                {
+                    btn = UiFactory.MakeButton(en ? name : name + " (停)", active ? "#3B6EF5" : "#2A3347", active ? "#FFFFFF" : (en ? "#D5DDF0" : "#7F8CA8"), true, 10, 9, null, icon, 18);
+                }
                 btn.HorizontalAlignment = HorizontalAlignment.Stretch;
                 btn.Margin = new Thickness(0, 0, 0, 6);
+                btn.ToolTip = en ? name : name + "（已停用）";
                 btn.Tag = pageKey;
                 btn.Click += (s, e) => NavigateTo(pageKey);
                 _railModulesPanel.Children.Add(btn);
             }
 
             int upd = _mgr.CountAvailableUpdates();
-            string storeText = upd > 0 ? string.Format("模块中心 ({0}更新)", upd) : "模块中心 / 更新";
-            _railStoreBtn.Content = storeText;
+            if (_railCollapsed)
+            {
+                _railLiveBtn.Content = "📡";
+                _railLiveBtn.ToolTip = "实时监控与日志";
+                var storeImg = IconStore.Get("create.png");
+                _railStoreBtn.Content = storeImg != null
+                    ? (object)new Image { Source = storeImg, Width = 20, Height = 20 }
+                    : "🧩";
+                _railStoreBtn.ToolTip = upd > 0 ? string.Format("模块中心（{0} 项可更新）", upd) : "模块中心 / 在线更新";
+            }
+            else
+            {
+                _railLiveBtn.Content = "实时监控与日志";
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var storeImg = IconStore.Get("create.png");
+                if (storeImg != null) sp.Children.Add(new Image { Source = storeImg, Width = 16, Height = 16, Margin = new Thickness(0, 0, 6, 0) });
+                sp.Children.Add(new TextBlock { Text = upd > 0 ? string.Format("模块中心 ({0}更新)", upd) : "模块中心 / 更新", VerticalAlignment = VerticalAlignment.Center });
+                _railStoreBtn.Content = sp;
+            }
             HighlightRail();
         }
 
