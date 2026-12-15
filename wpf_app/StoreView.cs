@@ -38,46 +38,53 @@ namespace SimKitPanel
 
             var dock = new DockPanel();
 
-            // Header bar
-            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            // Header bar (Row 1: title + action buttons; Row 2: full-width wrapping status line so buttons never clip)
+            var hdr = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var topRow = new Grid();
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            _checkBtn = UiFactory.MakeButton("检查在线更新", "#3B6EF5", "#FFFFFF", true, 14, 6);
-            _checkBtn.Margin = new Thickness(0, 0, 8, 0);
+            var titleTb = new TextBlock
+            {
+                Text = "模块中心与在线更新", FontFamily = UiFactory.MainFont, FontSize = 16, FontWeight = FontWeights.Bold,
+                Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(titleTb, 0);
+            topRow.Children.Add(titleTb);
+
+            var btns = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+
+            _checkBtn = UiFactory.MakeButton("检查在线更新", "#3B6EF5", "#FFFFFF", true, 12, 6);
+            _checkBtn.Margin = new Thickness(0, 0, 6, 0);
             _checkBtn.Click += async (s, e) => await CheckUpdatesAsync();
 
-            var importBtn = UiFactory.MakeButton("导入本地模块 (.zip)", "#EFF3F9", "#2D3648", false, 12, 6, "#DCE4F0");
-            importBtn.Margin = new Thickness(0, 0, 8, 0);
+            var importBtn = UiFactory.MakeButton("导入本地模块 (.zip)", "#EFF3F9", "#2D3648", false, 11, 6, "#DCE4F0");
+            importBtn.Margin = new Thickness(0, 0, 6, 0);
             importBtn.Click += (s, e) => ImportOfflineZip();
 
-            var srcBtn = UiFactory.MakeButton("更新源设置", "#EFF3F9", "#2D3648", false, 11, 6, "#DCE4F0");
-            srcBtn.Margin = new Thickness(0, 0, 8, 0);
+            var srcBtn = UiFactory.MakeButton("更新源设置", "#EFF3F9", "#2D3648", false, 10, 6, "#DCE4F0");
+            srcBtn.Margin = new Thickness(0, 0, 6, 0);
             srcBtn.Click += (s, e) => EditSources();
 
-            var dirBtn = UiFactory.MakeButton("打开 Mods 目录", "#EFF3F9", "#2D3648", false, 11, 6, "#DCE4F0");
+            var dirBtn = UiFactory.MakeButton("打开 Mods 目录", "#EFF3F9", "#2D3648", false, 10, 6, "#DCE4F0");
             dirBtn.Click += (s, e) => { try { Process.Start("explorer.exe", _mgr.ModDir); } catch { } };
 
             btns.Children.Add(_checkBtn);
             btns.Children.Add(importBtn);
             btns.Children.Add(srcBtn);
             btns.Children.Add(dirBtn);
-            DockPanel.SetDock(btns, Dock.Right);
-            hdr.Children.Add(btns);
+            Grid.SetColumn(btns, 1);
+            topRow.Children.Add(btns);
+            hdr.Children.Add(topRow);
 
-            var titleStack = new StackPanel();
-            titleStack.Children.Add(new TextBlock
-            {
-                Text = "模块中心与在线更新", FontFamily = UiFactory.MainFont, FontSize = 16, FontWeight = FontWeights.Bold,
-                Foreground = AppMeta.Brush("#1E2433")
-            });
             _statusLine = new TextBlock
             {
                 Text = string.Format("Core v{0} · Panel v{1} · 仓库: {2}",
                     JsonHelper.GetStr(_mgr.Installed, "core_version", "1.0.0"), AppMeta.PanelVersion, AppMeta.RepoUrl),
-                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 3, 0, 0)
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0)
             };
-            titleStack.Children.Add(_statusLine);
-            hdr.Children.Add(titleStack);
+            hdr.Children.Add(_statusLine);
 
             DockPanel.SetDock(hdr, Dock.Top);
             dock.Children.Add(hdr);
