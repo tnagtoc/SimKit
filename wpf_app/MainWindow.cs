@@ -50,7 +50,7 @@ namespace SimKitPanel
 
         private readonly DispatcherTimer _pollTimer;
 
-        public MainWindow(string modDir)
+        public MainWindow(string modDir, bool smokeTest = false)
         {
             _modDir = modDir;
             _livePath = Path.Combine(_modDir, "SimKit_live.json");
@@ -96,6 +96,13 @@ namespace SimKitPanel
                 var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
                 t.Tick += (s2, e2) => { t.Stop(); if (!_pinnedTop) Topmost = false; };
                 t.Start();
+
+                if (!smokeTest && JsonHelper.GetBool(_mgr.Hub, "auto_update", true))
+                {
+                    var ut = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+                    ut.Tick += async (s3, e3) => { ut.Stop(); await RunAutoUpdateAsync(); };
+                    ut.Start();
+                }
             };
 
             KeyDown += (s, e) => { if (e.Key == Key.Escape) Close(); };
@@ -447,18 +454,47 @@ namespace SimKitPanel
             _pinBtn.Content = _pinnedTop ? "已置顶" : "置顶";
         }
 
+        private async System.Threading.Tasks.Task RunAutoUpdateAsync()
+        {
+            try
+            {
+                var res = await _mgr.AutoUpdateAllAsync();
+                if (!res.Online) return;
+                if (!string.IsNullOrEmpty(res.RestartPanelExe))
+                {
+                    Process.Start(res.RestartPanelExe, "\"" + _modDir + "\"");
+                    Application.Current.Shutdown();
+                    return;
+                }
+                if (res.UpdatedCount > 0 && !string.IsNullOrEmpty(res.Summary))
+                {
+                    ShowToast(res.Summary);
+                    RebuildRail();
+                    if (_activePageKey == "store") _storeView.Render();
+                }
+                else
+                {
+                    RebuildRail();
+                    if (_activePageKey == "store") _storeView.Render();
+                }
+            }
+            catch { }
+        }
+
         private void OpenGlobalSettings()
         {
             var schedSettings = JsonHelper.EnsureDict(_schedulesView.Cfg, "settings");
             string curHk = JsonHelper.GetStr(_mgr.Hub, "menu_hotkey", "ctrl+shift+m");
             string curLang = JsonHelper.GetStr(_mgr.Hub, "language", JsonHelper.GetStr(schedSettings, "language", "zh_cn"));
-            var dlg = new SettingsWindow(this, schedSettings, curHk, curLang);
+            bool curAutoUp = JsonHelper.GetBool(_mgr.Hub, "auto_update", true);
+            var dlg = new SettingsWindow(this, schedSettings, curHk, curLang, curAutoUp);
             if (dlg.ShowDialog() == true && dlg.ResultSchedSettings != null)
             {
                 foreach (var kv in dlg.ResultSchedSettings) schedSettings[kv.Key] = kv.Value;
                 _schedulesView.SaveConfig("全局设置已保存并同步");
                 _mgr.Hub["menu_hotkey"] = dlg.ResultHotkey;
                 _mgr.Hub["language"] = dlg.ResultLanguage;
+                _mgr.Hub["auto_update"] = dlg.ResultAutoUpdate;
                 _mgr.SaveHub();
             }
         }
@@ -636,9 +672,10 @@ namespace SimKitPanel
                     return;
                 }
                 string modDir = ResolveModDir(args);
+                bool smoke = args != null && args.Contains("--smoke-test");
                 var app = new Application();
-                var win = new MainWindow(modDir);
-                if (args != null && args.Contains("--smoke-test"))
+                var win = new MainWindow(modDir, smoke);
+                if (smoke)
                 {
                     win.Loaded += (s, e) =>
                     {

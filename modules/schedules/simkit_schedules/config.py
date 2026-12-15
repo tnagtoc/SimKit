@@ -39,7 +39,7 @@ KEYWORDS = {
         'coffee', 'wash dish', 'washdish', 'social', 'socials', 'discuss',
         'argument', 'complain', 'enthuse', 'sabotage', 'prank', 'foodfight',
         'food fight', 'atwork', 'at work', 'picker', 'dumpster', 'snort',
-        'robber', 'armed', 'play', 'spoil',
+        'robber', 'armed', 'play', 'spoil', 'to inventory', 'in inventory',
     ],
 }
 

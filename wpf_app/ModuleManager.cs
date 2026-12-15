@@ -79,6 +79,7 @@ namespace SimKitPanel
 
             if (!Hub.ContainsKey("menu_hotkey")) Hub["menu_hotkey"] = "ctrl+shift+m";
             if (!Hub.ContainsKey("language")) Hub["language"] = "zh_cn";
+            if (!Hub.ContainsKey("auto_update")) Hub["auto_update"] = true;
             JsonHelper.EnsureList(Hub, "disabled_modules");
             var urls = JsonHelper.EnsureList(Hub, "catalog_urls");
             if (urls.Count == 0)
@@ -547,6 +548,92 @@ namespace SimKitPanel
                 File.Move(newExe, selfExe);
                 return selfExe;
             });
+        }
+
+        public class AutoUpdateResult
+        {
+            public bool Online;
+            public int UpdatedCount;
+            public bool StagedForGameExit;
+            public string RestartPanelExe;
+            public string Summary;
+        }
+
+        /// <summary>
+        /// Silently checks catalog.json when online and automatically updates already-installed modules,
+        /// SimKit Core, and SimKit Panel (respecting Sims 4 file locks via staging).
+        /// </summary>
+        public async Task<AutoUpdateResult> AutoUpdateAllAsync()
+        {
+            var res = new AutoUpdateResult();
+            bool ok = await FetchCatalogAsync();
+            if (!ok || RemoteCatalog == null)
+            {
+                res.Online = false;
+                return res;
+            }
+            res.Online = true;
+            var notes = new List<string>();
+            bool gameRunning = IsSims4Running();
+
+            // 1. Update already-installed modules
+            var instMods = JsonHelper.EnsureDict(Installed, "modules");
+            foreach (var o in JsonHelper.EnsureList(RemoteCatalog, "modules"))
+            {
+                var rm = o as Dictionary<string, object>;
+                if (rm == null) continue;
+                string id = JsonHelper.GetStr(rm, "id");
+                if (!instMods.ContainsKey(id)) continue;
+                var lm = instMods[id] as Dictionary<string, object>;
+                string rVer = JsonHelper.GetStr(rm, "version");
+                string lVer = JsonHelper.GetStr(lm, "version", "0.0.0");
+                if (VersionHelper.IsNewer(rVer, lVer))
+                {
+                    try
+                    {
+                        await InstallOrUpdateModuleAsync(rm);
+                        res.UpdatedCount++;
+                        if (gameRunning) res.StagedForGameExit = true;
+                        notes.Add(JsonHelper.GetStr(rm, "name", id) + " v" + rVer);
+                    }
+                    catch { }
+                }
+            }
+
+            // 2. Update Core
+            var coreSpec = RemoteCatalog.ContainsKey("core") ? RemoteCatalog["core"] as Dictionary<string, object> : null;
+            if (coreSpec != null && VersionHelper.IsNewer(JsonHelper.GetStr(coreSpec, "version"), JsonHelper.GetStr(Installed, "core_version", "1.0.0")))
+            {
+                try
+                {
+                    await UpdateCoreAsync(coreSpec);
+                    res.UpdatedCount++;
+                    if (gameRunning) res.StagedForGameExit = true;
+                    notes.Add("Core v" + JsonHelper.GetStr(coreSpec, "version"));
+                }
+                catch { }
+            }
+
+            // 3. Self-update Panel exe last (so modules/core finish first)
+            var panelSpec = RemoteCatalog.ContainsKey("panel") ? RemoteCatalog["panel"] as Dictionary<string, object> : null;
+            if (panelSpec != null && VersionHelper.IsNewer(JsonHelper.GetStr(panelSpec, "version"), AppMeta.PanelVersion))
+            {
+                try
+                {
+                    res.RestartPanelExe = await SelfUpdatePanelAsync(panelSpec);
+                    res.UpdatedCount++;
+                    notes.Add("Panel v" + JsonHelper.GetStr(panelSpec, "version"));
+                }
+                catch { }
+            }
+
+            if (notes.Count > 0)
+            {
+                res.Summary = res.StagedForGameExit
+                    ? "已自动下载更新（关闭游戏后自动生效）：" + string.Join("、", notes)
+                    : "已自动更新：" + string.Join("、", notes);
+            }
+            return res;
         }
     }
 }

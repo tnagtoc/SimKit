@@ -42,6 +42,8 @@ def _install_game_stubs():
         SOURCE_AUTONOMY = 1
         SOURCE_PIE_MENU = 2
         SOURCE_SCRIPT = 3
+        SOURCE_POSTURE_GRAPH = 4
+        SOURCE_SCRIPT_WITH_USER_INTENT = 5
 
         def __init__(self, sim, source, priority=None, insert_strategy=None):
             self.sim = sim
@@ -251,6 +253,43 @@ def run_tests():
             r._start_sleep(fake_sim, st_sl2)
             assert st_sl2.status == 'queued'
             assert pushed == [(303, 'sofa_Nap')], pushed
+
+            # 6. Idle Sim on sim-stand / seating_Sit / sim_Chat MUST NOT be treated as 'following your order'!
+            # And homework (suggest) must immediately push age-matched regular homework!
+            from interactions.context import InteractionContext
+            pushed.clear()
+            stand_si = types.SimpleNamespace(
+                affordance=make_aff('sim-stand'),
+                context=InteractionContext(fake_sim, InteractionContext.SOURCE_POSTURE_GRAPH),
+                visible=True,
+            )
+            chat_si = types.SimpleNamespace(
+                affordance=make_aff('sim_Chat'),
+                context=InteractionContext(fake_sim, InteractionContext.SOURCE_SCRIPT),
+                visible=True,
+            )
+            fake_sim.si_state = [stand_si, chat_si]
+            aff_hw_child = make_aff('book_Homework_Child-Regular')
+            aff_hw_teen_extra = make_aff('book_Homework_Teen-ExtraCredit')
+            aff_hw_teen_reg = make_aff('book_Homework_Teen-Regular')
+            hw_book_child = FakeObj(401, 'book_Homework_Child', [aff_hw_child])
+            hw_book_teen = FakeObj(402, 'book_Homework_Teen', [aff_hw_teen_extra, aff_hw_teen_reg])
+            game.inventory_objects = lambda sim: [hw_book_teen]
+            game.lot_objects = lambda: [hw_book_child]
+            orig_age = game.age_name
+            try:
+                game.age_name = lambda info: 'teen'
+                game.push = lambda sim, aff, obj: (pushed.append((obj.id, aff.__name__)), aff is aff_hw_teen_reg)[1]
+                st_hw = runner.TaskState((1, 4, 10, 'homework', 'suggest'), 'homework', 0, 'Schedule 1', 'suggest')
+                r._handle_homework_idle(fake_sim, st_hw, was_active=False, give_up=6)
+                assert st_hw.status == 'queued', (st_hw.status, st_hw.note)
+                assert pushed == [(402, 'book_Homework_Teen-Regular')], pushed
+            finally:
+                game.age_name = orig_age
+                fake_sim.si_state = []
+
+            # 7. generic_food_Grab_to_inventory must NOT match 'eat'
+            assert not c.matches('generic_food_Grab_to_inventory', 'eat')
         finally:
             game.is_child = orig_ch
             game.is_teen_or_older = orig_teen

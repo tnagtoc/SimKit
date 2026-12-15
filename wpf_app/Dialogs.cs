@@ -420,17 +420,19 @@ namespace SimKitPanel
         public Dictionary<string, object> ResultSchedSettings { get; private set; }
         public string ResultHotkey { get; private set; }
         public string ResultLanguage { get; private set; }
+        public bool ResultAutoUpdate { get; private set; }
         private readonly ComboBox _langBox;
         private readonly ComboBox _hotkey;
         private readonly ComboBox _every;
         private readonly ComboBox _giveUp;
+        private readonly CheckBox _autoUpdateBox;
 
-        public SettingsWindow(Window owner, Dictionary<string, object> schedCur, string curHotkey, string curLang)
+        public SettingsWindow(Window owner, Dictionary<string, object> schedCur, string curHotkey, string curLang, bool curAutoUpdate)
         {
             Owner = owner;
             var stack = new StackPanel { Margin = new Thickness(20, 14, 20, 18) };
 
-            var grid = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(195) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             for (int i = 0; i < 4; i++) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
@@ -458,6 +460,15 @@ namespace SimKitPanel
             AddRow(grid, 3, "失败最大重试次数：", _giveUp);
             stack.Children.Add(grid);
 
+            _autoUpdateBox = new CheckBox
+            {
+                Content = "打开面板且联网时，自动更新已安装的模组、核心与面板",
+                IsChecked = curAutoUpdate,
+                FontFamily = UiFactory.MainFont, FontSize = 12.5, Foreground = AppMeta.Brush("#1E2433"),
+                Margin = new Thickness(0, 2, 0, 10)
+            };
+            stack.Children.Add(_autoUpdateBox);
+
             stack.Children.Add(new TextBlock
             {
                 Text = "提示：「在餐桌吃饭」「优先睡床」等活动行为偏好已独立放在日程表模块的「活动设置」页签中。",
@@ -477,6 +488,7 @@ namespace SimKitPanel
                 var selLang = _langBox.SelectedItem as ComboBoxItem;
                 ResultLanguage = selLang != null ? selLang.Tag.ToString() : "zh_cn";
                 ResultHotkey = (_hotkey.SelectedItem ?? "ctrl+shift+m").ToString();
+                ResultAutoUpdate = _autoUpdateBox.IsChecked == true;
                 ResultSchedSettings = new Dictionary<string, object>
                 {
                     { "language", ResultLanguage },

@@ -126,6 +126,64 @@ def is_autonomous(si_or_context):
         return False
 
 
+_IDLE_POSTURE_HINTS = (
+    'sim-stand',
+    'sim_stand',
+    'stand_passive',
+    'seating_sit',
+    'generic_sit',
+    'sit_passive',
+    'posture_stand',
+    'posture_sit',
+    'sim_chat',
+    'mixer_social',
+    'generic_infant_layonback',
+)
+
+
+def is_idle_or_posture(si):
+    """True for background posture / idle / invisible interactions (like sim-stand, seating_Sit, sim_Chat)
+    that must NOT make a Sim count as 'busy' or 'following your order'."""
+    try:
+        if getattr(si, 'visible', True) is False:
+            return True
+    except Exception:
+        pass
+    try:
+        ctx = getattr(si, 'context', None)
+        posture_src = getattr(InteractionContext, 'SOURCE_POSTURE_GRAPH', None)
+        if ctx is not None and posture_src is not None and ctx.source == posture_src:
+            return True
+    except Exception:
+        pass
+    name = affordance_name(getattr(si, 'affordance', None)).lower()
+    if not name:
+        return True
+    for h in _IDLE_POSTURE_HINTS:
+        if h in name:
+            return True
+    return False
+
+
+def is_user_directed(si):
+    """True ONLY when the player explicitly clicked/ordered this interaction (never sim-stand/posture/autonomy)."""
+    if is_idle_or_posture(si):
+        return False
+    try:
+        ud = getattr(si, 'is_user_directed', None)
+        if ud is not None:
+            return bool(ud() if callable(ud) else ud)
+    except Exception:
+        pass
+    try:
+        ctx = getattr(si, 'context', si)
+        pie_src = getattr(InteractionContext, 'SOURCE_PIE_MENU', None)
+        user_script_src = getattr(InteractionContext, 'SOURCE_SCRIPT_WITH_USER_INTENT', None)
+        return ctx.source in (pie_src, user_script_src)
+    except Exception:
+        return False
+
+
 def make_context(sim, source=None):
     return InteractionContext(
         sim,

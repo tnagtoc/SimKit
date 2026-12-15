@@ -645,7 +645,16 @@ class Runner:
     def _other_sis(self, sim, st):
         running, queued = self._task_sis(sim, st)
         keep = set(id(si) for si in running + queued)
-        return [si for si, _r in list(game.sim_interactions(sim)) if id(si) not in keep]
+        out = []
+        for si, _r in list(game.sim_interactions(sim)):
+            if id(si) in keep:
+                continue
+            # CRITICAL FIX: Ignore background idle/posture/chat SIs (like sim-stand, seating_Sit, sim_Chat)
+            # so idle Sims are actually recognized as idle!
+            if game.is_idle_or_posture(si):
+                continue
+            out.append(si)
+        return out
 
     def _is_carry_key(self, key):
         return len(key) > 1 and isinstance(key[1], tuple)
@@ -725,7 +734,7 @@ class Runner:
         out = []
         for si in self._other_sis(sim, st):
             try:
-                if not game.is_autonomous(si) and not self._is_pushed(si):
+                if game.is_user_directed(si) and not self._is_pushed(si):
                     out.append(si)
             except Exception:
                 pass
@@ -1281,34 +1290,73 @@ class Runner:
         st.feed_attempts += 1
         return False
 
+    def _homework_candidates(self, sim):
+        """Find age-appropriate homework interactions (inventory first, then lot; regular homework before extra credit)."""
+        is_ch = game.is_child(sim.sim_info)
+        age = game.age_name(sim.sim_info)
+        is_teen = (age == 'teen')
+        cands = []
+        seen = set()
+
+        def consider(tier_base, obj):
+            for aff in game.object_affordances(obj, None):
+                if classify.is_picker_affordance(aff):
+                    continue
+                name = game.affordance_name(aff)
+                r = self.classifier.rank(name, 'homework')
+                if r is None:
+                    continue
+                low = name.lower()
+                # Skip wrong-age homework interactions (e.g. teen trying child homework or vice versa)
+                if 'child' in low and not is_ch:
+                    continue
+                if 'teen' in low and not is_teen:
+                    continue
+                # Prefer regular homework over ExtraCredit / PrepareForTest
+                extra_pen = 1 if ('extracredit' in low or 'extra_credit' in low or 'prepare' in low) else 0
+                key = (getattr(obj, 'id', id(obj)), aff)
+                if key in seen:
+                    continue
+                seen.add(key)
+                cands.append((tier_base, extra_pen, r, game.distance(sim, obj), obj, aff))
+
+        for obj in game.inventory_objects(sim):
+            consider(0, obj)
+        for obj in game.lot_objects():
+            consider(1, obj)
+
+        cands.sort(key=lambda c: (c[0], c[1], c[2], c[3]))
+        return [(c[0] * 10 + c[1] * 2 + c[2], c[4], c[5]) for c in cands]
+
     def _task_candidates(self, sim, task):
-        cands = list(self._candidates(task))
         if task == 'homework':
-            for obj in game.inventory_objects(sim):
-                for aff in game.object_affordances(obj, None):
-                    r = self.classifier.rank(game.affordance_name(aff), 'homework')
-                    if r is not None:
-                        cands.append((r - 100, obj, aff))
+            return self._homework_candidates(sim)
+        cands = list(self._candidates(task))
         cands.sort(key=lambda c: (c[0], game.distance(sim, c[1])))
         return cands
 
     def _start_task(self, sim, st, task, give_up):
+        if self._tick_no - st.failed_clear_tick >= 15:
+            st.failed_cands.clear()
+            st.failed_clear_tick = self._tick_no
         cands = self._task_candidates(sim, task)
         if not cands:
             st.status, st.note = 'waiting', 'nothing on this lot to {} with'.format(task)
             return False
         tries = 0
+        limit = MAX_EAT_SCAN_PER_TICK if task == 'homework' else MAX_PUSH_TRIES_PER_TICK
         for _rank, obj, aff in cands:
             cand_key = (getattr(obj, 'id', id(obj)), aff)
             if cand_key in st.failed_cands:
                 continue
-            if tries >= MAX_PUSH_TRIES_PER_TICK:
+            if tries >= limit:
                 break
             tries += 1
             if self._push(sim, aff, obj):
                 st.status, st.note = 'queued', ''
                 st.target_id = getattr(obj, 'id', None)
                 st.extra_affs.add(aff)
+                log.info('pushed {}: {} for {}'.format(task, game.affordance_name(aff), game.sim_name(sim.sim_info)))
                 return True
             st.failed_cands.add(cand_key)
         if tries:

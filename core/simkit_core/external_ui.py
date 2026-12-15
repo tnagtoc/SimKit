@@ -124,10 +124,17 @@ def write_live_state(force=False):
             cur_action = ''
             if sim is not None:
                 try:
+                    fallback_act = ''
                     for si, is_run in game.sim_interactions(sim):
                         if is_run:
-                            cur_action = game.affordance_name(getattr(si, 'affordance', None))
-                            break
+                            an = game.affordance_name(getattr(si, 'affordance', None))
+                            if not game.is_idle_or_posture(si):
+                                cur_action = an
+                                break
+                            if not fallback_act:
+                                fallback_act = an
+                    if not cur_action:
+                        cur_action = fallback_act
                 except Exception:
                     pass
 
