@@ -383,6 +383,43 @@ def run_tests():
             assert r._can_carry(st_c1_run, carry_scheds) is False
             assert r._can_carry(st_sh_miss, carry_scheds) is True
 
+            # 10. Suggest + carry_over: when Energy or Hygiene >= 80%, NEVER carry over or push sleep/shower!
+            # When Energy or Hygiene < 80%, DO allow carry-over when idle!
+            sug_need_raw = [{
+                'id': 5, 'name': 'Suggest Needs', 'enabled': True,
+                'members': [{'id': 101, 'name': 'Test Sim'}],
+                'autonomy': {'sleeping': True, 'showering': True, 'carry_over': True},
+                'blocks': [
+                    {'task': 'sleep', 'start': '00:00', 'end': '06:30', 'mode': 'suggest', 'carry_over': True},
+                    {'task': 'shower', 'start': '22:00', 'end': '23:00', 'mode': 'suggest', 'carry_over': True},
+                ],
+            }]
+            sn_scheds, sn_errs = schedule.parse_schedules(sug_need_raw)
+            assert not sn_errs
+            orig_need = game.need_percent
+            try:
+                # High energy (85%) & high hygiene (90%): must NOT carry over and must skip if already carried!
+                game.need_percent = lambda s, t: 0.85 if t == 'sleep' else 0.90
+                st_sl_hi = runner.TaskState((5, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'Suggest Needs', 'suggest')
+                st_sh_hi = runner.TaskState((5, 1, 10, 'shower', 'suggest'), 'shower', 0, 'Suggest Needs', 'suggest')
+                assert r._can_carry(st_sl_hi, sn_scheds, sim=fake_sim) is False
+                assert r._can_carry(st_sh_hi, sn_scheds, sim=fake_sim) is False
+
+                st_sl_carry_hi = runner.TaskState((5, ('carry', 0), 10, 'sleep', 'suggest'), 'sleep', 0, 'Suggest Needs', 'suggest')
+                r._handle_sleep_idle(fake_sim, st_sl_carry_hi, was_active=False)
+                assert st_sl_carry_hi.status == 'skipped'
+
+                st_sh_carry_hi = runner.TaskState((5, ('carry', 1), 10, 'shower', 'suggest'), 'shower', 0, 'Suggest Needs', 'suggest')
+                r._handle_shower(fake_sim, st_sh_carry_hi, running=[], queued=[], give_up=6)
+                assert st_sh_carry_hi.status == 'skipped'
+
+                # Low energy (40%) & low hygiene (50%): DO carry over missed suggest sleep/shower!
+                game.need_percent = lambda s, t: 0.40 if t == 'sleep' else 0.50
+                assert r._can_carry(st_sl_hi, sn_scheds, sim=fake_sim) is True
+                assert r._can_carry(st_sh_hi, sn_scheds, sim=fake_sim) is True
+            finally:
+                game.need_percent = orig_need
+
             assert autonomy_block.block_reason(make_aff('bathtub_InfantBath_Give'), fake_sim) is None
         finally:
             game.is_child = orig_ch

@@ -323,7 +323,7 @@ class Runner:
                     self._drop_carry(sid, st.key)
             if (st is not None and st.status not in finished_status and not self._is_carry_key(st.key)
                     and not self._block_active_now(scheds, st.key, dow, minute, abs_day)):
-                if self._can_carry(st, scheds):
+                if self._can_carry(st, scheds, sim=sim):
                     self._remember_carry(sim, st)
                     st.key = (st.key[0], ('carry', st.key[1]), st.key[2], st.key[3], st.key[4])
 
@@ -489,10 +489,16 @@ class Runner:
         return self._tick_cache['shower_objs']
 
     def _plan_showers(self, work_list):
-        new = [(sim, st) for _, _, sim, st in work_list
-               if st.task == 'shower' and st.status not in ('done', 'gave_up', 'skipped', 'cancelled')
-               and not game.is_toddler(sim.sim_info)
-               and self.showers.line_of(sim.sim_id)[0] is None]
+        new = []
+        for _, _, sim, st in work_list:
+            if (st.task != 'shower' or st.status in ('done', 'gave_up', 'skipped', 'cancelled')
+                    or game.is_toddler(sim.sim_info) or self.showers.line_of(sim.sim_id)[0] is not None):
+                continue
+            if st.mode == 'suggest':
+                pct = game.need_percent(sim, 'shower')
+                if pct is not None and pct >= NEED_FULL:
+                    continue
+            new.append((sim, st))
         if not new:
             return
         options = self._shower_options()
@@ -670,7 +676,7 @@ class Runner:
                     return True
         return False
 
-    def _can_carry(self, st, scheds):
+    def _can_carry(self, st, scheds, sim=None):
         sch = None
         for s in scheds:
             if s.id == st.key[0]:
@@ -681,14 +687,19 @@ class Runner:
         blk = sch.block_by_index(st.key[1])
         if blk is None or not sch.block_carry_over(blk):
             return False
-        # Sleep can ONLY continue past its window if the Sim is ALREADY asleep (never push new sleep outside the window)
-        if st.task == 'sleep':
-            return st.status == 'running'
-        # Forced ('require') carry-over means "don't interrupt an ongoing forced activity at block end",
-        # NOT letting a stuck/never-started 'waiting' task hijack the next scheduled block (like sleep)!
+        # Forced ('require') carry-over means "don't interrupt an ongoing forced activity at block end":
+        # - sleep: ONLY continue if already asleep (never start new forced sleep outside the window)
+        # - other tasks: ONLY continue if actively running/queued (never let a stuck 'waiting' task hijack next block)
         if st.mode == 'require':
+            if st.task == 'sleep':
+                return st.status == 'running'
             return st.status in ('running', 'queued')
-        # Autonomous ('suggest') carry-over remembers forgotten/missed activities to finish when idle outside blocks.
+        # Autonomous ('suggest') carry-over: if the Sim missed a need-based activity (sleep/shower/eat)
+        # and their Energy/Hygiene/Hunger is already >= 80%, skip carrying it over!
+        if sim is not None and st.task in ('sleep', 'shower', 'eat') and st.status not in ('running', 'queued'):
+            pct = game.need_percent(sim, st.task)
+            if pct is not None and pct >= NEED_FULL:
+                return False
         return True
 
     def _drop_carry(self, sid, key):
@@ -963,10 +974,17 @@ class Runner:
         return False
 
     def _handle_sleep_idle(self, sim, st, was_active):
-        # Past the sleep block (carried-over sleep): once the Sim wakes up naturally, NEVER start sleeping again!
         if self._is_carry_key(st.key):
-            st.status, st.note = 'done', 'woke up after sleep block'
-            return
+            # Forced sleep carry-over NEVER restarts sleep once woken up.
+            # Suggest sleep carry-over: if they already slept and woke up (was_active), mark done;
+            # if Energy >= 80%, skip (don't push sleep when not tired!).
+            if st.mode == 'require' or was_active:
+                st.status, st.note = 'done', 'woke up after sleep block'
+                return
+            pct = game.need_percent(sim, 'sleep')
+            if pct is not None and pct >= NEED_FULL:
+                st.status, st.note = 'skipped', 'not tired'
+                return
         if st.status == 'running':
             st.status = 'pending'
         if self._is_helper_for_other(sim.sim_id):
