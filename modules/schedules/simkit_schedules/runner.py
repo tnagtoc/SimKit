@@ -334,9 +334,7 @@ class Runner:
                     if not sch.enabled:
                         continue
                     for cand, cbd in sch.active_blocks(dow, minute, abs_day):
-                        kind = schedule.TASK_KIND.get(cand.task)
-                        auto_on = sch.autonomy_on(kind) if kind else True
-                        cmode = 'suggest' if auto_on else 'require'
+                        cmode = sch.block_mode(cand)
                         ckey = (sch.id, cand.index, cbd, cand.task, cmode)
                         if ckey in fin:
                             continue

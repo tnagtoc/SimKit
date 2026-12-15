@@ -181,6 +181,7 @@ namespace SimKitPanel
 
         private string _selectedTask;
         private bool _autonomyOn;
+        private readonly string _initExistingMode;
         private readonly Dictionary<string, object> _schedAuto;
         private readonly Dictionary<string, Button> _taskButtons = new Dictionary<string, Button>();
         private readonly ComboBox _startBox;
@@ -196,6 +197,7 @@ namespace SimKitPanel
             Owner = owner;
             _schedAuto = schedAuto ?? new Dictionary<string, object>();
             _selectedTask = existing != null ? JsonHelper.GetStr(existing, "task", "eat") : "eat";
+            _initExistingMode = existing != null ? JsonHelper.GetStr(existing, "mode", "") : "";
             string initStart = existing != null ? JsonHelper.GetStr(existing, "start", "08:00") : "08:00";
             string initEnd = existing != null ? JsonHelper.GetStr(existing, "end", "09:00") : "09:00";
             var initDays = existing != null && existing.ContainsKey("days")
@@ -210,19 +212,19 @@ namespace SimKitPanel
                 var key = tm.Key;
                 var b = UiFactory.MakeButton(tm.Label, "#FFFFFF", "#1E2433", true, 12, 7, "#D4DCEB", tm.IconName, 20);
                 b.Margin = new Thickness(0, 0, 8, 6);
-                b.Click += (s, e) => SelectTask(key);
+                b.Click += (s, e) => SelectTask(key, false);
                 _taskButtons[key] = b;
                 taskRow.Children.Add(b);
             }
             stack.Children.Add(taskRow);
 
-            stack.Children.Add(SectionLabel("2. 自主性模式（应用到当前日程的同类活动）"));
+            stack.Children.Add(SectionLabel("2. 本活动自主性（每个活动时段独立生效）"));
             var autoRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 4) };
-            _btnRequire = UiFactory.MakeButton("强制执行（禁止平时自主）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
+            _btnRequire = UiFactory.MakeButton("强制执行（到点必须做）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
             _btnRequire.Margin = new Thickness(0, 0, 10, 0);
             _btnRequire.Click += (s, e) => SetAutonomyChoice(false);
 
-            _btnSuggest = UiFactory.MakeButton("建议执行（允许平时自主）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
+            _btnSuggest = UiFactory.MakeButton("建议执行（按需自主决定）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
             _btnSuggest.Click += (s, e) => SetAutonomyChoice(true);
 
             autoRow.Children.Add(_btnRequire);
@@ -245,7 +247,7 @@ namespace SimKitPanel
             };
             stack.Children.Add(_banCookQuickBox);
 
-            SelectTask(_selectedTask);
+            SelectTask(_selectedTask, true);
 
             stack.Children.Add(SectionLabel("3. 时间范围（24小时制，结束早于开始表示跨夜）"));
             var times = new List<string>();
@@ -313,7 +315,7 @@ namespace SimKitPanel
             return new TextBlock { Text = t, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") };
         }
 
-        private void SelectTask(string key)
+        private void SelectTask(string key, bool isInitial)
         {
             _selectedTask = key;
             foreach (var tm in AppMeta.Tasks)
@@ -334,9 +336,18 @@ namespace SimKitPanel
                     b.BorderThickness = new Thickness(1);
                 }
             }
-            var curMeta = AppMeta.GetTask(key);
-            bool curAuto = JsonHelper.GetBool(_schedAuto, curMeta.Kind, true);
-            SetAutonomyChoice(curAuto);
+            if (isInitial)
+            {
+                bool initAuto;
+                if (_initExistingMode == "require") initAuto = false;
+                else if (_initExistingMode == "suggest") initAuto = true;
+                else initAuto = JsonHelper.GetBool(_schedAuto, AppMeta.GetTask(key).Kind, true);
+                SetAutonomyChoice(initAuto);
+            }
+            else
+            {
+                SetAutonomyChoice(_autonomyOn);
+            }
             _banCookQuickBox.Visibility = key == "eat" ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -399,7 +410,8 @@ namespace SimKitPanel
             {
                 { "task", _selectedTask },
                 { "start", TimeDaysHelper.FmtTime(sMin) },
-                { "end", TimeDaysHelper.FmtTime(eMin) }
+                { "end", TimeDaysHelper.FmtTime(eMin) },
+                { "mode", _autonomyOn ? "suggest" : "require" }
             };
             if (picked.SetEquals(new[] { 1, 2, 3, 4, 5 })) block["days"] = "weekdays";
             else if (picked.SetEquals(new[] { 0, 6 })) block["days"] = "weekends";

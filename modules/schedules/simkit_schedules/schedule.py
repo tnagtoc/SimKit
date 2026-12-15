@@ -100,12 +100,14 @@ def fmt_days(days):
 
 class Block:
 
-    def __init__(self, index, task, start, end, days):
+    def __init__(self, index, task, start, end, days, mode=None):
         self.index = index
         self.task = task
         self.start = start
         self.end = end
         self.days = days
+        # Independent per-block mode: 'require', 'suggest', or None (fallback to schedule autonomy)
+        self.mode = mode if mode in ('require', 'suggest') else None
 
     def describe(self):
         return '{} {}-{} {}'.format(self.task, fmt_time(self.start), fmt_time(self.end), fmt_days(self.days))
@@ -152,7 +154,12 @@ def parse_block(index, raw):
     task = TASK_ALIASES.get(str(raw.get('task', '')).strip().lower())
     if not task:
         raise ValueError('unknown activity "{}" (use sleep, eat, shower, work, homework)'.format(raw.get('task')))
-    return Block(index, task, parse_time(raw.get('start')), parse_time(raw.get('end')), parse_days(raw.get('days')))
+    raw_mode = raw.get('mode')
+    if isinstance(raw_mode, str):
+        raw_mode = raw_mode.strip().lower()
+    if raw_mode not in ('require', 'suggest'):
+        raw_mode = None
+    return Block(index, task, parse_time(raw.get('start')), parse_time(raw.get('end')), parse_days(raw.get('days')), mode=raw_mode)
 
 
 class Schedule:
@@ -189,7 +196,24 @@ class Schedule:
                 out.append((b, bd))
         return out
 
+    def block_mode(self, block):
+        """Effective execution mode ('require' or 'suggest') for a specific block."""
+        if getattr(block, 'mode', None) in ('require', 'suggest'):
+            return block.mode
+        kind = TASK_KIND.get(block.task)
+        return 'suggest' if (kind is None or kind in self.autonomy) else 'require'
+
     def autonomy_on(self, kind):
+        """Whether autonomous behavior outside blocks is allowed for `kind`.
+        For task kinds with explicit per-block modes: if ANY block of that task is 'require',
+        autonomous activity outside blocks is blocked; if all explicit blocks are 'suggest', it is allowed."""
+        if kind == 'cooking':
+            return kind in self.autonomy
+        task = AUTONOMY_CATEGORY.get(kind)
+        if task:
+            explicit = [b.mode for b in self.blocks if b.task == task and getattr(b, 'mode', None) in ('require', 'suggest')]
+            if explicit:
+                return 'require' not in explicit
         return kind in self.autonomy
 
     def blocked_categories(self):

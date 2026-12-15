@@ -299,6 +299,40 @@ def run_tests():
             )
             assert game.is_idle_or_posture(kneel_si)
             assert not game.is_user_directed(kneel_si)
+
+            # 8. Independent per-block autonomy: two 'eat' blocks in the same schedule
+            # can independently be 'require' and 'suggest'!
+            dual_raw = [{
+                'id': 2, 'name': 'Dual Eat', 'enabled': True,
+                'members': [{'id': 101, 'name': 'Test Sim'}],
+                'autonomy': {'eating': True, 'cooking': False},
+                'blocks': [
+                    {'task': 'eat', 'start': '06:30', 'end': '07:30', 'mode': 'require'},
+                    {'task': 'eat', 'start': '18:00', 'end': '19:30', 'mode': 'suggest'},
+                ],
+            }]
+            dual_scheds, dual_errs = schedule.parse_schedules(dual_raw)
+            assert not dual_errs
+            ds = dual_scheds[0]
+            assert ds.block_mode(ds.blocks[0]) == 'require'
+            assert ds.block_mode(ds.blocks[1]) == 'suggest'
+            assert ds.autonomy_on('eating') is False
+            assert ds.autonomy_on('cooking') is False
+
+            # When all explicit eat blocks are 'suggest', autonomy_on('eating') is True even if legacy flag was False
+            suggest_only_raw = [{
+                'id': 3, 'name': 'Suggest Eat', 'enabled': True,
+                'members': [{'id': 101, 'name': 'Test Sim'}],
+                'autonomy': {'eating': False, 'cooking': False},
+                'blocks': [
+                    {'task': 'eat', 'start': '06:30', 'end': '07:30', 'mode': 'suggest'},
+                    {'task': 'eat', 'start': '18:00', 'end': '19:30', 'mode': 'suggest'},
+                ],
+            }]
+            so_scheds, so_errs = schedule.parse_schedules(suggest_only_raw)
+            assert not so_errs
+            assert so_scheds[0].block_mode(so_scheds[0].blocks[0]) == 'suggest'
+            assert so_scheds[0].autonomy_on('eating') is True
         finally:
             game.is_child = orig_ch
             game.is_teen_or_older = orig_teen

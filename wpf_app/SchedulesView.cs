@@ -31,7 +31,6 @@ namespace SimKitPanel
         private readonly UIElement[] _tabPages = new UIElement[3];
 
         private Canvas _timelineCanvas;
-        private WrapPanel _quickAutonomyBar;
         private StackPanel _blocksPanel;
         private StackPanel _membersPanel;
         private StackPanel _livePickerPanel;
@@ -249,23 +248,6 @@ namespace SimKitPanel
             tlBorder.Child = _timelineCanvas;
             top.Children.Add(tlBorder);
 
-            // Merged Autonomy & Quick-Meal Controls right on the Schedule Timeline page!
-            var autoBox = new Border
-            {
-                Background = AppMeta.Brush("#F8FAFD"), BorderBrush = AppMeta.Brush("#E1E7F2"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 8, 10, 4), Margin = new Thickness(0, 9, 0, 0)
-            };
-            var autoStack = new StackPanel();
-            autoStack.Children.Add(new TextBlock
-            {
-                Text = "本日程自主权与规则（点击切换：红=强制/禁止自主，绿=建议/允许自主；关闭「做饭与速食」将彻底禁吃优格等速食）",
-                FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush("#5F6B82"), Margin = new Thickness(2, 0, 0, 6)
-            });
-            _quickAutonomyBar = new WrapPanel();
-            autoStack.Children.Add(_quickAutonomyBar);
-            autoBox.Child = autoStack;
-            top.Children.Add(autoBox);
-
             DockPanel.SetDock(top, Dock.Top);
             dock.Children.Add(top);
 
@@ -315,7 +297,7 @@ namespace SimKitPanel
                 CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 12),
                 Child = new TextBlock
                 {
-                    Text = "这里单独管理各类活动的行为偏好（如餐桌就餐、优先睡床等），修改后会立即热同步至游戏。",
+                    Text = "这里管理当前日程的做饭/速食与顺延规则，以及全局活动行为偏好（餐桌就餐、优先睡床等），修改后会立即热同步至游戏。",
                     FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#25478A"), TextWrapping = TextWrapping.Wrap
                 }
             };
@@ -391,8 +373,8 @@ namespace SimKitPanel
             if (sch == null)
             {
                 _bannerTitle.Text = "请选择或新建日程表"; _bannerSub.Text = "";
-                _blocksPanel.Children.Clear(); _membersPanel.Children.Clear(); _quickAutonomyBar.Children.Clear();
-                DrawTimeline(); return;
+                _blocksPanel.Children.Clear(); _membersPanel.Children.Clear();
+                DrawTimeline(); RenderActivitySettings(); return;
             }
             bool on = JsonHelper.GetBool(sch, "enabled", true);
             var auto = JsonHelper.EnsureDict(sch, "autonomy");
@@ -400,46 +382,9 @@ namespace SimKitPanel
             _bannerTitle.Text = JsonHelper.GetStr(sch, "name", "未命名") + (on ? "" : "（已停用）");
             _bannerSub.Text = string.Format("{0} 人 · {1} 时段 · {2}", JsonHelper.EnsureList(sch, "members").Count, JsonHelper.EnsureList(sch, "blocks").Count, cookOn ? "允许做饭/速食" : "已禁止做饭与优格等速食");
             DrawTimeline();
-            RenderQuickAutonomyBar(sch);
             RenderBlocks(sch);
             RenderMembers(sch);
-        }
-
-        private void RenderQuickAutonomyBar(Dictionary<string, object> sch)
-        {
-            _quickAutonomyBar.Children.Clear();
-            var auto = JsonHelper.EnsureDict(sch, "autonomy");
-            var shortLabels = new Dictionary<string, string>
-            {
-                { "cooking", "做饭与速食" }, { "eating", "吃饭" }, { "sleeping", "睡觉" },
-                { "showering", "洗澡" }, { "working", "工作" }, { "homework", "作业" },
-                { "carry_over", "建议顺延" }, { "required_carry", "强制顺延" }
-            };
-            string[] order = { "cooking", "eating", "sleeping", "showering", "working", "homework", "carry_over", "required_carry" };
-            foreach (string key in order)
-            {
-                var item = AppMeta.AutonomyItems.FirstOrDefault(a => a.Key == key);
-                if (item == null) continue;
-                bool val = JsonHelper.GetBool(auto, key, item.DefaultVal);
-                string lbl = shortLabels[key];
-                string stateTag = (key == "cooking") ? (val ? "允许" : "禁做饭/速食") :
-                                  (key == "carry_over" || key == "required_carry") ? (val ? "开" : "关") :
-                                  (val ? "建议" : "强制");
-                var btn = UiFactory.MakeButton(
-                    string.Format("{0}: {1}", lbl, stateTag),
-                    val ? "#E8F5E9" : "#FDECEC",
-                    val ? "#1F9D68" : "#D94352",
-                    true, 9, 4,
-                    val ? "#BDE5C8" : "#F5BFC4",
-                    item.IconName, 15
-                );
-                btn.FontSize = 11.5;
-                btn.Margin = new Thickness(0, 0, 6, 5);
-                btn.ToolTip = val ? item.DescOn : item.DescOff;
-                string capKey = key;
-                btn.Click += (s, e) => { auto[capKey] = !val; SaveConfig("自主权已更新并同步"); RenderSelectedSchedule(); };
-                _quickAutonomyBar.Children.Add(btn);
-            }
+            RenderActivitySettings();
         }
 
         private void DrawTimeline()
@@ -463,11 +408,14 @@ namespace SimKitPanel
             if (sch != null)
             {
                 var blocks = JsonHelper.EnsureList(sch, "blocks");
+                var auto = JsonHelper.EnsureDict(sch, "autonomy");
                 for (int idx = 0; idx < blocks.Count; idx++)
                 {
                     var rb = blocks[idx] as Dictionary<string, object>;
                     if (rb == null) continue;
                     var meta = AppMeta.GetTask(JsonHelper.GetStr(rb, "task", "eat"));
+                    string bmode = JsonHelper.GetStr(rb, "mode", "");
+                    bool isReq = bmode == "require" ? true : (bmode == "suggest" ? false : !JsonHelper.GetBool(auto, meta.Kind, true));
                     int sMin, eMin;
                     try { sMin = TimeDaysHelper.ParseTime(JsonHelper.GetStr(rb, "start", "00:00")); eMin = TimeDaysHelper.ParseTime(JsonHelper.GetStr(rb, "end", "01:00")); }
                     catch { continue; }
@@ -481,7 +429,7 @@ namespace SimKitPanel
                         {
                             Width = Math.Max(6, x2 - x1), Height = h - 36, Background = AppMeta.Brush(meta.Bg),
                             BorderBrush = AppMeta.Brush(meta.Accent), BorderThickness = new Thickness(1.6), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand,
-                            ToolTip = string.Format("{0} {1}-{2} ({3})", meta.Label, JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end"), TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null))
+                            ToolTip = string.Format("{0} [{1}] {2}-{3} ({4})", meta.Label, isReq ? "强制" : "建议", JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end"), TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null))
                         };
                         if (x2 - x1 >= 32)
                             bar.Child = new TextBlock { Text = meta.Label, FontFamily = UiFactory.MainFont, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(meta.Accent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -524,7 +472,8 @@ namespace SimKitPanel
                 if (rb == null) continue;
                 int idx = i;
                 var meta = AppMeta.GetTask(JsonHelper.GetStr(rb, "task", "eat"));
-                bool isReq = !JsonHelper.GetBool(auto, meta.Kind, true);
+                string bmode = JsonHelper.GetStr(rb, "mode", "");
+                bool isReq = bmode == "require" ? true : (bmode == "suggest" ? false : !JsonHelper.GetBool(auto, meta.Kind, true));
                 var card = new Border { Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(0, 0, 0, 7) };
                 var dock = new DockPanel();
                 var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -546,9 +495,10 @@ namespace SimKitPanel
                 var modeBtn = UiFactory.MakeButton(isReq ? "强制执行" : "建议执行", isReq ? "#FDECEC" : "#E8F5E9", isReq ? "#D94352" : "#1F9D68", true, 7, 1.5);
                 modeBtn.FontSize = 10.5;
                 modeBtn.Margin = new Thickness(8, 0, 0, 0);
-                modeBtn.ToolTip = "点击切换本活动的自主性（强制 / 建议）";
-                string capKind = meta.Kind;
-                modeBtn.Click += (s, e) => { auto[capKind] = isReq; SaveConfig("活动自主性已切换"); RenderSelectedSchedule(); };
+                modeBtn.ToolTip = "点击切换此活动时段的自主性（强制 / 建议，仅对本时段独立生效）";
+                var capRb = rb;
+                bool capReq = isReq;
+                modeBtn.Click += (s, e) => { capRb["mode"] = capReq ? "suggest" : "require"; SaveConfig("本时段自主性已切换"); RenderSelectedSchedule(); };
                 r1.Children.Add(modeBtn);
                 info.Children.Add(r1);
                 info.Children.Add(new TextBlock { Text = TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null), FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 2, 0, 0) });
@@ -632,6 +582,53 @@ namespace SimKitPanel
             if (_activitySettingsPanel == null) return;
             _activitySettingsPanel.Children.Clear();
             var settings = JsonHelper.EnsureDict(Cfg, "settings");
+            var sch = SelectedSchedule();
+
+            if (sch != null)
+            {
+                var auto = JsonHelper.EnsureDict(sch, "autonomy");
+                _activitySettingsPanel.Children.Add(new TextBlock
+                {
+                    Text = string.Format("当前日程规则（{0}）", JsonHelper.GetStr(sch, "name", "未命名")),
+                    FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.Bold,
+                    Foreground = AppMeta.Brush("#5F6B82"), Margin = new Thickness(2, 0, 0, 7)
+                });
+
+                var schedItems = new[]
+                {
+                    Tuple.Create("cooking", "做饭与速食 · 自主做饭与吃优格等速食", "cook.png", true,
+                        "当前允许：模拟人可以自主做饭或吃优格/麦片等速食。",
+                        "当前已禁止：彻底禁止自主做饭，以及吃优格、麦片、微波炉等一切速食（强制吃饭仅吃现成餐盘或冰箱剩菜）。"),
+                    Tuple.Create("carry_over", "建议活动 · 超时顺延", "menu.png", true,
+                        "已开启：建议型活动错过时间后，会在之后空闲时顺延补做。",
+                        "已关闭：建议型活动过了时间窗就跳过，不再补做。"),
+                    Tuple.Create("required_carry", "强制活动 · 超时顺延（不含睡觉）", "menu.png", false,
+                        "已开启：吃饭、洗澡、作业等强制活动如果被耽误，会在之后继续补做（睡觉永不顺延）。",
+                        "已关闭：强制活动仅在设定的时间段内执行。")
+                };
+
+                foreach (var it in schedItems)
+                {
+                    string key = it.Item1;
+                    bool val = JsonHelper.GetBool(auto, key, it.Item4);
+                    string btnText = key == "cooking" ? (val ? "允许自主" : "已禁止做饭/速食") : (val ? "已开启" : "已关闭");
+                    string btnBg = key == "cooking" ? (val ? "#E8F5E9" : "#FDECEC") : (val ? "#E8F5E9" : "#EFF3F9");
+                    string btnFg = key == "cooking" ? (val ? "#1F9D68" : "#D94352") : (val ? "#1F9D68" : "#5F6B82");
+                    AddActivitySettingCard(it.Item2, val ? it.Item5 : it.Item6, it.Item3, btnText, btnBg, btnFg, () =>
+                    {
+                        auto[key] = !val;
+                        SaveConfig("日程规则已保存并同步");
+                        RenderSelectedSchedule();
+                    });
+                }
+            }
+
+            _activitySettingsPanel.Children.Add(new TextBlock
+            {
+                Text = "全局活动行为偏好（对所有日程生效）",
+                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.Bold,
+                Foreground = AppMeta.Brush("#5F6B82"), Margin = new Thickness(2, sch != null ? 8 : 0, 0, 7)
+            });
 
             var items = new[]
             {
@@ -639,7 +636,7 @@ namespace SimKitPanel
                     "已开启：模拟人吃饭时会强烈优先选择餐桌与餐椅就坐。",
                     "已关闭：模拟人按游戏默认行为随意找地方吃饭。"),
                 Tuple.Create("sleep_in_bed", "睡觉活动 · 优先选床睡觉", "sleep.png", false,
-                    "已开启：有空床时（含双人床空位）优先选床，不乱睡沙发；若家里没有空床，仍会自动允许睡沙发/躺椅。",
+                    "已开启：有空床时（含配偶双人床空位）优先选床，不乱睡沙发；若家里没有空床，仍会自动允许睡沙发/躺椅。",
                     "已关闭：按距离就近选择，不特别优先床铺。"),
             };
 
@@ -647,31 +644,45 @@ namespace SimKitPanel
             {
                 string key = it.Item1;
                 bool val = JsonHelper.GetBool(settings, key, it.Item4);
-                var card = new Border
-                {
-                    Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"), BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 9)
-                };
-                var dock = new DockPanel();
-                var btn = UiFactory.MakeButton(val ? "已开启" : "已关闭", val ? "#E8F5E9" : "#EFF3F9", val ? "#1F9D68" : "#5F6B82", true, 14, 6);
-                btn.VerticalAlignment = VerticalAlignment.Center;
-                btn.Margin = new Thickness(12, 0, 0, 0);
-                btn.Click += (s, e) => { settings[key] = !val; SaveConfig("活动设置已保存并同步"); RenderActivitySettings(); };
-                DockPanel.SetDock(btn, Dock.Right);
-                dock.Children.Add(btn);
-
-                var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                var ic = IconStore.Get(it.Item3);
-                if (ic != null)
-                    left.Children.Add(new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(9), Background = AppMeta.Brush("#EDF2FA"), Margin = new Thickness(0, 0, 12, 0), Child = new Image { Source = ic, Width = 24, Height = 24 } });
-                var txt = new StackPanel();
-                txt.Children.Add(new TextBlock { Text = it.Item2, FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
-                txt.Children.Add(new TextBlock { Text = val ? it.Item5 : it.Item6, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#5F6B82"), TextWrapping = TextWrapping.Wrap, MaxWidth = 480, Margin = new Thickness(0, 3, 0, 0) });
-                left.Children.Add(txt);
-                dock.Children.Add(left);
-                card.Child = dock;
-                _activitySettingsPanel.Children.Add(card);
+                AddActivitySettingCard(it.Item2, val ? it.Item5 : it.Item6, it.Item3,
+                    val ? "已开启" : "已关闭",
+                    val ? "#E8F5E9" : "#EFF3F9",
+                    val ? "#1F9D68" : "#5F6B82",
+                    () =>
+                    {
+                        settings[key] = !val;
+                        SaveConfig("活动设置已保存并同步");
+                        RenderActivitySettings();
+                    });
             }
+        }
+
+        private void AddActivitySettingCard(string title, string desc, string iconName, string btnText, string btnBg, string btnFg, Action onClick)
+        {
+            var card = new Border
+            {
+                Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 9)
+            };
+            var dock = new DockPanel();
+            var btn = UiFactory.MakeButton(btnText, btnBg, btnFg, true, 14, 6);
+            btn.VerticalAlignment = VerticalAlignment.Center;
+            btn.Margin = new Thickness(12, 0, 0, 0);
+            btn.Click += (s, e) => onClick();
+            DockPanel.SetDock(btn, Dock.Right);
+            dock.Children.Add(btn);
+
+            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var ic = IconStore.Get(iconName);
+            if (ic != null)
+                left.Children.Add(new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(9), Background = AppMeta.Brush("#EDF2FA"), Margin = new Thickness(0, 0, 12, 0), Child = new Image { Source = ic, Width = 24, Height = 24 } });
+            var txt = new StackPanel();
+            txt.Children.Add(new TextBlock { Text = title, FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+            txt.Children.Add(new TextBlock { Text = desc, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#5F6B82"), TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 3, 0, 0) });
+            left.Children.Add(txt);
+            dock.Children.Add(left);
+            card.Child = dock;
+            _activitySettingsPanel.Children.Add(card);
         }
 
         private void ToggleMaster() { var s = JsonHelper.EnsureDict(Cfg, "settings"); s["schedules_enabled"] = !JsonHelper.GetBool(s, "schedules_enabled", true); SaveConfig("已切换日程总开关"); RefreshAll(); }
@@ -707,11 +718,9 @@ namespace SimKitPanel
             if (dlg.ShowDialog() == true && dlg.ResultBlock != null)
             {
                 JsonHelper.EnsureList(sch, "blocks").Add(dlg.ResultBlock);
-                if (!string.IsNullOrEmpty(dlg.ResultAutonomyKind))
-                    auto[dlg.ResultAutonomyKind] = dlg.ResultAutonomyOn;
                 if (dlg.ResultCookingOn.HasValue)
                     auto["cooking"] = dlg.ResultCookingOn.Value;
-                SaveConfig("已添加时段与自主性设置");
+                SaveConfig("已添加时段与独立自主性设置");
                 RenderSelectedSchedule();
                 RenderSidebar();
             }
@@ -725,11 +734,9 @@ namespace SimKitPanel
             if (dlg.ShowDialog() == true && dlg.ResultBlock != null)
             {
                 blocks[idx] = dlg.ResultBlock;
-                if (!string.IsNullOrEmpty(dlg.ResultAutonomyKind))
-                    auto[dlg.ResultAutonomyKind] = dlg.ResultAutonomyOn;
                 if (dlg.ResultCookingOn.HasValue)
                     auto["cooking"] = dlg.ResultCookingOn.Value;
-                SaveConfig("已更新时段与自主性设置");
+                SaveConfig("已更新时段与独立自主性设置");
                 RenderSelectedSchedule();
             }
         }
