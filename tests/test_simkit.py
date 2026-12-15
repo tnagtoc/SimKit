@@ -460,6 +460,22 @@ def run_tests():
                     # Simulate bed_a dropping from queue before running -> next retry MUST try bed_b (503)!
                     r._handle_sleep_idle(fake_sim, st_retry, was_active=True)
                     assert pushed[-1] == (503, 'bed_sleep'), pushed
+
+                    # 13. Shower room privacy: two fixtures (shower + bathtub) in the SAME bathroom room
+                    # must NOT be assigned to two Sims at the same time!
+                    aff_sh = make_aff('shower_TakeShower')
+                    aff_tb = make_aff('bathtub_TakeBath')
+                    sh_r5 = FakeObj(601, 'shower_Modern', [aff_sh], in_use=True)
+                    tb_r5 = FakeObj(602, 'bathtub_Modern', [aff_tb], in_use=False)
+                    sh_r8 = FakeObj(603, 'shower_Guest', [aff_sh], in_use=False)
+                    opts = {601: (sh_r5, aff_sh), 602: (tb_r5, aff_tb), 603: (sh_r8, aff_sh)}
+                    orig_rid = game.room_id
+                    try:
+                        game.room_id = lambda o: 5 if o in (sh_r5, tb_r5) else 8
+                        assert r._shower_room_busy(tb_r5, opts, exclude_sim_id=101) is True
+                        assert r._shower_room_busy(sh_r8, opts, exclude_sim_id=101) is False
+                    finally:
+                        game.room_id = orig_rid
                 finally:
                     game.motive_percent = orig_motive
             finally:

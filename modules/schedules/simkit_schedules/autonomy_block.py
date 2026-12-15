@@ -219,7 +219,9 @@ def _check_autonomy(cls, target, context):
             reason = block_reason(cls, sim)
             if reason:
                 try:
-                    if sim is not None:
+                    # Skip logging generic 'required sleep - staying in bed' hits during autonomy sweeps
+                    # (Sims 4 evaluates thousands of unrelated objects per Sim while sleeping, which spams disk logs).
+                    if sim is not None and 'required sleep' not in reason:
                         if len(_logged_blocks) > _MAX_LOG_KEYS:
                             _logged_blocks.clear()
                         key = (sim.sim_id, game.affordance_name(cls))

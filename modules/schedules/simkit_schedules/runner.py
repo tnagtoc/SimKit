@@ -560,15 +560,43 @@ class Runner:
             oid = moved
             st.target_id = moved
         obj, aff = options[oid]
-        if game.in_use(obj):
-            st.status, st.note = 'waiting', 'next in line; shower is busy'
-            return
+        if game.in_use(obj) or self._shower_room_busy(obj, options, sid):
+            # Try moving to a fixture in a free bathroom if one exists
+            free_oids = [o for o, (ob, _a) in options.items()
+                         if o != oid and not game.in_use(ob) and not self._shower_room_busy(ob, options, sid)]
+            moved = self.showers.move_to_empty(sid, free_oids) if free_oids else None
+            if moved is not None:
+                oid = moved
+                st.target_id = moved
+                obj, aff = options[oid]
+            else:
+                st.status, st.note = 'waiting', 'waiting for bathroom privacy'
+                return
         if self._push(sim, aff, obj):
             st.status, st.note = 'queued', 'on the way'
             st.extra_affs.add(aff)
         else:
             st.attempts += 1
             st.status, st.note = 'pending', 'the game refused the shower'
+
+    def _shower_room_busy(self, obj, options, exclude_sim_id):
+        """Prevent two Sims from entering the SAME bathroom room to shower/bathe at the same time."""
+        rid = game.room_id(obj)
+        if not rid:
+            return False
+        for other_oid, (other_obj, _aff) in options.items():
+            if other_obj is obj:
+                continue
+            if game.room_id(other_obj) == rid and game.in_use(other_obj):
+                return True
+        for other_sid, other_st in self.states.items():
+            if other_sid == exclude_sim_id:
+                continue
+            if other_st.task == 'shower' and other_st.status in ('queued', 'running') and other_st.target_id in options:
+                other_obj = options[other_st.target_id][0]
+                if game.room_id(other_obj) == rid:
+                    return True
+        return False
 
     def _watchdog(self, sim, st):
         if st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
@@ -596,6 +624,19 @@ class Runner:
             if dropped:
                 log.info('cleared {} stuck queued action(s) for {}'.format(dropped, game.sim_name(sim.sim_info)))
             return
+        if dropped:
+            if st.last_cand_key is not None:
+                st.failed_cands.add(st.last_cand_key)
+                st.last_cand_key = None
+            st.target_id = None
+            st.target_part_id = None
+            # Also break out of stuck bed/seat postures (e.g. super_Bed_CrossLegged) that block lying down
+            if st.task == 'sleep':
+                for si in all_run:
+                    if not game.is_user_directed(si):
+                        nm = game.affordance_name(getattr(si, 'affordance', None)).lower()
+                        if 'bed' in nm or 'sit' in nm or 'crosslegged' in nm:
+                            game.cancel(si, 'SimSchedules: unstuck posture')
         st.attempts += 1
         st.status = 'pending'
         if dropped:

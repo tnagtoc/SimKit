@@ -410,6 +410,27 @@ def distance(a, b):
         return 0.0
 
 
+def room_id(obj):
+    """Return the indoor room ID (> 0) for an object, or None if outdoors/unknown."""
+    if obj is None:
+        return None
+    try:
+        import build_buy
+        zone_id = services.current_zone_id()
+        pos = getattr(obj, 'position', None)
+        level = getattr(obj, 'level', None)
+        if level is None:
+            rs = getattr(obj, 'routing_surface', None)
+            level = getattr(rs, 'secondary_id', 0) if rs is not None else 0
+        if pos is not None and zone_id:
+            rid = build_buy.get_room_id(zone_id, pos, level)
+            if rid is not None and rid > 0:
+                return rid
+    except Exception:
+        pass
+    return None
+
+
 def cancel(si, reason):
     try:
         from interactions.interaction_finisher import FinishingType
