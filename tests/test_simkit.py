@@ -476,6 +476,14 @@ def run_tests():
                         assert r._shower_room_busy(sh_r8, opts, exclude_sim_id=101) is False
                     finally:
                         game.room_id = orig_rid
+
+                    # 14. During a forced 'eat' block, autonomous baby/toddler feeding (unscheduled child)
+                    # must be blocked so the adult eats first! Once eat is done, baby care is allowed again!
+                    r.states[101] = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    feed_reason = autonomy_block.block_reason(make_aff('infant_Feed_Bottle'), fake_sim)
+                    assert feed_reason is not None and 'before baby care' in feed_reason, feed_reason
+                    r.states[101].status = 'done'
+                    assert autonomy_block.block_reason(make_aff('infant_Feed_Bottle'), fake_sim) is None
                 finally:
                     game.motive_percent = orig_motive
             finally:

@@ -279,6 +279,18 @@ class Runner:
                     and not self._is_carry_key(st.key)
                     and st.status not in ('done', 'skipped', 'cancelled'))
 
+    def in_required_task(self, sim_id):
+        """Return active forced task name ('eat', 'shower', 'sleep', 'homework', 'work') if this Sim
+        must complete their own forced block right now (and is not acting as a scheduled helper)."""
+        st = self.states.get(sim_id)
+        if not st or st.mode != 'require' or st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
+            return None
+        if st.task == 'sleep' and self._is_carry_key(st.key):
+            return None
+        if self._is_helper_for_other(sim_id):
+            return None
+        return st.task
+
     def shower_held_for(self, obj_id):
         return self.showers.held_for(obj_id)
 
@@ -486,8 +498,11 @@ class Runner:
             best = {}
             for rank, obj, aff in self._candidates('shower'):
                 oid = getattr(obj, 'id', None)
-                if oid not in best or rank < best[oid][0]:
-                    best[oid] = (rank, obj, aff)
+                # Heavily penalize 'noprivacy' public wall showers so Sims never pick them over normal showers!
+                aff_low = game.affordance_name(aff).lower()
+                eff_rank = rank + (500 if 'noprivacy' in aff_low else 0)
+                if oid not in best or eff_rank < best[oid][0]:
+                    best[oid] = (eff_rank, obj, aff)
             self._tick_cache['shower_objs'] = {oid: (o, a) for oid, (_, o, a) in best.items()}
         return self._tick_cache['shower_objs']
 
@@ -1366,6 +1381,8 @@ class Runner:
             if info is None or info.household_id != hh:
                 continue
             if not game.is_toddler(info):
+                continue
+            if not any(sc.enabled for sc in self.schedules_for(s)):
                 continue
             pct = game.motive_percent(info, 'motive_Hunger')
             if pct is not None and pct < NEED_LOW:

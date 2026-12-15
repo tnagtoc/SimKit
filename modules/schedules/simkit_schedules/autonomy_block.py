@@ -165,6 +165,11 @@ def block_reason(affordance, sim, instance=None):
                 cats_req = categories(affordance, instance=instance)
                 if 'sleep' not in cats_req and not classify.is_sleep_internal(aff_name) and not classify.is_posture_or_routing(aff_name):
                     return 'SimSchedules: required sleep - staying in bed'
+            # During ANY active forced block (e.g. required eat), block autonomous unscheduled baby/toddler feeding/care
+            # so the adult finishes their own scheduled meal/task FIRST (player-directed care is always allowed!).
+            req_task = runner.in_required_task(sim.sim_id)
+            if req_task and classify.is_baby_care_interaction(aff_name):
+                return 'SimSchedules: finishing required {} before baby care'.format(req_task)
         except Exception:
             pass
     if not runner.any_autonomy_limits or sim is None:
@@ -307,6 +312,7 @@ def backstop(sims):
         return
     for sim in sims:
         req_sleep = runner.in_required_sleep(sim.sim_id)
+        req_task = runner.in_required_task(sim.sim_id)
         for si, _running in game.sim_interactions(sim):
             if not game.is_autonomous(si):
                 continue
@@ -314,7 +320,7 @@ def backstop(sims):
             if not aff:
                 continue
             cats = categories(aff, instance=si)
-            if not cats and not req_sleep:
+            if not cats and not req_sleep and not (req_task and classify.is_baby_care_interaction(game.affordance_name(aff))):
                 continue
             reason = block_reason(aff, sim, instance=si)
             if reason:

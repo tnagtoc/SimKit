@@ -275,7 +275,23 @@ def is_cooking_continuation(affordance, name=None):
 
 def is_bed_sleep_name(name):
     toks = set(tokens(name))
-    return ('bed' in toks) or ('crib' in toks)
+    return 'bed' in toks
+
+
+def is_baby_care_interaction(name):
+    """True for autonomous infant/toddler care (feeding, checking, highchair, diapers, etc.)
+    so Sims in a forced ('require') block finish their own scheduled meal/task first when the baby is not scheduled."""
+    low = (name or '').lower()
+    if not low or 'putdown' in low or 'put_down' in low:
+        return False
+    return any(k in low for k in (
+        'infant_feed', 'infantfeed', 'feed_infant', 'feedinfant',
+        'toddler_feed', 'toddlerfeed', 'feed_toddler', 'feedtoddler',
+        'infant_check', 'checkoninfant', 'check_on_infant', 'checkontoddler', 'check_on_toddler',
+        'highchair', 'high_chair', 'bottlefeed', 'bottle_feed', 'breastfeed', 'breast_feed',
+        'givefood_toddler', 'toddler_givefood', 'pickupsim_infant', 'pickupsim_toddler',
+        'infant_change', 'toddler_change', 'diaper', 'infantbath', 'toddlerbath',
+    ))
 
 
 def is_sleep_internal(name):
