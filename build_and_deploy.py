@@ -258,10 +258,25 @@ def build_catalog_and_deploy():
     print('  built SimKit_Release.zip: {:,} bytes ({:.1f} KB)'.format(
         os.path.getsize(release_zip), os.path.getsize(release_zip) / 1024.0))
 
-    # Deploy cleanly to Mods\SimKit
+    # Deploy cleanly to Mods\SimKit (handle locked running exe via rename-and-swap)
     os.makedirs(MODS_TARGET, exist_ok=True)
     for src, dst_name in starter_files:
-        shutil.copy2(src, os.path.join(MODS_TARGET, dst_name))
+        dst = os.path.join(MODS_TARGET, dst_name)
+        try:
+            shutil.copy2(src, dst)
+        except PermissionError:
+            if dst_name.lower().endswith('.exe'):
+                old_dst = dst + '.old'
+                try:
+                    if os.path.exists(old_dst):
+                        os.remove(old_dst)
+                    os.replace(dst, old_dst)
+                    shutil.copy2(src, dst)
+                    print('  replaced running {} via rename-swap (takes effect on next open)'.format(dst_name))
+                except Exception as exc:
+                    print('  NOTE: {} is currently open; close it and re-run build_and_deploy.py ({})'.format(dst_name, exc))
+            else:
+                print('  NOTE: {} is locked by The Sims 4; close the game and re-run build_and_deploy.py'.format(dst_name))
 
     # Safely migrate user's existing SimSchedules_config.json & move old Mods\SimSchedules out of Mods to prevent duplicate execution!
     if os.path.isdir(OLD_MODS_SCHED):
