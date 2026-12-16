@@ -15,7 +15,7 @@ namespace SimKitPanel
         public static FontFamily MonoFont = new FontFamily("Consolas, Courier New");
 
         public static Button MakeButton(string text, string bgHex, string fgHex, bool bold = false,
-            double padH = 14, double padV = 6, string borderHex = null, string iconName = null, double iconSize = 18)
+            double padH = 14, double padV = 6, string borderHex = null, string iconName = null, double iconSize = 18, double radius = 12)
         {
             var btn = new Button
             {
@@ -33,7 +33,7 @@ namespace SimKitPanel
             var tpl = new ControlTemplate(typeof(Button));
             var bd = new FrameworkElementFactory(typeof(Border));
             bd.Name = "bd";
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
             bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
             bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
             bd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
@@ -45,13 +45,13 @@ namespace SimKitPanel
             tpl.VisualTree = bd;
 
             var trigHover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            trigHover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.88, "bd"));
+            trigHover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.86, "bd"));
             tpl.Triggers.Add(trigHover);
             var trigPress = new Trigger { Property = Button.IsPressedProperty, Value = true };
-            trigPress.Setters.Add(new Setter(UIElement.OpacityProperty, 0.75, "bd"));
+            trigPress.Setters.Add(new Setter(UIElement.OpacityProperty, 0.72, "bd"));
             tpl.Triggers.Add(trigPress);
             var trigDis = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-            trigDis.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45, "bd"));
+            trigDis.Setters.Add(new Setter(UIElement.OpacityProperty, 0.42, "bd"));
             tpl.Triggers.Add(trigDis);
             btn.Template = tpl;
 
@@ -61,12 +61,14 @@ namespace SimKitPanel
                 var img = IconStore.Get(iconName);
                 if (img != null)
                 {
-                    sp.Children.Add(new Image
+                    var imgEl = new Image
                     {
                         Source = img, Width = iconSize, Height = iconSize,
-                        Margin = new Thickness(0, 0, 6, 0),
+                        Margin = new Thickness(0, 0, 7, 0),
                         VerticalAlignment = VerticalAlignment.Center
-                    });
+                    };
+                    RenderOptions.SetBitmapScalingMode(imgEl, BitmapScalingMode.HighQuality);
+                    sp.Children.Add(imgEl);
                 }
                 sp.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
                 btn.Content = sp;
@@ -80,9 +82,7 @@ namespace SimKitPanel
 
         public static Border MakeModalShell(Window w, string titleText, UIElement content, double width)
         {
-            w.WindowStyle = WindowStyle.None;
-            w.AllowsTransparency = true;
-            w.Background = Brushes.Transparent;
+            GlassHelper.ConfigureWindowChrome(w, false);
             w.SizeToContent = SizeToContent.Height;
             w.Width = width;
             w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -91,35 +91,37 @@ namespace SimKitPanel
 
             var outer = new Border
             {
-                Margin = new Thickness(14),
-                CornerRadius = new CornerRadius(14),
-                Background = AppMeta.Brush("#F7F9FC"),
-                BorderBrush = AppMeta.Brush("#D4DCEB"),
-                BorderThickness = new Thickness(1),
-                Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Opacity = 0.22, Color = Colors.Black }
+                Background = Theme.ModalVeil(false),
+                BorderBrush = AppMeta.Brush(Theme.BorderCard),
+                BorderThickness = new Thickness(1)
+            };
+
+            w.SourceInitialized += (s, e) =>
+            {
+                bool acrylic = GlassHelper.ApplyAcrylicBackdrop(w);
+                outer.Background = Theme.ModalVeil(acrylic);
             };
 
             var root = new DockPanel();
             var hdr = new Border
             {
-                Background = Brushes.White,
-                CornerRadius = new CornerRadius(14, 14, 0, 0),
-                BorderBrush = AppMeta.Brush("#E6ECF5"),
+                Background = AppMeta.Brush(Theme.GlassHeader),
+                BorderBrush = AppMeta.Brush(Theme.BorderSoft),
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(18, 12, 12, 12)
+                Padding = new Thickness(20, 14, 14, 14)
             };
             hdr.MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) w.DragMove(); };
 
             var hdrDock = new DockPanel();
-            var closeBtn = MakeButton("✕", "#F2F4F8", "#5F6B82", true, 9, 3);
+            var closeBtn = MakeButton("✕", Theme.GlassGhostBtn, Theme.InkSecondary, true, 9, 4, Theme.BorderSoft, null, 16, 12);
             closeBtn.IsCancel = true;
             closeBtn.Click += (s, e) => w.Close();
             DockPanel.SetDock(closeBtn, Dock.Right);
             hdrDock.Children.Add(closeBtn);
             hdrDock.Children.Add(new TextBlock
             {
-                Text = titleText, FontFamily = MainFont, FontSize = 14, FontWeight = FontWeights.Bold,
-                Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center
+                Text = titleText, FontFamily = MainFont, FontSize = 14.5, FontWeight = FontWeights.SemiBold,
+                Foreground = AppMeta.Brush(Theme.InkPrimary), VerticalAlignment = VerticalAlignment.Center
             });
             hdr.Child = hdrDock;
 
@@ -144,23 +146,22 @@ namespace SimKitPanel
             stack.Children.Add(new TextBlock
             {
                 Text = prompt, FontFamily = UiFactory.MainFont, FontSize = 12.5,
-                Foreground = AppMeta.Brush("#3A4458"), Margin = new Thickness(0, 0, 0, 8)
+                Foreground = AppMeta.Brush(Theme.InkSecondary), Margin = new Thickness(0, 0, 0, 8)
             });
 
             _box = new TextBox
             {
                 Text = initial ?? "", FontFamily = UiFactory.MainFont, FontSize = 13,
-                Padding = new Thickness(10, 7, 10, 7), Background = Brushes.White,
-                BorderBrush = AppMeta.Brush("#CBD5E6"), BorderThickness = new Thickness(1)
+                Padding = new Thickness(11, 8, 11, 8)
             };
             stack.Children.Add(_box);
 
             var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-            var cancel = UiFactory.MakeButton("取消", "#FFFFFF", "#4B5568", false, 14, 6, "#D4DCEB");
+            var cancel = UiFactory.MakeButton("取消", Theme.GlassGhostBtn, Theme.InkSecondary, false, 16, 7, Theme.BorderCard, null, 16, 16);
             cancel.IsCancel = true;
             cancel.Margin = new Thickness(0, 0, 8, 0);
             cancel.Click += (s, e) => { DialogResult = false; Close(); };
-            var ok = UiFactory.MakeButton("确定", "#3B6EF5", "#FFFFFF", true, 18, 6);
+            var ok = UiFactory.MakeButton("确定", Theme.Primary, "#FFFFFF", true, 20, 7, null, null, 16, 16);
             ok.IsDefault = true;
             ok.Click += (s, e) => { ResultText = (_box.Text ?? "").Trim(); DialogResult = true; Close(); };
             foot.Children.Add(cancel);
@@ -218,7 +219,7 @@ namespace SimKitPanel
             foreach (var tm in AppMeta.Tasks)
             {
                 var key = tm.Key;
-                var b = UiFactory.MakeButton(tm.Label, "#FFFFFF", "#1E2433", true, 12, 7, "#D4DCEB", tm.IconName, 20);
+                var b = UiFactory.MakeButton(tm.Label, Theme.GlassSubCard, Theme.InkPrimary, true, 13, 7, Theme.BorderSubCard, tm.IconName, 20, 14);
                 b.Margin = new Thickness(0, 0, 8, 6);
                 b.Click += (s, e) => SelectTask(key, false);
                 _taskButtons[key] = b;
@@ -228,11 +229,11 @@ namespace SimKitPanel
 
             stack.Children.Add(SectionLabel("2. 本活动自主性与延续规则（每个活动时段独立生效）"));
             var autoRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 4) };
-            _btnRequire = UiFactory.MakeButton("强制执行（到点必须做）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
+            _btnRequire = UiFactory.MakeButton("强制执行（到点必须做）", Theme.GlassSubCard, Theme.InkPrimary, true, 14, 7, Theme.BorderSubCard, null, 16, 14);
             _btnRequire.Margin = new Thickness(0, 0, 10, 0);
             _btnRequire.Click += (s, e) => SetAutonomyChoice(false);
 
-            _btnSuggest = UiFactory.MakeButton("建议执行（按需自主决定）", "#FFFFFF", "#1E2433", true, 13, 6, "#D4DCEB");
+            _btnSuggest = UiFactory.MakeButton("建议执行（按需自主决定）", Theme.GlassSubCard, Theme.InkPrimary, true, 14, 7, Theme.BorderSubCard, null, 16, 14);
             _btnSuggest.Click += (s, e) => SetAutonomyChoice(true);
 
             autoRow.Children.Add(_btnRequire);
@@ -241,15 +242,15 @@ namespace SimKitPanel
 
             _autoHint = new TextBlock
             {
-                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"),
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 5)
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkSecondary),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6)
             };
             stack.Children.Add(_autoHint);
 
             _carryOverBox = new CheckBox
             {
                 Content = "允许活动延续到时段外",
-                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush("#1E2433"),
+                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary),
                 Margin = new Thickness(0, 4, 0, 2)
             };
             _carryOverBox.Click += (s, e) => { _carryUserTouched = true; UpdateCarryHint(); };
@@ -257,8 +258,8 @@ namespace SimKitPanel
 
             _carryHint = new TextBlock
             {
-                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#5F6B82"),
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20, 0, 0, 8)
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkSecondary),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24, 0, 0, 8)
             };
             stack.Children.Add(_carryHint);
 
@@ -266,7 +267,7 @@ namespace SimKitPanel
             {
                 Content = "同时禁止自主做饭与吃优格/麦片等一切速食（强制吃饭只吃现成餐盘或冰箱剩菜）",
                 IsChecked = !JsonHelper.GetBool(_schedAuto, "cooking", true),
-                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#8C5500"),
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.WarnFg),
                 Margin = new Thickness(0, 0, 0, 10)
             };
             stack.Children.Add(_banCookQuickBox);
@@ -298,7 +299,7 @@ namespace SimKitPanel
             foreach (var p in presets)
             {
                 var set = new HashSet<int>(p.Item2);
-                var pb = UiFactory.MakeButton(p.Item1, "#FFFFFF", "#3A4458", false, 11, 4, "#D4DCEB");
+                var pb = UiFactory.MakeButton(p.Item1, Theme.GlassSubCard, Theme.InkSecondary, false, 12, 4, Theme.BorderSubCard, null, 16, 12);
                 pb.Margin = new Thickness(0, 0, 8, 0);
                 pb.Click += (s, e) => { foreach (var kv in _dayChecks) kv.Value.IsChecked = set.Contains(kv.Key); };
                 presetRow.Children.Add(pb);
@@ -320,23 +321,23 @@ namespace SimKitPanel
             stack.Children.Add(dayRow);
 
             var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
-            var cancel = UiFactory.MakeButton("取消", "#FFFFFF", "#4B5568", false, 16, 7, "#D4DCEB");
+            var cancel = UiFactory.MakeButton("取消", Theme.GlassGhostBtn, Theme.InkSecondary, false, 18, 7, Theme.BorderCard, null, 16, 16);
             cancel.IsCancel = true;
             cancel.Margin = new Thickness(0, 0, 10, 0);
             cancel.Click += (s, e) => { DialogResult = false; Close(); };
-            var save = UiFactory.MakeButton("保存时段", "#3B6EF5", "#FFFFFF", true, 20, 7);
+            var save = UiFactory.MakeButton("保存时段", Theme.Primary, "#FFFFFF", true, 22, 7, null, null, 16, 16);
             save.IsDefault = true;
             save.Click += OnSave;
             foot.Children.Add(cancel);
             foot.Children.Add(save);
             stack.Children.Add(foot);
 
-            UiFactory.MakeModalShell(this, existing != null ? "编辑活动时段" : "添加活动时段", stack, 550);
+            UiFactory.MakeModalShell(this, existing != null ? "编辑活动时段" : "添加活动时段", stack, 560);
         }
 
         private static TextBlock SectionLabel(string t)
         {
-            return new TextBlock { Text = t, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") };
+            return new TextBlock { Text = t, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary) };
         }
 
         private void SelectTask(string key, bool isInitial)
@@ -350,13 +351,13 @@ namespace SimKitPanel
                     b.Background = AppMeta.Brush(tm.Bg);
                     b.Foreground = AppMeta.Brush(tm.Accent);
                     b.BorderBrush = AppMeta.Brush(tm.Accent);
-                    b.BorderThickness = new Thickness(2);
+                    b.BorderThickness = new Thickness(1.8);
                 }
                 else
                 {
-                    b.Background = Brushes.White;
-                    b.Foreground = AppMeta.Brush("#1E2433");
-                    b.BorderBrush = AppMeta.Brush("#D4DCEB");
+                    b.Background = AppMeta.Brush(Theme.GlassSubCard);
+                    b.Foreground = AppMeta.Brush(Theme.InkPrimary);
+                    b.BorderBrush = AppMeta.Brush(Theme.BorderSubCard);
                     b.BorderThickness = new Thickness(1);
                 }
             }
@@ -408,7 +409,7 @@ namespace SimKitPanel
                         ? "已开启：若起床时间到了还没睡完，不会强行叫醒，会继续睡到模拟人自己选择起床（醒来后模组不会在时段外重新强制睡觉）。"
                         : "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束（其余时间仍禁止自主进行）。";
                 }
-                _carryHint.Foreground = AppMeta.Brush("#2B62D9");
+                _carryHint.Foreground = AppMeta.Brush(Theme.PrimaryDark);
             }
             else
             {
@@ -417,7 +418,7 @@ namespace SimKitPanel
                         ? "已关闭：时段结束后模组不再提醒，平时困了模拟人仍可自由选择休息。"
                         : "已关闭：若本时段因故错过，时段结束后模组不再提醒补做（不影响模拟人自己自主选择）。")
                     : "已关闭：强制活动会在活动时间段结束时立即强制停止。";
-                _carryHint.Foreground = AppMeta.Brush("#6E7B91");
+                _carryHint.Foreground = AppMeta.Brush(Theme.InkSecondary);
             }
         }
 
@@ -426,26 +427,26 @@ namespace SimKitPanel
             _autonomyOn = autoOn;
             if (!autoOn)
             {
-                _btnRequire.Background = AppMeta.Brush("#FDECEC");
-                _btnRequire.Foreground = AppMeta.Brush("#D94352");
-                _btnRequire.BorderBrush = AppMeta.Brush("#D94352");
-                _btnRequire.BorderThickness = new Thickness(2);
+                _btnRequire.Background = AppMeta.Brush(Theme.ForcedBg);
+                _btnRequire.Foreground = AppMeta.Brush(Theme.ForcedFg);
+                _btnRequire.BorderBrush = AppMeta.Brush(Theme.Primary);
+                _btnRequire.BorderThickness = new Thickness(1.8);
 
-                _btnSuggest.Background = Brushes.White;
-                _btnSuggest.Foreground = AppMeta.Brush("#5F6B82");
-                _btnSuggest.BorderBrush = AppMeta.Brush("#D4DCEB");
+                _btnSuggest.Background = AppMeta.Brush(Theme.GlassSubCard);
+                _btnSuggest.Foreground = AppMeta.Brush(Theme.InkSecondary);
+                _btnSuggest.BorderBrush = AppMeta.Brush(Theme.BorderSubCard);
                 _btnSuggest.BorderThickness = new Thickness(1);
             }
             else
             {
-                _btnSuggest.Background = AppMeta.Brush("#E8F5E9");
-                _btnSuggest.Foreground = AppMeta.Brush("#1F9D68");
-                _btnSuggest.BorderBrush = AppMeta.Brush("#1F9D68");
-                _btnSuggest.BorderThickness = new Thickness(2);
+                _btnSuggest.Background = AppMeta.Brush(Theme.SuccessBg);
+                _btnSuggest.Foreground = AppMeta.Brush(Theme.SuccessFg);
+                _btnSuggest.BorderBrush = AppMeta.Brush(Theme.SuccessFg);
+                _btnSuggest.BorderThickness = new Thickness(1.8);
 
-                _btnRequire.Background = Brushes.White;
-                _btnRequire.Foreground = AppMeta.Brush("#5F6B82");
-                _btnRequire.BorderBrush = AppMeta.Brush("#D4DCEB");
+                _btnRequire.Background = AppMeta.Brush(Theme.GlassSubCard);
+                _btnRequire.Foreground = AppMeta.Brush(Theme.InkSecondary);
+                _btnRequire.BorderBrush = AppMeta.Brush(Theme.BorderSubCard);
                 _btnRequire.BorderThickness = new Thickness(1);
             }
             var meta = AppMeta.GetTask(_selectedTask);
@@ -453,7 +454,7 @@ namespace SimKitPanel
             if (item != null)
             {
                 _autoHint.Text = autoOn ? item.DescOn : item.DescOff;
-                _autoHint.Foreground = AppMeta.Brush(autoOn ? "#5F6B82" : "#B83B4A");
+                _autoHint.Foreground = AppMeta.Brush(autoOn ? Theme.InkSecondary : Theme.ForcedFg);
             }
             if (!_carryUserTouched && _carryOverBox != null)
                 _carryOverBox.IsChecked = DefaultCarryFor(_selectedTask, autoOn);
@@ -550,7 +551,7 @@ namespace SimKitPanel
             {
                 Content = "打开面板且联网时，自动更新已安装的模组、核心与面板",
                 IsChecked = curAutoUpdate,
-                FontFamily = UiFactory.MainFont, FontSize = 12.5, Foreground = AppMeta.Brush("#1E2433"),
+                FontFamily = UiFactory.MainFont, FontSize = 12.5, Foreground = AppMeta.Brush(Theme.InkPrimary),
                 Margin = new Thickness(0, 2, 0, 10)
             };
             stack.Children.Add(_autoUpdateBox);
@@ -558,16 +559,16 @@ namespace SimKitPanel
             stack.Children.Add(new TextBlock
             {
                 Text = "提示：「在餐桌吃饭」「优先睡床」等活动行为偏好已独立放在日程表模块的「活动设置」页签中。",
-                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"),
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkSecondary),
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14)
             });
 
             var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            var cancel = UiFactory.MakeButton("取消", "#FFFFFF", "#4B5568", false, 16, 7, "#D4DCEB");
+            var cancel = UiFactory.MakeButton("取消", Theme.GlassGhostBtn, Theme.InkSecondary, false, 18, 7, Theme.BorderCard, null, 16, 16);
             cancel.IsCancel = true;
             cancel.Margin = new Thickness(0, 0, 10, 0);
             cancel.Click += (s, e) => { DialogResult = false; Close(); };
-            var save = UiFactory.MakeButton("保存全局设置", "#3B6EF5", "#FFFFFF", true, 20, 7);
+            var save = UiFactory.MakeButton("保存全局设置", Theme.Primary, "#FFFFFF", true, 22, 7, null, null, 16, 16);
             save.IsDefault = true;
             save.Click += (s, e) =>
             {
@@ -594,7 +595,7 @@ namespace SimKitPanel
 
         private static void AddRow(Grid g, int row, string label, UIElement ctrl)
         {
-            var tb = new TextBlock { Text = label, FontFamily = UiFactory.MainFont, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Foreground = AppMeta.Brush("#3A4458") };
+            var tb = new TextBlock { Text = label, FontFamily = UiFactory.MainFont, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Foreground = AppMeta.Brush(Theme.InkSecondary) };
             Grid.SetRow(tb, row); Grid.SetColumn(tb, 0);
             Grid.SetRow(ctrl, row); Grid.SetColumn(ctrl, 1);
             g.Children.Add(tb);
@@ -616,16 +617,15 @@ namespace SimKitPanel
             stack.Children.Add(new TextBlock
             {
                 Text = "更新源 catalog.json 地址（每行一个，按顺序自动回退备用源）：",
-                FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold,
-                Foreground = AppMeta.Brush("#1E2433"), Margin = new Thickness(0, 0, 0, 6)
+                FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+                Foreground = AppMeta.Brush(Theme.InkPrimary), Margin = new Thickness(0, 0, 0, 6)
             });
 
             _urlsBox = new TextBox
             {
                 Text = string.Join(Environment.NewLine, curUrls),
                 AcceptsReturn = true, Height = 96, FontFamily = UiFactory.MonoFont, FontSize = 11.5,
-                Padding = new Thickness(8, 6, 8, 6), Background = Brushes.White,
-                BorderBrush = AppMeta.Brush("#CBD5E6"), BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 7, 10, 7),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             };
             stack.Children.Add(_urlsBox);
@@ -633,28 +633,27 @@ namespace SimKitPanel
             stack.Children.Add(new TextBlock
             {
                 Text = "可选：GitHub 下载加速前缀（如直连流畅请留空，例如 https://ghfast.top/）：",
-                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.Bold,
-                Foreground = AppMeta.Brush("#1E2433"), Margin = new Thickness(0, 12, 0, 6)
+                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                Foreground = AppMeta.Brush(Theme.InkPrimary), Margin = new Thickness(0, 12, 0, 6)
             });
             _proxyBox = new TextBox
             {
                 Text = curProxy ?? "", FontFamily = UiFactory.MonoFont, FontSize = 12,
-                Padding = new Thickness(8, 6, 8, 6), Background = Brushes.White,
-                BorderBrush = AppMeta.Brush("#CBD5E6"), BorderThickness = new Thickness(1)
+                Padding = new Thickness(10, 7, 10, 7)
             };
             stack.Children.Add(_proxyBox);
 
             var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-            var reset = UiFactory.MakeButton("恢复默认源", "#FFFFFF", "#4B5568", false, 12, 6, "#D4DCEB");
+            var reset = UiFactory.MakeButton("恢复默认源", Theme.TonalBg, Theme.TonalFg, false, 14, 7, Theme.TonalBorder, null, 16, 16);
             reset.Margin = new Thickness(0, 0, 8, 0);
             reset.Click += (s, e) => { _urlsBox.Text = string.Join(Environment.NewLine, AppMeta.DefaultCatalogUrls); _proxyBox.Text = ""; };
 
-            var cancel = UiFactory.MakeButton("取消", "#FFFFFF", "#4B5568", false, 14, 6, "#D4DCEB");
+            var cancel = UiFactory.MakeButton("取消", Theme.GlassGhostBtn, Theme.InkSecondary, false, 16, 7, Theme.BorderCard, null, 16, 16);
             cancel.IsCancel = true;
             cancel.Margin = new Thickness(0, 0, 8, 0);
             cancel.Click += (s, e) => { DialogResult = false; Close(); };
 
-            var save = UiFactory.MakeButton("保存更新源", "#3B6EF5", "#FFFFFF", true, 18, 6);
+            var save = UiFactory.MakeButton("保存更新源", Theme.Primary, "#FFFFFF", true, 20, 7, null, null, 16, 16);
             save.IsDefault = true;
             save.Click += (s, e) =>
             {

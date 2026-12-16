@@ -28,15 +28,14 @@ namespace SimKitPanel
             _cfgPath = Path.Combine(modDir, cfgFile);
             _cfg = File.Exists(_cfgPath) ? JsonHelper.LoadDict(_cfgPath) : new Dictionary<string, object>();
 
-            Background = Brushes.White;
-            CornerRadius = new CornerRadius(12);
-            BorderBrush = AppMeta.Brush("#DCE4F0");
+            Background = AppMeta.Brush(Theme.GlassCard);
+            CornerRadius = new CornerRadius(18);
+            BorderBrush = AppMeta.Brush(Theme.BorderCard);
             BorderThickness = new Thickness(1);
-            Padding = new Thickness(18, 16, 18, 16);
+            Padding = new Thickness(20, 17, 20, 17);
 
             var dock = new DockPanel();
 
-            // Header
             var hdr = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
             var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
             var ic = IconStore.Get(JsonHelper.GetStr(meta, "icon", "menu.png"));
@@ -45,13 +44,13 @@ namespace SimKitPanel
             titleRow.Children.Add(new TextBlock
             {
                 Text = JsonHelper.GetStr(meta, "name", modId), FontFamily = UiFactory.MainFont,
-                FontSize = 16, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"),
+                FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary),
                 VerticalAlignment = VerticalAlignment.Center
             });
             titleRow.Children.Add(new TextBlock
             {
                 Text = "  v" + JsonHelper.GetStr(meta, "version", "1.0.0"), FontFamily = UiFactory.MonoFont,
-                FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center
+                FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkSecondary), VerticalAlignment = VerticalAlignment.Center
             });
             hdr.Children.Add(titleRow);
             string desc = JsonHelper.GetStr(meta, "description");
@@ -59,7 +58,7 @@ namespace SimKitPanel
             {
                 hdr.Children.Add(new TextBlock
                 {
-                    Text = desc, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#5F6B82"),
+                    Text = desc, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush(Theme.InkSecondary),
                     TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
                 });
             }
@@ -73,7 +72,7 @@ namespace SimKitPanel
                 body.Children.Add(new TextBlock
                 {
                     Text = "此模块无需额外配置，已在游戏中自动生效。", FontFamily = UiFactory.MainFont,
-                    FontSize = 13, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 20, 0, 0)
+                    FontSize = 13, Foreground = AppMeta.Brush(Theme.InkSecondary), Margin = new Thickness(0, 20, 0, 0)
                 });
             }
             else
@@ -91,17 +90,17 @@ namespace SimKitPanel
                     {
                         body.Children.Add(new TextBlock
                         {
-                            Text = label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold,
-                            Foreground = AppMeta.Brush("#3B6EF5"), Margin = new Thickness(0, 12, 0, 6)
+                            Text = label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                            Foreground = AppMeta.Brush(Theme.PrimaryDark), Margin = new Thickness(0, 12, 0, 6)
                         });
                         continue;
                     }
 
                     var card = new Border
                     {
-                        Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"),
-                        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-                        Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 8)
+                        Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard),
+                        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+                        Padding = new Thickness(15, 11, 15, 11), Margin = new Thickness(0, 0, 0, 9)
                     };
                     var row = new DockPanel();
 
@@ -113,13 +112,13 @@ namespace SimKitPanel
                     }
 
                     var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                    info.Children.Add(new TextBlock { Text = label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+                    info.Children.Add(new TextBlock { Text = label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary) });
                     if (!string.IsNullOrEmpty(idesc))
                     {
                         info.Children.Add(new TextBlock
                         {
                             Text = idesc, FontFamily = UiFactory.MainFont, FontSize = 11.5,
-                            Foreground = AppMeta.Brush("#6E7B91"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0)
+                            Foreground = AppMeta.Brush(Theme.InkSecondary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0)
                         });
                     }
                     row.Children.Add(info);
@@ -138,15 +137,15 @@ namespace SimKitPanel
             {
                 bool def = JsonHelper.GetBool(item, "default", true);
                 bool cur = _cfg.ContainsKey(key) ? JsonHelper.GetBool(_cfg, key, def) : def;
-                var btn = UiFactory.MakeButton(cur ? "已开启" : "已关闭", cur ? "#E8F5E9" : "#FDECEC", cur ? "#1F9D68" : "#D94352", true, 14, 6);
+                var btn = UiFactory.MakeButton(cur ? "已开启" : "已关闭", cur ? Theme.SuccessBg : Theme.ForcedBg, cur ? Theme.SuccessFg : Theme.ForcedFg, true, 15, 6.5, null, null, 16, 14);
                 btn.VerticalAlignment = VerticalAlignment.Center;
                 btn.Click += (s, e) =>
                 {
                     bool next = !JsonHelper.GetBool(_cfg, key, def);
                     _cfg[key] = next;
                     btn.Content = next ? "已开启" : "已关闭";
-                    btn.Background = AppMeta.Brush(next ? "#E8F5E9" : "#FDECEC");
-                    btn.Foreground = AppMeta.Brush(next ? "#1F9D68" : "#D94352");
+                    btn.Background = AppMeta.Brush(next ? Theme.SuccessBg : Theme.ForcedBg);
+                    btn.Foreground = AppMeta.Brush(next ? Theme.SuccessFg : Theme.ForcedFg);
                     Save();
                 };
                 return btn;
@@ -179,7 +178,7 @@ namespace SimKitPanel
                 string cur = _cfg.ContainsKey(key) && _cfg[key] != null ? _cfg[key].ToString() : def;
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 var tb = new TextBox { Text = cur, Width = type == "int" ? 80 : 180, Padding = new Thickness(8, 5, 8, 5), FontFamily = UiFactory.MonoFont, FontSize = 12.5 };
-                var sv = UiFactory.MakeButton("应用", "#3B6EF5", "#FFFFFF", true, 10, 5);
+                var sv = UiFactory.MakeButton("应用", Theme.Primary, "#FFFFFF", true, 12, 5.5, null, null, 16, 13);
                 sv.Margin = new Thickness(6, 0, 0, 0);
                 sv.Click += (s, e) =>
                 {

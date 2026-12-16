@@ -69,11 +69,11 @@ namespace SimKitPanel
 
         public static readonly List<TaskMeta> Tasks = new List<TaskMeta>
         {
-            new TaskMeta { Key = "sleep",    Label = "睡觉", IconName = "sleep.png",    Kind = "sleeping",  Accent = Hex("#6C63FF"), Bg = Hex("#EEEBFF") },
-            new TaskMeta { Key = "eat",      Label = "吃饭", IconName = "eat.png",      Kind = "eating",    Accent = Hex("#E67E22"), Bg = Hex("#FFF2E5") },
-            new TaskMeta { Key = "shower",   Label = "洗澡", IconName = "shower.png",   Kind = "showering", Accent = Hex("#2196F3"), Bg = Hex("#E6F4FF") },
-            new TaskMeta { Key = "work",     Label = "工作", IconName = "work.png",     Kind = "working",   Accent = Hex("#2E7D32"), Bg = Hex("#E8F5E9") },
-            new TaskMeta { Key = "homework", Label = "作业", IconName = "homework.png", Kind = "homework",  Accent = Hex("#8E24AA"), Bg = Hex("#F3E5F5") },
+            new TaskMeta { Key = "sleep",    Label = "睡觉", IconName = "sleep.png",    Kind = "sleeping",  Accent = Hex("#7B68EE"), Bg = Hex("#F2EEFF") },
+            new TaskMeta { Key = "eat",      Label = "吃饭", IconName = "eat.png",      Kind = "eating",    Accent = Hex("#E5763D"), Bg = Hex("#FFF2E9") },
+            new TaskMeta { Key = "shower",   Label = "洗澡", IconName = "shower.png",   Kind = "showering", Accent = Hex("#2B92E4"), Bg = Hex("#EAF6FF") },
+            new TaskMeta { Key = "work",     Label = "工作", IconName = "work.png",     Kind = "working",   Accent = Hex("#258D5C"), Bg = Hex("#E8F7F0") },
+            new TaskMeta { Key = "homework", Label = "作业", IconName = "homework.png", Kind = "homework",  Accent = Hex("#D64B93"), Bg = Hex("#FDECF5") },
         };
 
         public static readonly List<AutonomyMeta> AutonomyItems = new List<AutonomyMeta>

@@ -30,43 +30,42 @@ namespace SimKitPanel
             _onModulesChanged = onModulesChanged;
             _onToast = onToast;
 
-            Background = Brushes.White;
-            CornerRadius = new CornerRadius(12);
-            BorderBrush = AppMeta.Brush("#DCE4F0");
+            Background = AppMeta.Brush(Theme.GlassCard);
+            CornerRadius = new CornerRadius(18);
+            BorderBrush = AppMeta.Brush(Theme.BorderCard);
             BorderThickness = new Thickness(1);
-            Padding = new Thickness(18, 15, 18, 15);
+            Padding = new Thickness(20, 17, 20, 17);
 
             var dock = new DockPanel();
 
-            // Header bar (Row 1: title + action buttons; Row 2: full-width wrapping status line so buttons never clip)
-            var hdr = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var hdr = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
             var topRow = new Grid();
             topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var titleTb = new TextBlock
             {
-                Text = "模块中心与在线更新", FontFamily = UiFactory.MainFont, FontSize = 16, FontWeight = FontWeights.Bold,
-                Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center
+                Text = "模块中心与在线更新", FontFamily = UiFactory.MainFont, FontSize = 16, FontWeight = FontWeights.SemiBold,
+                Foreground = AppMeta.Brush(Theme.InkPrimary), VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(titleTb, 0);
             topRow.Children.Add(titleTb);
 
             var btns = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
 
-            _checkBtn = UiFactory.MakeButton("检查在线更新", "#3B6EF5", "#FFFFFF", true, 12, 6);
+            _checkBtn = UiFactory.MakeButton("检查在线更新", Theme.Primary, "#FFFFFF", true, 15, 6.5, null, null, 16, 16);
             _checkBtn.Margin = new Thickness(0, 0, 6, 0);
             _checkBtn.Click += async (s, e) => await CheckUpdatesAsync();
 
-            var importBtn = UiFactory.MakeButton("导入本地模块 (.zip)", "#EFF3F9", "#2D3648", false, 11, 6, "#DCE4F0");
+            var importBtn = UiFactory.MakeButton("导入本地模块 (.zip)", Theme.GlassSubCard, Theme.InkSecondary, false, 12, 6.5, Theme.BorderSubCard, null, 16, 14);
             importBtn.Margin = new Thickness(0, 0, 6, 0);
             importBtn.Click += (s, e) => ImportOfflineZip();
 
-            var srcBtn = UiFactory.MakeButton("更新源设置", "#EFF3F9", "#2D3648", false, 10, 6, "#DCE4F0");
+            var srcBtn = UiFactory.MakeButton("更新源设置", Theme.GlassSubCard, Theme.InkSecondary, false, 11, 6.5, Theme.BorderSubCard, null, 16, 14);
             srcBtn.Margin = new Thickness(0, 0, 6, 0);
             srcBtn.Click += (s, e) => EditSources();
 
-            var dirBtn = UiFactory.MakeButton("打开 Mods 目录", "#EFF3F9", "#2D3648", false, 10, 6, "#DCE4F0");
+            var dirBtn = UiFactory.MakeButton("打开 Mods 目录", Theme.GlassSubCard, Theme.InkSecondary, false, 11, 6.5, Theme.BorderSubCard, null, 16, 14);
             dirBtn.Click += (s, e) => { try { Process.Start("explorer.exe", _mgr.ModDir); } catch { } };
 
             btns.Children.Add(_checkBtn);
@@ -81,8 +80,8 @@ namespace SimKitPanel
             {
                 Text = string.Format("Core v{0} · Panel v{1} · 仓库: {2}",
                     JsonHelper.GetStr(_mgr.Installed, "core_version", "1.0.0"), AppMeta.PanelVersion, AppMeta.RepoUrl),
-                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"),
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0)
+                FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkSecondary),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
             };
             hdr.Children.Add(_statusLine);
 
@@ -174,13 +173,13 @@ namespace SimKitPanel
                 bool running = ModuleManager.IsSims4Running();
                 var b = new Border
                 {
-                    Background = AppMeta.Brush("#FFF6E6"), BorderBrush = AppMeta.Brush("#F3CC82"), BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 0, 0, 8)
+                    Background = AppMeta.Brush(Theme.WarnBg), BorderBrush = AppMeta.Brush(Theme.WarnBorder), BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(13), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 9)
                 };
                 var d = new DockPanel();
                 if (!running)
                 {
-                    var applyBtn = UiFactory.MakeButton("立即应用暂存更新", "#D9822B", "#FFFFFF", true, 12, 5);
+                    var applyBtn = UiFactory.MakeButton("立即应用暂存更新", Theme.Primary, "#FFFFFF", true, 14, 6, null, null, 16, 14);
                     applyBtn.Click += (s, e) =>
                     {
                         string msg = _mgr.ApplyPendingUpdatesIfSafe();
@@ -197,7 +196,7 @@ namespace SimKitPanel
                         ? "⏳ 有已下载校验完毕的模组更新等待生效：关闭《模拟人生 4》后将自动完成替换。"
                         : "✅ 游戏已关闭，点击右侧按钮立即应用待生效的模组更新！",
                     FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
-                    Foreground = AppMeta.Brush("#8A5300"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
+                    Foreground = AppMeta.Brush(Theme.WarnFg), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
                 });
                 b.Child = d;
                 _bannersPanel.Children.Add(b);
@@ -309,17 +308,16 @@ namespace SimKitPanel
 
                 var card = new Border
                 {
-                    Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush(hasUpdate ? "#3B6EF5" : "#E1E7F2"),
-                    BorderThickness = new Thickness(hasUpdate ? 1.5 : 1), CornerRadius = new CornerRadius(11),
-                    Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 9)
+                    Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(hasUpdate ? Theme.Primary : Theme.BorderSubCard),
+                    BorderThickness = new Thickness(hasUpdate ? 1.6 : 1), CornerRadius = new CornerRadius(15),
+                    Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(0, 0, 0, 10)
                 };
                 var dock = new DockPanel();
 
-                // Right action buttons
                 var actPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
                 if (!isInstalled && remote != null)
                 {
-                    var instBtn = UiFactory.MakeButton("安装 v" + remoteVer, "#3B6EF5", "#FFFFFF", true, 14, 6);
+                    var instBtn = UiFactory.MakeButton("安装 v" + remoteVer, Theme.Primary, "#FFFFFF", true, 16, 6.5, null, null, 16, 15);
                     instBtn.Click += async (s, e) => await DoInstallOrUpdate(instBtn, remote);
                     actPanel.Children.Add(instBtn);
                 }
@@ -327,18 +325,18 @@ namespace SimKitPanel
                 {
                     if (hasUpdate)
                     {
-                        var upBtn = UiFactory.MakeButton("更新至 v" + remoteVer, "#3B6EF5", "#FFFFFF", true, 12, 6);
+                        var upBtn = UiFactory.MakeButton("更新至 v" + remoteVer, Theme.Primary, "#FFFFFF", true, 14, 6.5, null, null, 16, 15);
                         upBtn.Margin = new Thickness(0, 0, 6, 0);
                         upBtn.Click += async (s, e) => await DoInstallOrUpdate(upBtn, remote);
                         actPanel.Children.Add(upBtn);
                     }
-                    var togBtn = UiFactory.MakeButton(isEnabled ? "已启用" : "已停用", isEnabled ? "#E8F5E9" : "#EFF3F9", isEnabled ? "#1F9D68" : "#6E7B91", true, 11, 6);
+                    var togBtn = UiFactory.MakeButton(isEnabled ? "已启用" : "已停用", isEnabled ? Theme.SuccessBg : Theme.GlassWell, isEnabled ? Theme.SuccessFg : Theme.InkSecondary, true, 12, 6.5, null, null, 16, 14);
                     togBtn.Margin = new Thickness(0, 0, 6, 0);
                     string capId = id;
                     togBtn.Click += (s, e) => { _mgr.SetModuleEnabled(capId, !isEnabled); _onToast(isEnabled ? "已停用模块" : "已启用模块"); Render(); _onModulesChanged(); };
                     actPanel.Children.Add(togBtn);
 
-                    var unBtn = UiFactory.MakeButton("卸载", "#FFF5F6", "#D94352", false, 10, 6, "#F6CCD0");
+                    var unBtn = UiFactory.MakeButton("卸载", Theme.DangerBg, Theme.DangerFg, false, 11, 6.5, Theme.DangerBorder, null, 16, 14);
                     unBtn.Click += (s, e) =>
                     {
                         if (MessageBox.Show(_owner, "确定要卸载模块「" + JsonHelper.GetStr(display, "name", capId) + "」吗？（个人配置文件会保留）", "确认卸载", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
@@ -353,15 +351,16 @@ namespace SimKitPanel
                 DockPanel.SetDock(actPanel, Dock.Right);
                 dock.Children.Add(actPanel);
 
-                // Left icon + details
                 var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 var ic = IconStore.Get(JsonHelper.GetStr(display, "icon", "menu.png"));
                 if (ic != null)
                 {
+                    var imgEl = new Image { Source = ic, Width = 28, Height = 28 };
+                    RenderOptions.SetBitmapScalingMode(imgEl, BitmapScalingMode.HighQuality);
                     left.Children.Add(new Border
                     {
-                        Width = 42, Height = 42, CornerRadius = new CornerRadius(10), Background = AppMeta.Brush("#EAF0FF"),
-                        Margin = new Thickness(0, 0, 12, 0), Child = new Image { Source = ic, Width = 28, Height = 28 }
+                        Width = 44, Height = 44, CornerRadius = new CornerRadius(12), Background = AppMeta.Brush(Theme.TonalBg),
+                        Margin = new Thickness(0, 0, 14, 0), Child = imgEl
                     });
                 }
 
@@ -370,13 +369,13 @@ namespace SimKitPanel
                 r1.Children.Add(new TextBlock
                 {
                     Text = JsonHelper.GetStr(display, "name", id), FontFamily = UiFactory.MainFont,
-                    FontSize = 14, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433")
+                    FontSize = 14.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary)
                 });
-                r1.Children.Add(MakePill(isInstalled ? ("已安装 v" + localVer) : ("云端 v" + remoteVer), isInstalled ? "#E8F0FE" : "#F0F3F8", isInstalled ? "#2A59D9" : "#5F6B82"));
+                r1.Children.Add(MakePill(isInstalled ? ("已安装 v" + localVer) : ("云端 v" + remoteVer), isInstalled ? Theme.TonalBg : Theme.GlassWell, isInstalled ? Theme.TonalFg : Theme.InkSecondary));
                 if (loadedInGame.Contains(id))
-                    r1.Children.Add(MakePill("🟢 游戏中运行", "#E6F7EF", "#1F9D68"));
+                    r1.Children.Add(MakePill("● 游戏中运行", Theme.SuccessBg, Theme.SuccessFg));
                 if (hasUpdate)
-                    r1.Children.Add(MakePill("NEW v" + remoteVer, "#FDECEC", "#D94352"));
+                    r1.Children.Add(MakePill("NEW v" + remoteVer, Theme.ForcedBg, Theme.ForcedFg));
                 info.Children.Add(r1);
 
                 string desc = JsonHelper.GetStr(remote ?? local, "description", "");
@@ -384,8 +383,8 @@ namespace SimKitPanel
                 {
                     info.Children.Add(new TextBlock
                     {
-                        Text = desc, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#5F6B82"),
-                        TextWrapping = TextWrapping.Wrap, MaxWidth = 520, Margin = new Thickness(0, 3, 0, 0)
+                        Text = desc, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkSecondary),
+                        TextWrapping = TextWrapping.Wrap, MaxWidth = 520, Margin = new Thickness(0, 4, 0, 0)
                     });
                 }
                 string cl = JsonHelper.GetStr(remote ?? local, "changelog", "");
@@ -394,7 +393,7 @@ namespace SimKitPanel
                     info.Children.Add(new TextBlock
                     {
                         Text = "更新内容: " + cl, FontFamily = UiFactory.MainFont, FontSize = 11,
-                        Foreground = AppMeta.Brush("#2A59D9"), TextWrapping = TextWrapping.Wrap, MaxWidth = 520, Margin = new Thickness(0, 2, 0, 0)
+                        Foreground = AppMeta.Brush(Theme.PrimaryDark), TextWrapping = TextWrapping.Wrap, MaxWidth = 520, Margin = new Thickness(0, 3, 0, 0)
                     });
                 }
                 left.Children.Add(info);
@@ -428,9 +427,9 @@ namespace SimKitPanel
         {
             return new Border
             {
-                Background = AppMeta.Brush(bg), CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(8, 0, 0, 0),
-                Child = new TextBlock { Text = text, FontFamily = UiFactory.MainFont, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(fg) }
+                Background = AppMeta.Brush(bg), CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8, 2.5, 8, 2.5), Margin = new Thickness(8, 0, 0, 0),
+                Child = new TextBlock { Text = text, FontFamily = UiFactory.MainFont, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(fg) }
             };
         }
 
@@ -438,16 +437,16 @@ namespace SimKitPanel
         {
             var b = new Border
             {
-                Background = AppMeta.Brush("#EAF2FF"), BorderBrush = AppMeta.Brush("#ADC8FF"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(9), Padding = new Thickness(13, 9, 13, 9), Margin = new Thickness(0, 0, 0, 8)
+                Background = AppMeta.Brush(Theme.TonalBg), BorderBrush = AppMeta.Brush(Theme.TonalBorder), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14), Padding = new Thickness(15, 11, 15, 11), Margin = new Thickness(0, 0, 0, 9)
             };
             var d = new DockPanel();
-            var btn = UiFactory.MakeButton(btnText, "#3B6EF5", "#FFFFFF", true, 13, 6);
+            var btn = UiFactory.MakeButton(btnText, Theme.Primary, "#FFFFFF", true, 15, 6.5, null, null, 16, 15);
             btn.Click += async (s, e) => await onClick(btn);
             DockPanel.SetDock(btn, Dock.Right);
             d.Children.Add(btn);
             var sp = new StackPanel();
-            sp.Children.Add(new TextBlock { Text = title, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E3A8A") });
+            sp.Children.Add(new TextBlock { Text = title, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.PrimaryDark) });
             sp.Children.Add(new TextBlock { Text = sub, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#3B5998"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 10, 0) });
             d.Children.Add(sp);
             b.Child = d;

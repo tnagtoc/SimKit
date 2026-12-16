@@ -158,39 +158,39 @@ namespace SimKitPanel
         {
             var card = new Border
             {
-                Background = Brushes.White, CornerRadius = new CornerRadius(12),
-                BorderBrush = AppMeta.Brush("#DCE4F0"), BorderThickness = new Thickness(1), Padding = new Thickness(11)
+                Background = AppMeta.Brush(Theme.GlassCard), CornerRadius = new CornerRadius(18),
+                BorderBrush = AppMeta.Brush(Theme.BorderCard), BorderThickness = new Thickness(1), Padding = new Thickness(13)
             };
             var dock = new DockPanel();
 
             var top = new StackPanel();
-            var hdr = new DockPanel { Margin = new Thickness(2, 0, 0, 8) };
-            _masterBtn = UiFactory.MakeButton("", "#E6F7EF", "#1F9D68", true, 8, 3);
+            var hdr = new DockPanel { Margin = new Thickness(3, 0, 0, 10) };
+            _masterBtn = UiFactory.MakeButton("", Theme.SuccessBg, Theme.SuccessFg, true, 10, 3.5, null, null, 16, 12);
             _masterBtn.FontSize = 11;
             _masterBtn.Click += (s, e) => ToggleMaster();
             DockPanel.SetDock(_masterBtn, Dock.Right);
             hdr.Children.Add(_masterBtn);
-            hdr.Children.Add(new TextBlock { Text = "日程表", FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center });
+            hdr.Children.Add(new TextBlock { Text = "日程表", FontFamily = UiFactory.MainFont, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary), VerticalAlignment = VerticalAlignment.Center });
             top.Children.Add(hdr);
 
-            var addBtn = UiFactory.MakeButton("新建日程表", "#3B6EF5", "#FFFFFF", true, 10, 7, null, "create.png", 17);
+            var addBtn = UiFactory.MakeButton("新建日程表", Theme.Primary, "#FFFFFF", true, 12, 8, null, "create.png", 17, 16);
             addBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
-            addBtn.Margin = new Thickness(0, 0, 0, 10);
+            addBtn.Margin = new Thickness(0, 0, 0, 12);
             addBtn.Click += (s, e) => CreateSchedule();
             top.Children.Add(addBtn);
             DockPanel.SetDock(top, Dock.Top);
             dock.Children.Add(top);
 
-            var bottom = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            var bottom = new Grid { Margin = new Thickness(0, 10, 0, 0) };
             bottom.ColumnDefinitions.Add(new ColumnDefinition());
             bottom.ColumnDefinitions.Add(new ColumnDefinition());
             bottom.ColumnDefinitions.Add(new ColumnDefinition());
-            var bRen = UiFactory.MakeButton("重命名", "#F5F7FB", "#2D3648", false, 5, 5, "#DCE4F0");
-            bRen.FontSize = 11.5; bRen.Margin = new Thickness(0, 0, 3, 0); bRen.Click += (s, e) => RenameSchedule();
-            var bTog = UiFactory.MakeButton("启/停", "#F5F7FB", "#2D3648", false, 5, 5, "#DCE4F0");
+            var bRen = UiFactory.MakeButton("重命名", Theme.GlassSubCard, Theme.InkSecondary, false, 6, 5.5, Theme.BorderSubCard, null, 16, 11);
+            bRen.FontSize = 11.5; bRen.Margin = new Thickness(0, 0, 4, 0); bRen.Click += (s, e) => RenameSchedule();
+            var bTog = UiFactory.MakeButton("启/停", Theme.GlassSubCard, Theme.InkSecondary, false, 6, 5.5, Theme.BorderSubCard, null, 16, 11);
             bTog.FontSize = 11.5; bTog.Margin = new Thickness(2, 0, 2, 0); bTog.Click += (s, e) => ToggleSchedule();
-            var bDel = UiFactory.MakeButton("删除", "#FFF5F6", "#D94352", false, 5, 5, "#F6CCD0");
-            bDel.FontSize = 11.5; bDel.Margin = new Thickness(3, 0, 0, 0); bDel.Click += (s, e) => DeleteSchedule();
+            var bDel = UiFactory.MakeButton("删除", Theme.DangerBg, Theme.DangerFg, false, 6, 5.5, Theme.DangerBorder, null, 16, 11);
+            bDel.FontSize = 11.5; bDel.Margin = new Thickness(4, 0, 0, 0); bDel.Click += (s, e) => DeleteSchedule();
             Grid.SetColumn(bRen, 0); Grid.SetColumn(bTog, 1); Grid.SetColumn(bDel, 2);
             bottom.Children.Add(bRen); bottom.Children.Add(bTog); bottom.Children.Add(bDel);
             DockPanel.SetDock(bottom, Dock.Bottom);
@@ -208,38 +208,49 @@ namespace SimKitPanel
 
             var banner = new Border
             {
-                Background = Brushes.White, CornerRadius = new CornerRadius(12),
-                BorderBrush = AppMeta.Brush("#DCE4F0"), BorderThickness = new Thickness(1),
-                Padding = new Thickness(15, 10, 15, 10), Margin = new Thickness(0, 0, 0, 10)
+                Background = AppMeta.Brush(Theme.GlassCard), CornerRadius = new CornerRadius(18),
+                BorderBrush = AppMeta.Brush(Theme.BorderCard), BorderThickness = new Thickness(1),
+                Padding = new Thickness(18, 12, 18, 12), Margin = new Thickness(0, 0, 0, 11)
             };
             var bd = new DockPanel();
-            _bannerSub = new TextBlock { FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center };
+            _bannerSub = new TextBlock { FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkSecondary), VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(_bannerSub, Dock.Right);
             bd.Children.Add(_bannerSub);
-            _bannerTitle = new TextBlock { FontFamily = UiFactory.MainFont, FontSize = 14.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center };
+            _bannerTitle = new TextBlock { FontFamily = UiFactory.MainFont, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary), VerticalAlignment = VerticalAlignment.Center };
             bd.Children.Add(_bannerTitle);
             banner.Child = bd;
             DockPanel.SetDock(banner, Dock.Top);
             dock.Children.Add(banner);
 
-            var tabBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            var tabPillHost = new Border
+            {
+                Background = AppMeta.Brush(Theme.GlassPillBar),
+                BorderBrush = AppMeta.Brush(Theme.BorderCard),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(20),
+                Padding = new Thickness(4),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 11)
+            };
+            var tabBar = new StackPanel { Orientation = Orientation.Horizontal };
             string[] names = { "日程时间表", "成员管理", "活动设置" };
             for (int i = 0; i < 3; i++)
             {
                 int idx = i;
-                var tb = UiFactory.MakeButton(names[i], "#FFFFFF", "#5F6B82", true, 15, 6, "#DCE4F0");
-                tb.Margin = new Thickness(0, 0, 8, 0);
+                var tb = UiFactory.MakeButton(names[i], "#00FFFFFF", Theme.InkSecondary, true, 17, 6.5, null, null, 16, 16);
+                if (i < 2) tb.Margin = new Thickness(0, 0, 4, 0);
                 tb.Click += (s, e) => SwitchTab(idx);
                 _tabBtns[i] = tb;
                 tabBar.Children.Add(tb);
             }
-            DockPanel.SetDock(tabBar, Dock.Top);
-            dock.Children.Add(tabBar);
+            tabPillHost.Child = tabBar;
+            DockPanel.SetDock(tabPillHost, Dock.Top);
+            dock.Children.Add(tabPillHost);
 
             var host = new Border
             {
-                Background = Brushes.White, CornerRadius = new CornerRadius(12),
-                BorderBrush = AppMeta.Brush("#DCE4F0"), BorderThickness = new Thickness(1), Padding = new Thickness(15, 13, 15, 13)
+                Background = AppMeta.Brush(Theme.GlassCard), CornerRadius = new CornerRadius(18),
+                BorderBrush = AppMeta.Brush(Theme.BorderCard), BorderThickness = new Thickness(1), Padding = new Thickness(18, 15, 18, 15)
             };
             var g = new Grid();
             _tabPages[0] = BuildBlocksPage();
@@ -254,19 +265,19 @@ namespace SimKitPanel
         private UIElement BuildBlocksPage()
         {
             var dock = new DockPanel();
-            var top = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
-            var addBtn = UiFactory.MakeButton("＋ 添加活动时段", "#3B6EF5", "#FFFFFF", true, 13, 5);
+            var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 9) };
+            var addBtn = UiFactory.MakeButton("＋ 添加活动时段", Theme.Primary, "#FFFFFF", true, 15, 6.5, null, null, 16, 16);
             addBtn.Click += (s, e) => AddBlock();
             DockPanel.SetDock(addBtn, Dock.Right);
             hdr.Children.Add(addBtn);
-            hdr.Children.Add(new TextBlock { Text = "24 小时日程时间轴（点击色块可直接编辑时间与自主性）", FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center });
+            hdr.Children.Add(new TextBlock { Text = "24 小时日程时间轴（点击色块可直接编辑时间与自主性）", FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary), VerticalAlignment = VerticalAlignment.Center });
             top.Children.Add(hdr);
 
             var tlBorder = new Border
             {
-                Background = AppMeta.Brush("#F8FAFD"), BorderBrush = AppMeta.Brush("#DCE4F0"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10), Height = 78, ClipToBounds = true
+                Background = AppMeta.Brush(Theme.GlassWell), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14), Height = 82, ClipToBounds = true
             };
             _timelineCanvas = new Canvas { Background = Brushes.Transparent };
             _timelineCanvas.SizeChanged += (s, e) => DrawTimeline();
@@ -285,34 +296,34 @@ namespace SimKitPanel
         {
             var g = new Grid();
             g.ColumnDefinitions.Add(new ColumnDefinition());
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             g.ColumnDefinitions.Add(new ColumnDefinition());
 
             var ld = new DockPanel();
-            var lh = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var man = UiFactory.MakeButton("＋ 手动添加", "#EFF3F9", "#2D3648", false, 9, 4);
+            var lh = new DockPanel { Margin = new Thickness(0, 0, 0, 9) };
+            var man = UiFactory.MakeButton("＋ 手动添加", Theme.TonalBg, Theme.TonalFg, true, 11, 4.5, Theme.TonalBorder, null, 16, 13);
             man.Click += (s, e) => AddMemberManual();
             DockPanel.SetDock(man, Dock.Right);
             lh.Children.Add(man);
-            lh.Children.Add(new TextBlock { Text = "当前成员", FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+            lh.Children.Add(new TextBlock { Text = "当前成员", FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary), VerticalAlignment = VerticalAlignment.Center });
             DockPanel.SetDock(lh, Dock.Top);
             ld.Children.Add(lh);
-            _membersPanel = new StackPanel { Margin = new Thickness(6) };
-            ld.Children.Add(new Border { Background = AppMeta.Brush("#F8FAFD"), BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _membersPanel } });
+            _membersPanel = new StackPanel { Margin = new Thickness(8) };
+            ld.Children.Add(new Border { Background = AppMeta.Brush(Theme.GlassWell), BorderBrush = AppMeta.Brush(Theme.BorderSoft), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _membersPanel } });
             Grid.SetColumn(ld, 0);
             g.Children.Add(ld);
 
             var rd = new DockPanel();
-            var rTop = new StackPanel { Margin = new Thickness(0, 3, 0, 8) };
-            rTop.Children.Add(new TextBlock { Text = "游戏内小人（一键加入/移出）", FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+            var rTop = new StackPanel { Margin = new Thickness(0, 2, 0, 9) };
+            rTop.Children.Add(new TextBlock { Text = "游戏内小人（一键加入/移出）", FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary), Margin = new Thickness(0, 0, 0, 7) });
             _ageFilterBar = new WrapPanel();
             _ageFilterBtns.Clear();
             foreach (var af in AgeFilters)
             {
                 string capKey = af.Item1;
-                var fb = UiFactory.MakeButton(af.Item2, "#FFFFFF", "#4A5568", true, 8, 2.5, "#DCE4F0");
+                var fb = UiFactory.MakeButton(af.Item2, Theme.GlassSubCard, Theme.InkSecondary, true, 9.5, 3, Theme.BorderSubCard, null, 16, 12);
                 fb.FontSize = 11;
-                fb.Margin = new Thickness(0, 0, 5, 4);
+                fb.Margin = new Thickness(0, 0, 5, 5);
                 fb.Click += (s, e) =>
                 {
                     _selectedAgeFilter = capKey;
@@ -327,8 +338,8 @@ namespace SimKitPanel
             rTop.Children.Add(_ageFilterBar);
             DockPanel.SetDock(rTop, Dock.Top);
             rd.Children.Add(rTop);
-            _livePickerPanel = new StackPanel { Margin = new Thickness(6) };
-            rd.Children.Add(new Border { Background = AppMeta.Brush("#F8FAFD"), BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _livePickerPanel } });
+            _livePickerPanel = new StackPanel { Margin = new Thickness(8) };
+            rd.Children.Add(new Border { Background = AppMeta.Brush(Theme.GlassWell), BorderBrush = AppMeta.Brush(Theme.BorderSoft), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _livePickerPanel } });
             Grid.SetColumn(rd, 2);
             g.Children.Add(rd);
             return g;
@@ -339,9 +350,9 @@ namespace SimKitPanel
             foreach (var kv in _ageFilterBtns)
             {
                 bool active = kv.Key == _selectedAgeFilter;
-                kv.Value.Background = AppMeta.Brush(active ? "#3B6EF5" : "#FFFFFF");
-                kv.Value.Foreground = AppMeta.Brush(active ? "#FFFFFF" : "#4A5568");
-                kv.Value.BorderBrush = AppMeta.Brush(active ? "#3B6EF5" : "#DCE4F0");
+                kv.Value.Background = AppMeta.Brush(active ? Theme.Primary : Theme.GlassSubCard);
+                kv.Value.Foreground = AppMeta.Brush(active ? "#FFFFFF" : Theme.InkSecondary);
+                kv.Value.BorderBrush = AppMeta.Brush(active ? Theme.Primary : Theme.BorderSubCard);
             }
         }
 
@@ -350,12 +361,12 @@ namespace SimKitPanel
             var dock = new DockPanel();
             var tip = new Border
             {
-                Background = AppMeta.Brush("#EEF4FF"), BorderBrush = AppMeta.Brush("#C7DAFF"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 12),
+                Background = AppMeta.Brush(Theme.TonalBg), BorderBrush = AppMeta.Brush(Theme.TonalBorder), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(13), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 13),
                 Child = new TextBlock
                 {
                     Text = "这里管理当前日程的做饭/速食开关，以及全局活动行为偏好（餐桌就餐、优先睡床等），修改后会立即热同步至游戏。",
-                    FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#25478A"), TextWrapping = TextWrapping.Wrap
+                    FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush(Theme.TonalFg), TextWrapping = TextWrapping.Wrap
                 }
             };
             DockPanel.SetDock(tip, Dock.Top);
@@ -372,9 +383,8 @@ namespace SimKitPanel
             {
                 bool a = i == idx;
                 _tabPages[i].Visibility = a ? Visibility.Visible : Visibility.Collapsed;
-                _tabBtns[i].Background = AppMeta.Brush(a ? "#3B6EF5" : "#FFFFFF");
-                _tabBtns[i].Foreground = AppMeta.Brush(a ? "#FFFFFF" : "#4A5568");
-                _tabBtns[i].BorderBrush = AppMeta.Brush(a ? "#3B6EF5" : "#DCE4F0");
+                _tabBtns[i].Background = AppMeta.Brush(a ? Theme.Primary : "#00FFFFFF");
+                _tabBtns[i].Foreground = AppMeta.Brush(a ? "#FFFFFF" : Theme.InkSecondary);
             }
             if (idx == 0) DrawTimeline();
         }
@@ -384,8 +394,8 @@ namespace SimKitPanel
             var settings = JsonHelper.EnsureDict(Cfg, "settings");
             bool en = JsonHelper.GetBool(settings, "schedules_enabled", true);
             _masterBtn.Content = en ? "▶ 运行中" : "⏸ 已暂停";
-            _masterBtn.Background = AppMeta.Brush(en ? "#E6F7EF" : "#FDECEC");
-            _masterBtn.Foreground = AppMeta.Brush(en ? "#1F9D68" : "#D94352");
+            _masterBtn.Background = AppMeta.Brush(en ? Theme.SuccessBg : Theme.ForcedBg);
+            _masterBtn.Foreground = AppMeta.Brush(en ? Theme.SuccessFg : Theme.ForcedFg);
             RenderSidebar();
             RenderSelectedSchedule();
             RenderActivitySettings();
@@ -397,7 +407,7 @@ namespace SimKitPanel
             var list = JsonHelper.EnsureList(Cfg, "schedules");
             if (list.Count == 0)
             {
-                _schedListPanel.Children.Add(new TextBlock { Text = "暂无日程表\n点击上方新建", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#7B879D"), Margin = new Thickness(0, 24, 0, 0) });
+                _schedListPanel.Children.Add(new TextBlock { Text = "暂无日程表\n点击上方新建", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush(Theme.InkMuted), Margin = new Thickness(0, 24, 0, 0) });
                 return;
             }
             foreach (var obj in list)
@@ -409,14 +419,14 @@ namespace SimKitPanel
                 bool on = JsonHelper.GetBool(s, "enabled", true);
                 var card = new Border
                 {
-                    Background = AppMeta.Brush(sel ? "#E7EFFF" : "#F8FAFD"),
-                    BorderBrush = AppMeta.Brush(sel ? "#3B6EF5" : "#E4EAF3"),
-                    BorderThickness = new Thickness(sel ? 2 : 1), CornerRadius = new CornerRadius(9),
-                    Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand
+                    Background = AppMeta.Brush(sel ? Theme.TonalBg : Theme.GlassSubCard),
+                    BorderBrush = AppMeta.Brush(sel ? Theme.Primary : Theme.BorderSubCard),
+                    BorderThickness = new Thickness(sel ? 1.6 : 1), CornerRadius = new CornerRadius(13),
+                    Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 0, 0, 7), Cursor = Cursors.Hand
                 };
                 var sp = new StackPanel();
-                sp.Children.Add(new TextBlock { Text = JsonHelper.GetStr(s, "name", "未命名") + (on ? "" : " [停用]"), FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(on ? "#1E2433" : "#8A95A8"), TextTrimming = TextTrimming.CharacterEllipsis });
-                sp.Children.Add(new TextBlock { Text = string.Format("{0} 人 · {1} 个时段", JsonHelper.EnsureList(s, "members").Count, JsonHelper.EnsureList(s, "blocks").Count), FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 2, 0, 0) });
+                sp.Children.Add(new TextBlock { Text = JsonHelper.GetStr(s, "name", "未命名") + (on ? "" : " [停用]"), FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(sel ? Theme.PrimaryDark : (on ? Theme.InkPrimary : Theme.InkMuted)), TextTrimming = TextTrimming.CharacterEllipsis });
+                sp.Children.Add(new TextBlock { Text = string.Format("{0} 人 · {1} 个时段", JsonHelper.EnsureList(s, "members").Count, JsonHelper.EnsureList(s, "blocks").Count), FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush(Theme.InkSecondary), Margin = new Thickness(0, 2, 0, 0) });
                 card.Child = sp;
                 int cap = sid;
                 card.MouseLeftButtonUp += (se, e) => { _selectedSid = cap; RenderSidebar(); RenderSelectedSchedule(); };
@@ -450,13 +460,13 @@ namespace SimKitPanel
             _timelineCanvas.Children.Clear();
             double w = _timelineCanvas.ActualWidth; if (w < 100) w = 660;
             double h = _timelineCanvas.ActualHeight; if (h < 40) h = 80;
-            double padL = 14, padR = 14, usable = Math.Max(100, w - padL - padR);
+            double padL = 22, padR = 24, usable = Math.Max(100, w - padL - padR);
 
             for (int hr = 0; hr <= 24; hr += 2)
             {
                 double x = padL + (hr / 24.0) * usable;
-                _timelineCanvas.Children.Add(new Line { X1 = x, Y1 = 21, X2 = x, Y2 = h - 7, Stroke = AppMeta.Brush("#E3E9F3"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 2 } });
-                var lbl = new TextBlock { Text = string.Format("{0:D2}:00", hr), FontFamily = UiFactory.MonoFont, FontSize = 9, Foreground = AppMeta.Brush("#7B879D") };
+                _timelineCanvas.Children.Add(new Line { X1 = x, Y1 = 22, X2 = x, Y2 = h - 7, Stroke = AppMeta.Brush("#EED2DF"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 2 } });
+                var lbl = new TextBlock { Text = string.Format("{0:D2}:00", hr), FontFamily = UiFactory.MonoFont, FontSize = 9, Foreground = AppMeta.Brush(Theme.InkMuted) };
                 Canvas.SetLeft(lbl, x - 14); Canvas.SetTop(lbl, 4);
                 _timelineCanvas.Children.Add(lbl);
             }
@@ -484,14 +494,14 @@ namespace SimKitPanel
                         double x1 = padL + (seg.Item1 / 1440.0) * usable, x2 = padL + (seg.Item2 / 1440.0) * usable;
                         var bar = new Border
                         {
-                            Width = Math.Max(6, x2 - x1), Height = h - 36, Background = AppMeta.Brush(meta.Bg),
-                            BorderBrush = AppMeta.Brush(meta.Accent), BorderThickness = new Thickness(1.6), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand,
+                            Width = Math.Max(6, x2 - x1), Height = h - 38, Background = AppMeta.Brush(meta.Bg),
+                            BorderBrush = AppMeta.Brush(meta.Accent), BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(9), Cursor = Cursors.Hand,
                             ToolTip = string.Format("{0} [{1}] {2}-{3} ({4})", meta.Label, isReq ? "强制" : "建议", JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end"), TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null))
                         };
-                        if (x2 - x1 >= 32)
-                            bar.Child = new TextBlock { Text = meta.Label, FontFamily = UiFactory.MainFont, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(meta.Accent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                        if (x2 - x1 >= 22)
+                            bar.Child = new TextBlock { Text = meta.Label, FontFamily = UiFactory.MainFont, FontSize = (x2 - x1 < 34 ? 9.5 : 10.5), FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(meta.Accent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                         bar.MouseLeftButtonUp += (s, e) => EditBlock(cap);
-                        Canvas.SetLeft(bar, x1); Canvas.SetTop(bar, 25);
+                        Canvas.SetLeft(bar, x1); Canvas.SetTop(bar, 26);
                         _timelineCanvas.Children.Add(bar);
                     }
                 }
@@ -504,9 +514,9 @@ namespace SimKitPanel
                 {
                     var p = simTime.Split(':');
                     double xm = padL + ((int.Parse(p[0]) * 60 + int.Parse(p[1])) / 1440.0) * usable;
-                    _timelineCanvas.Children.Add(new Line { X1 = xm, Y1 = 17, X2 = xm, Y2 = h - 4, Stroke = AppMeta.Brush("#E04F5F"), StrokeThickness = 2 });
-                    var dot = new Ellipse { Width = 8, Height = 8, Fill = AppMeta.Brush("#E04F5F") };
-                    Canvas.SetLeft(dot, xm - 4); Canvas.SetTop(dot, 14);
+                    _timelineCanvas.Children.Add(new Line { X1 = xm, Y1 = 18, X2 = xm, Y2 = h - 4, Stroke = AppMeta.Brush(Theme.Primary), StrokeThickness = 2 });
+                    var dot = new Ellipse { Width = 8, Height = 8, Fill = AppMeta.Brush(Theme.Primary) };
+                    Canvas.SetLeft(dot, xm - 4); Canvas.SetTop(dot, 15);
                     _timelineCanvas.Children.Add(dot);
                 }
                 catch { }
@@ -520,7 +530,7 @@ namespace SimKitPanel
             var auto = JsonHelper.EnsureDict(sch, "autonomy");
             if (blocks.Count == 0)
             {
-                _blocksPanel.Children.Add(new TextBlock { Text = "还没有活动时段，点击右上角「＋ 添加活动时段」。", FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#7B879D"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 0) });
+                _blocksPanel.Children.Add(new TextBlock { Text = "还没有活动时段，点击右上角「＋ 添加活动时段」。", FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush(Theme.InkMuted), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 0) });
                 return;
             }
             for (int i = 0; i < blocks.Count; i++)
@@ -531,30 +541,35 @@ namespace SimKitPanel
                 var meta = AppMeta.GetTask(JsonHelper.GetStr(rb, "task", "eat"));
                 string bmode = JsonHelper.GetStr(rb, "mode", "");
                 bool isReq = bmode == "require" ? true : (bmode == "suggest" ? false : !JsonHelper.GetBool(auto, meta.Kind, true));
-                var card = new Border { Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(0, 0, 0, 7) };
+                var card = new Border { Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(13, 10, 13, 10), Margin = new Thickness(0, 0, 0, 8) };
                 var dock = new DockPanel();
                 var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                if (i > 0) { var up = UiFactory.MakeButton("↑", "#FFFFFF", "#4B5568", false, 7, 4, "#D4DCEB"); up.Margin = new Thickness(0, 0, 4, 0); up.Click += (s, e) => MoveBlock(idx, -1); btns.Children.Add(up); }
-                if (i < blocks.Count - 1) { var dn = UiFactory.MakeButton("↓", "#FFFFFF", "#4B5568", false, 7, 4, "#D4DCEB"); dn.Margin = new Thickness(0, 0, 4, 0); dn.Click += (s, e) => MoveBlock(idx, 1); btns.Children.Add(dn); }
-                var ed = UiFactory.MakeButton("编辑", "#FFFFFF", "#2D3648", false, 9, 4, "#D4DCEB"); ed.Margin = new Thickness(0, 0, 4, 0); ed.Click += (s, e) => EditBlock(idx);
-                var del = UiFactory.MakeButton("删除", "#FFF5F6", "#D94352", false, 9, 4, "#F6CCD0"); del.Click += (s, e) => RemoveBlock(idx);
+                if (i > 0) { var up = UiFactory.MakeButton("↑", Theme.GlassGhostBtn, Theme.InkSecondary, false, 8, 4.5, Theme.BorderSubCard, null, 16, 10); up.Margin = new Thickness(0, 0, 5, 0); up.Click += (s, e) => MoveBlock(idx, -1); btns.Children.Add(up); }
+                if (i < blocks.Count - 1) { var dn = UiFactory.MakeButton("↓", Theme.GlassGhostBtn, Theme.InkSecondary, false, 8, 4.5, Theme.BorderSubCard, null, 16, 10); dn.Margin = new Thickness(0, 0, 5, 0); dn.Click += (s, e) => MoveBlock(idx, 1); btns.Children.Add(dn); }
+                var ed = UiFactory.MakeButton("编辑", Theme.TonalBg, Theme.TonalFg, true, 11, 4.5, Theme.TonalBorder, null, 16, 11); ed.Margin = new Thickness(0, 0, 5, 0); ed.Click += (s, e) => EditBlock(idx);
+                var del = UiFactory.MakeButton("删除", Theme.DangerBg, Theme.DangerFg, false, 10, 4.5, Theme.DangerBorder, null, 16, 11); del.Click += (s, e) => RemoveBlock(idx);
                 btns.Children.Add(ed); btns.Children.Add(del);
                 DockPanel.SetDock(btns, Dock.Right);
                 dock.Children.Add(btns);
 
                 var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 var ic = IconStore.Get(meta.IconName);
-                if (ic != null) left.Children.Add(new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(8), Background = AppMeta.Brush(meta.Bg), Margin = new Thickness(0, 0, 10, 0), Child = new Image { Source = ic, Width = 22, Height = 22 } });
+                if (ic != null)
+                {
+                    var imgEl = new Image { Source = ic, Width = 22, Height = 22 };
+                    RenderOptions.SetBitmapScalingMode(imgEl, BitmapScalingMode.HighQuality);
+                    left.Children.Add(new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(11), Background = AppMeta.Brush(meta.Bg), Margin = new Thickness(0, 0, 12, 0), Child = imgEl });
+                }
                 var info = new StackPanel();
                 var r1 = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                r1.Children.Add(new TextBlock { Text = meta.Label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(meta.Accent) });
-                r1.Children.Add(new TextBlock { Text = string.Format("  {0} — {1}", JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end")), FontFamily = UiFactory.MonoFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+                r1.Children.Add(new TextBlock { Text = meta.Label, FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(meta.Accent) });
+                r1.Children.Add(new TextBlock { Text = string.Format("  {0} — {1}", JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end")), FontFamily = UiFactory.MonoFont, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary) });
                 bool isCarry = rb.ContainsKey("carry_over")
                     ? JsonHelper.GetBool(rb, "carry_over", false)
                     : (isReq ? JsonHelper.GetBool(auto, "required_carry", false) : JsonHelper.GetBool(auto, "carry_over", true));
-                var modeBtn = UiFactory.MakeButton(isReq ? "强制执行" : "建议执行", isReq ? "#FDECEC" : "#E8F5E9", isReq ? "#D94352" : "#1F9D68", true, 7, 1.5);
+                var modeBtn = UiFactory.MakeButton(isReq ? "强制执行" : "建议执行", isReq ? Theme.ForcedBg : Theme.SuccessBg, isReq ? Theme.ForcedFg : Theme.SuccessFg, true, 9, 2, null, null, 16, 10);
                 modeBtn.FontSize = 10.5;
-                modeBtn.Margin = new Thickness(8, 0, 0, 0);
+                modeBtn.Margin = new Thickness(9, 0, 0, 0);
                 modeBtn.ToolTip = "点击切换此活动时段的自主性（强制 / 建议，仅对本时段独立生效）";
                 var capRb = rb;
                 bool capReq = isReq;
@@ -562,14 +577,14 @@ namespace SimKitPanel
                 modeBtn.Click += (s, e) => { capRb["mode"] = capReq ? "suggest" : "require"; if (!capRb.ContainsKey("carry_over")) capRb["carry_over"] = capCarry; SaveConfig("本时段自主性已切换"); RenderSelectedSchedule(); };
                 r1.Children.Add(modeBtn);
 
-                var carryBtn = UiFactory.MakeButton(isCarry ? "可延续" : "仅时段内", isCarry ? "#EAF2FF" : "#F1F4F9", isCarry ? "#2B62D9" : "#6E7B91", true, 7, 1.5);
+                var carryBtn = UiFactory.MakeButton(isCarry ? "可延续" : "仅时段内", isCarry ? Theme.CarryBg : Theme.GlassWell, isCarry ? Theme.CarryFg : Theme.InkSecondary, true, 9, 2, null, null, 16, 10);
                 carryBtn.FontSize = 10.5;
                 carryBtn.Margin = new Thickness(6, 0, 0, 0);
                 carryBtn.ToolTip = "点击切换此活动是否允许延续到时段外（仅对本时段独立生效）";
                 carryBtn.Click += (s, e) => { capRb["carry_over"] = !capCarry; SaveConfig("本时段延续规则已切换"); RenderSelectedSchedule(); };
                 r1.Children.Add(carryBtn);
                 info.Children.Add(r1);
-                info.Children.Add(new TextBlock { Text = TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null), FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush("#6E7B91"), Margin = new Thickness(0, 2, 0, 0) });
+                info.Children.Add(new TextBlock { Text = TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null), FontFamily = UiFactory.MainFont, FontSize = 11, Foreground = AppMeta.Brush(Theme.InkSecondary), Margin = new Thickness(0, 3, 0, 0) });
                 left.Children.Add(info);
                 dock.Children.Add(left);
                 card.Child = dock;
@@ -582,7 +597,7 @@ namespace SimKitPanel
             _membersPanel.Children.Clear();
             var members = JsonHelper.EnsureList(sch, "members");
             if (members.Count == 0)
-                _membersPanel.Children.Add(new TextBlock { Text = "暂无成员", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush("#7B879D"), Margin = new Thickness(0, 22, 0, 0) });
+                _membersPanel.Children.Add(new TextBlock { Text = "暂无成员", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush(Theme.InkMuted), Margin = new Thickness(0, 22, 0, 0) });
             else
             {
                 foreach (var obj in members)
@@ -590,13 +605,13 @@ namespace SimKitPanel
                     var m = obj as Dictionary<string, object>;
                     long? mid = m != null ? JsonHelper.GetLongNullable(m, "id") : null;
                     string mname = m != null ? JsonHelper.GetStr(m, "name", "?") : (obj != null ? obj.ToString() : "?");
-                    var row = new Border { Background = Brushes.White, BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 5) };
+                    var row = new Border { Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Padding = new Thickness(11, 8, 11, 8), Margin = new Thickness(0, 0, 0, 6) };
                     var d = new DockPanel();
-                    var rm = UiFactory.MakeButton("移出", "#FFF5F6", "#D94352", false, 9, 3, "#F6CCD0");
+                    var rm = UiFactory.MakeButton("移出", Theme.DangerBg, Theme.DangerFg, false, 10, 3.5, Theme.DangerBorder, null, 16, 11);
                     rm.Click += (s, e) => RemoveMember(mid, mname);
                     DockPanel.SetDock(rm, Dock.Right);
                     d.Children.Add(rm);
-                    d.Children.Add(new TextBlock { Text = mname, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433"), VerticalAlignment = VerticalAlignment.Center });
+                    d.Children.Add(new TextBlock { Text = mname, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary), VerticalAlignment = VerticalAlignment.Center });
                     row.Child = d;
                     _membersPanel.Children.Add(row);
                 }
@@ -610,7 +625,7 @@ namespace SimKitPanel
             var sims = JsonHelper.EnsureList(_live, "sims");
             if (sims.Count == 0)
             {
-                _livePickerPanel.Children.Add(new TextBlock { Text = "进入游戏生活模式后，\n家庭小人会自动出现在这里。", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#7B879D"), Margin = new Thickness(0, 22, 0, 0) });
+                _livePickerPanel.Children.Add(new TextBlock { Text = "进入游戏生活模式后，\n家庭小人会自动出现在这里。", TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkMuted), Margin = new Thickness(0, 22, 0, 0) });
                 return;
             }
             var mIds = new HashSet<long>();
@@ -636,18 +651,20 @@ namespace SimKitPanel
                 string sname = JsonHelper.GetStr(s, "name", "?");
                 string ageCn = FormatAgeCn(rawAge);
                 bool joined = (sid.HasValue && mIds.Contains(sid.Value)) || mNames.Contains(TimeDaysHelper.NormName(sname));
-                var row = new Border { Background = Brushes.White, BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 5) };
+                var row = new Border { Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Padding = new Thickness(11, 8, 11, 8), Margin = new Thickness(0, 0, 0, 6) };
                 var d = new DockPanel();
-                var btn = joined ? UiFactory.MakeButton("✓ 已加入", "#E8F5E9", "#1F9D68", true, 9, 3) : UiFactory.MakeButton("＋ 加入", "#3B6EF5", "#FFFFFF", true, 9, 3);
+                var btn = joined
+                    ? UiFactory.MakeButton("✓ 已加入", Theme.SuccessBg, Theme.SuccessFg, true, 10, 3.5, null, null, 16, 11)
+                    : UiFactory.MakeButton("＋ 加入", Theme.Primary, "#FFFFFF", true, 11, 3.5, null, null, 16, 11);
                 btn.Click += (se, e) => { if (joined) RemoveMember(sid, sname); else AddMember(sid, sname); };
                 DockPanel.SetDock(btn, Dock.Right);
                 d.Children.Add(btn);
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                sp.Children.Add(new TextBlock { Text = sname, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+                sp.Children.Add(new TextBlock { Text = sname, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary) });
                 string tag = string.IsNullOrEmpty(ageCn)
                     ? string.Format(" [{0}]", JsonHelper.GetBool(s, "in_household") ? "本户" : "访客")
                     : string.Format(" [{0} · {1}]", JsonHelper.GetBool(s, "in_household") ? "本户" : "访客", ageCn);
-                sp.Children.Add(new TextBlock { Text = tag, FontFamily = UiFactory.MainFont, FontSize = 10.5, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center });
+                sp.Children.Add(new TextBlock { Text = tag, FontFamily = UiFactory.MainFont, FontSize = 10.5, Foreground = AppMeta.Brush(Theme.InkSecondary), VerticalAlignment = VerticalAlignment.Center });
                 d.Children.Add(sp);
                 row.Child = d;
                 _livePickerPanel.Children.Add(row);
@@ -658,7 +675,7 @@ namespace SimKitPanel
                 {
                     Text = string.Format("当前没有「{0}」年龄段的小人。", FormatAgeCn(_selectedAgeFilter)),
                     TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 11.5,
-                    Foreground = AppMeta.Brush("#7B879D"), Margin = new Thickness(0, 22, 0, 0)
+                    Foreground = AppMeta.Brush(Theme.InkMuted), Margin = new Thickness(0, 22, 0, 0)
                 });
             }
         }
@@ -676,8 +693,8 @@ namespace SimKitPanel
                 _activitySettingsPanel.Children.Add(new TextBlock
                 {
                     Text = string.Format("当前日程规则（{0}）", JsonHelper.GetStr(sch, "name", "未命名")),
-                    FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.Bold,
-                    Foreground = AppMeta.Brush("#5F6B82"), Margin = new Thickness(2, 0, 0, 7)
+                    FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                    Foreground = AppMeta.Brush(Theme.InkSecondary), Margin = new Thickness(3, 0, 0, 8)
                 });
 
                 var schedItems = new[]
@@ -692,8 +709,8 @@ namespace SimKitPanel
                     string key = it.Item1;
                     bool val = JsonHelper.GetBool(auto, key, it.Item4);
                     string btnText = key == "cooking" ? (val ? "允许自主" : "已禁止做饭/速食") : (val ? "已开启" : "已关闭");
-                    string btnBg = key == "cooking" ? (val ? "#E8F5E9" : "#FDECEC") : (val ? "#E8F5E9" : "#EFF3F9");
-                    string btnFg = key == "cooking" ? (val ? "#1F9D68" : "#D94352") : (val ? "#1F9D68" : "#5F6B82");
+                    string btnBg = key == "cooking" ? (val ? Theme.SuccessBg : Theme.ForcedBg) : (val ? Theme.SuccessBg : Theme.GlassWell);
+                    string btnFg = key == "cooking" ? (val ? Theme.SuccessFg : Theme.ForcedFg) : (val ? Theme.SuccessFg : Theme.InkSecondary);
                     AddActivitySettingCard(it.Item2, val ? it.Item5 : it.Item6, it.Item3, btnText, btnBg, btnFg, () =>
                     {
                         auto[key] = !val;
@@ -706,8 +723,8 @@ namespace SimKitPanel
             _activitySettingsPanel.Children.Add(new TextBlock
             {
                 Text = "全局活动行为偏好（对所有日程生效）",
-                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.Bold,
-                Foreground = AppMeta.Brush("#5F6B82"), Margin = new Thickness(2, sch != null ? 8 : 0, 0, 7)
+                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                Foreground = AppMeta.Brush(Theme.InkSecondary), Margin = new Thickness(3, sch != null ? 10 : 0, 0, 8)
             });
 
             var items = new[]
@@ -726,8 +743,8 @@ namespace SimKitPanel
                 bool val = JsonHelper.GetBool(settings, key, it.Item4);
                 AddActivitySettingCard(it.Item2, val ? it.Item5 : it.Item6, it.Item3,
                     val ? "已开启" : "已关闭",
-                    val ? "#E8F5E9" : "#EFF3F9",
-                    val ? "#1F9D68" : "#5F6B82",
+                    val ? Theme.SuccessBg : Theme.GlassWell,
+                    val ? Theme.SuccessFg : Theme.InkSecondary,
                     () =>
                     {
                         settings[key] = !val;
@@ -741,11 +758,11 @@ namespace SimKitPanel
         {
             var card = new Border
             {
-                Background = AppMeta.Brush("#F9FBFE"), BorderBrush = AppMeta.Brush("#E1E7F2"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 9)
+                Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14), Padding = new Thickness(15, 13, 15, 13), Margin = new Thickness(0, 0, 0, 9)
             };
             var dock = new DockPanel();
-            var btn = UiFactory.MakeButton(btnText, btnBg, btnFg, true, 14, 6);
+            var btn = UiFactory.MakeButton(btnText, btnBg, btnFg, true, 15, 6.5, null, null, 16, 14);
             btn.VerticalAlignment = VerticalAlignment.Center;
             btn.Margin = new Thickness(12, 0, 0, 0);
             btn.Click += (s, e) => onClick();
@@ -755,10 +772,14 @@ namespace SimKitPanel
             var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var ic = IconStore.Get(iconName);
             if (ic != null)
-                left.Children.Add(new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(9), Background = AppMeta.Brush("#EDF2FA"), Margin = new Thickness(0, 0, 12, 0), Child = new Image { Source = ic, Width = 24, Height = 24 } });
+            {
+                var imgEl = new Image { Source = ic, Width = 24, Height = 24 };
+                RenderOptions.SetBitmapScalingMode(imgEl, BitmapScalingMode.HighQuality);
+                left.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(11), Background = AppMeta.Brush(Theme.TonalBg), Margin = new Thickness(0, 0, 12, 0), Child = imgEl });
+            }
             var txt = new StackPanel();
-            txt.Children.Add(new TextBlock { Text = title, FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
-            txt.Children.Add(new TextBlock { Text = desc, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush("#5F6B82"), TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 3, 0, 0) });
+            txt.Children.Add(new TextBlock { Text = title, FontFamily = UiFactory.MainFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary) });
+            txt.Children.Add(new TextBlock { Text = desc, FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkSecondary), TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 3, 0, 0) });
             left.Children.Add(txt);
             dock.Children.Add(left);
             card.Child = dock;
