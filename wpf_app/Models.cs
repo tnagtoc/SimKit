@@ -90,7 +90,7 @@ namespace SimKitPanel
             },
             new AutonomyMeta {
                 Key = "sleeping", Title = "睡觉自主", IconName = "sleep.png", DefaultVal = true,
-                DescOn  = "开启：建议按点睡觉（精力低于 80% 才睡），平时可打盹。",
+                DescOn  = "日程表会建议模拟市民在时段内睡觉，模拟市民会根据自身状态选择是否睡觉（精力低于80%），其他活动也可能拖延睡眠",
                 DescOff = "关闭：强制按点睡觉、不提前醒来，且禁止平时自主睡觉/打盹。"
             },
             new AutonomyMeta {
