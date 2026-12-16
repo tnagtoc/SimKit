@@ -4,7 +4,7 @@
   "panel": {
     "version": "1.0.0",
     "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Panel.exe",
-    "sha256": "494d17f7be3e3a68572ed8c446ce4044aefba3e582184143a708f75d21da87e0",
+    "sha256": "a084f5ff464ced41fadef7a35cdc49e01cd1ea56c21a6068e4b8f3390e9ab399",
     "size": 373760,
     "changelog": "SimKit 初始发布版：轻量自定义 WPF 面板、内置模块中心与在线更新器。"
   },
@@ -15,7 +15,7 @@
       {
         "name": "SimKit_Core.ts4script",
         "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Core.ts4script",
-        "sha256": "52f4e2815f788e610230f44eb2f3676f738f85ce6710fc93c6bbfe8a4376484e"
+        "sha256": "e538812845c2813c68fa67b18fc66fb4bb93821d88585bacc77db5e144e80742"
       },
       {
         "name": "SimKit_Core.package",
@@ -40,8 +40,8 @@
         "SimKit_Schedules.ts4script"
       ],
       "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/module_schedules.zip",
-      "sha256": "43925830052c523fb2d5ae893b96e7e245d853ec8ca6f7c18b074abac548d31f",
-      "size": 70653
+      "sha256": "440268f34df89f825e34ca2bbf0dd19b05b9ee7a63cbd3475086cd639257d5f4",
+      "size": 71310
     }
   ]
 }

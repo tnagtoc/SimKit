@@ -163,7 +163,16 @@ def block_reason(affordance, sim, instance=None):
         try:
             if runner.in_required_sleep(sim.sim_id):
                 cats_req = categories(affordance, instance=instance)
-                if 'sleep' not in cats_req and not classify.is_sleep_internal(aff_name) and not classify.is_posture_or_routing(aff_name):
+                # Allow urgent toilet relief when bladder is genuinely low (< 35%) so Sims don't loop or pee themselves;
+                # runner immediately resumes forced sleep the moment they finish using the toilet!
+                urgent_toilet = False
+                if classify.is_toilet_interaction(aff_name):
+                    bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
+                    if bl is not None and bl < 0.35:
+                        urgent_toilet = True
+                if (not urgent_toilet and 'sleep' not in cats_req
+                        and not classify.is_sleep_internal(aff_name)
+                        and not classify.is_posture_or_routing(aff_name)):
                     return 'SimSchedules: required sleep - staying in bed'
             # During ANY active forced block (e.g. required eat), block autonomous unscheduled baby/toddler feeding/care
             # so the adult finishes their own scheduled meal/task FIRST (player-directed care is always allowed!).

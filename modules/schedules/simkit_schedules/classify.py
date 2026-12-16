@@ -294,6 +294,15 @@ def is_baby_care_interaction(name):
     ))
 
 
+def is_toilet_interaction(name):
+    """True for bladder-relief interactions (toilet/potty/urinal/pee) so forced tasks pause briefly
+    while the Sim uses the toilet and then immediately resume instead of fighting in an endless cancel loop."""
+    low = (name or '').lower()
+    if not low or 'clean' in low or 'repair' in low or 'upgrade' in low or 'unclog' in low or 'prank' in low:
+        return False
+    return any(k in low for k in ('toilet', 'urinal', 'potty', 'pee', 'bladder'))
+
+
 def is_sleep_internal(name):
     """True for internal sleep mixers/postures (sleep_Passive, SleepMixer_Dream, etc.) that MUST NOT be blocked by sleep_in_bed."""
     low = (name or '').lower()

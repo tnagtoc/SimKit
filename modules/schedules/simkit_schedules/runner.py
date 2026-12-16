@@ -846,6 +846,16 @@ class Runner:
                 pass
         return out
 
+    def _toilet_others(self, others):
+        out = []
+        for si in others:
+            try:
+                if classify.is_toilet_interaction(game.affordance_name(getattr(si, 'affordance', None))):
+                    out.append(si)
+            except Exception:
+                pass
+        return out
+
     def _block_others(self, sim, st):
         others = self._other_sis(sim, st)
         if not others:
@@ -853,6 +863,11 @@ class Runner:
         if self._player_others(sim, st):
             st.status = 'waiting'
             st.note = 'following your order'
+            return True
+        if self._toilet_others(others):
+            # Let Sim finish using the toilet instead of fighting in a cancel loop; forced task resumes immediately after!
+            st.status = 'waiting'
+            st.note = 'using toilet'
             return True
         if st.mode == 'suggest':
             st.status = 'waiting'
@@ -937,27 +952,28 @@ class Runner:
                 if r is None:
                     continue
                 if classify.is_leftovers_name(name):
-                    # Fridge leftovers (Tier 2, multi-Sim friendly)
-                    add_cand(2, obj, aff, r, single_plate=False)
+                    # Fridge leftovers (Tier 2, multi-Sim friendly — ALWAYS beat raw fridge-inventory single plates!)
+                    add_cand(2, obj, aff, 0, single_plate=False)
                 elif r >= 100:
                     # Quick meal (Tier 3, only reachable when allow_quick=True)
                     add_cand(3, obj, aff, r, single_plate=False)
                 elif is_fr:
                     # Other non-leftover fridge eat interactions
-                    add_cand(2, obj, aff, r + 10, single_plate=False)
+                    add_cand(2, obj, aff, r + 15, single_plate=False)
                 else:
                     # Prepared food on counters/tables/etc.
                     # Multi-serving grab interactions are NEVER skipped just because another Sim is grabbing too.
                     is_multi = self._is_grab_serving_name(name)
                     add_cand(1, obj, aff, r, single_plate=not is_multi)
 
-        # Also check prepared food items stored inside fridge inventories (Tier 2 fallback)
+        # Also check prepared food items stored inside fridge inventories (Tier 2 fallback, BELOW fridge_GrabLeftovers!)
         for fr in fridges:
             for item in game.object_inventory(fr):
                 for aff in game.object_affordances(item, None):
                     r = self._is_valid_eat_aff(sim, aff, allow_quick=False)
                     if r is not None:
-                        add_cand(2, item, aff, r + 5, single_plate=False)
+                        is_multi = self._is_grab_serving_name(game.affordance_name(aff))
+                        add_cand(2, item, aff, r + 25, single_plate=not is_multi)
 
         cands.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
         return cands
@@ -975,10 +991,18 @@ class Runner:
             st.note = 'no prepared food or leftovers' if not allow_quick else 'no food on lot'
             return False
 
+        # Avoid pushing two Sims onto the exact same single-serving plate while the first Sim is walking to it
+        claimed_plates = {
+            other_st.target_id
+            for other_sid, other_st in self.states.items()
+            if other_sid != sim.sim_id and other_st.task == 'eat'
+            and other_st.status in ('queued', 'running') and other_st.target_id is not None
+        }
+
         tries = 0
         busy_only = False
         for tier, spoil, _r, _dist, obj, aff, single_plate in cands:
-            if single_plate and game.in_use(obj):
+            if single_plate and (game.in_use(obj) or getattr(obj, 'id', None) in claimed_plates):
                 busy_only = True
                 continue
             cand_key = (getattr(obj, 'id', id(obj)), aff)
@@ -991,6 +1015,7 @@ class Runner:
                 st.status = 'queued'
                 st.note = ''
                 st.target_id = getattr(obj, 'id', None)
+                st.last_cand_key = cand_key
                 st.extra_affs.add(aff)
                 st.attempts = 0
                 log.info('pushed eat: {} (tier {}) for {}'.format(
@@ -1092,6 +1117,9 @@ class Runner:
         if others:
             if self._player_others(sim, st):
                 st.status, st.note = 'waiting', 'following your order'
+                return
+            if self._toilet_others(others):
+                st.status, st.note = 'waiting', 'using toilet'
                 return
             if st.mode == 'suggest' and not st.bed_blocked:
                 st.status, st.note = 'waiting', 'finishing what they are doing'
@@ -1201,7 +1229,7 @@ class Runner:
                     tier = 4 if prefer_bed else 3
                 else:
                     tier = 3
-                auto_pen = 1 if 'autonomous' in low else 0
+                auto_pen = 1 if ('autonomous' in low or 'generic_bed_sleep' in low) else 0
                 dist = game.distance(sim, obj)
                 for tgt in free_targets:
                     key = (getattr(tgt, 'id', id(tgt)), aff)

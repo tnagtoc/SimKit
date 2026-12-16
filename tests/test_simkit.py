@@ -530,6 +530,31 @@ def run_tests():
                     # Age-matched shower check: _YAE rejected for child, _CT accepted for child!
                     assert r._shower_aff_valid_for(boy_child, make_aff('shower_takeshower_wall_noprivacy_YAE')) is False
                     assert r._shower_aff_valid_for(boy_child, make_aff('shower_takeshower_wall_privacy_CT')) is True
+
+                    # 17. Urgent toilet during forced sleep/eat: wait for toilet to finish (do NOT cancel toilet!),
+                    # and fridge_GrabLeftovers ALWAYS beats raw single-plate generic_consume_food inside fridge inventory!
+                    r.states[101] = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+                    game.motive_percent = lambda info, m: 0.15 if m == 'motive_Bladder' else 0.50
+                    assert autonomy_block.block_reason(make_aff('toilet-use-standing'), fake_sim) is None
+                    toilet_si = types.SimpleNamespace(
+                        affordance=make_aff('toilet-use-standing'),
+                        context=InteractionContext(fake_sim, InteractionContext.SOURCE_AUTONOMY),
+                        visible=True,
+                    )
+                    fake_sim.si_state = [toilet_si]
+                    st_t = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    assert r._block_others(fake_sim, st_t) is True
+                    assert st_t.note == 'using toilet'
+                    fake_sim.si_state = []
+
+                    # Fridge GrabLeftovers must outrank raw plate inside fridge inventory
+                    plate_in_fr = FakeObj(901, 'foodSingle_Salad', [make_aff('generic_consume_food')])
+                    fr_with_inv = FakeObj(902, 'fridge_Modern', [aff_left])
+                    fr_with_inv.inventory_component = [plate_in_fr]
+                    game.lot_objects = lambda: [fr_with_inv]
+                    ecands = r._eat_candidates(fake_sim, allow_quick=False)
+                    assert ecands and ecands[0][5] is aff_left, [c[5].__name__ for c in ecands]
+                    r.states.clear()
                 finally:
                     game.motive_percent = orig_motive
             finally:
