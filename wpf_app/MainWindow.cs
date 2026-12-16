@@ -298,7 +298,7 @@ namespace SimKitPanel
         {
             _schedulesView = new SchedulesView(this, _modDir, ShowToast);
             _babyCareView = new BabyCareView(this, _modDir, ShowToast);
-            _storeView = new StoreView(this, _mgr, () => { RebuildRail(); }, ShowToast);
+            _storeView = new StoreView(this, _mgr, () => { RebuildRail(); }, ShowToast, extId => NavigateTo("extmod:" + extId));
             _liveView = BuildLiveView();
         }
 
@@ -383,6 +383,77 @@ namespace SimKitPanel
                 _railModulesPanel.Children.Add(btn);
             }
 
+            // Visually separated section for imported third-party local mods
+            var importedExt = _mgr.GetImportedLocalMods();
+            if (importedExt.Count > 0)
+            {
+                _railModulesPanel.Children.Add(new Border
+                {
+                    Height = 1, Background = AppMeta.Brush("#45C7A7E0"),
+                    Margin = new Thickness(6, 7, 6, 7)
+                });
+                if (!_railCollapsed)
+                {
+                    _railModulesPanel.Children.Add(new TextBlock
+                    {
+                        Text = "已移入本地 Mod", FontFamily = UiFactory.MainFont, FontSize = 10.5, FontWeight = FontWeights.SemiBold,
+                        Foreground = AppMeta.Brush(Theme.CarryFg), Margin = new Thickness(6, 0, 0, 6)
+                    });
+                }
+                foreach (var ext in importedExt)
+                {
+                    string eid = JsonHelper.GetStr(ext, "id");
+                    string ename = JsonHelper.GetStr(ext, "name", eid);
+                    string pageKey = "extmod:" + eid;
+                    bool active = _activePageKey == pageKey;
+
+                    Button btn;
+                    if (_railCollapsed)
+                    {
+                        btn = UiFactory.MakeButton("", active ? Theme.CarryBg : "#00FFFFFF", active ? Theme.CarryFg : Theme.NavIdleFg, true, 6, 8, null, null, 16, 14);
+                        btn.Content = new Border
+                        {
+                            Width = 24, Height = 24, CornerRadius = new CornerRadius(8),
+                            Background = AppMeta.Brush(Theme.CarryBg),
+                            Child = new TextBlock
+                            {
+                                Text = string.IsNullOrEmpty(ename) ? "M" : ename.Substring(0, 1).ToUpperInvariant(),
+                                FontFamily = UiFactory.MainFont, FontSize = 11.5, FontWeight = FontWeights.Bold,
+                                Foreground = AppMeta.Brush(Theme.CarryFg),
+                                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                            }
+                        };
+                    }
+                    else
+                    {
+                        btn = UiFactory.MakeButton(ename, active ? Theme.CarryBg : "#00FFFFFF", active ? Theme.CarryFg : Theme.NavIdleFg, true, 10, 8, null, null, 16, 14);
+                        var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                        sp.Children.Add(new Border
+                        {
+                            Width = 20, Height = 20, CornerRadius = new CornerRadius(6),
+                            Background = AppMeta.Brush(Theme.CarryBg), Margin = new Thickness(0, 0, 7, 0),
+                            Child = new TextBlock
+                            {
+                                Text = "⚙", FontSize = 11, Foreground = AppMeta.Brush(Theme.CarryFg),
+                                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                            }
+                        });
+                        sp.Children.Add(new TextBlock
+                        {
+                            Text = ename, VerticalAlignment = VerticalAlignment.Center,
+                            TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 118
+                        });
+                        btn.Content = sp;
+                    }
+                    btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    btn.Margin = new Thickness(0, 0, 0, 5);
+                    btn.ToolTip = ename + "（已移入的本地第三方 Mod）";
+                    btn.Tag = pageKey;
+                    btn.Click += (s, e) => NavigateTo(pageKey);
+                    _railModulesPanel.Children.Add(btn);
+                }
+            }
+
             int upd = _mgr.CountAvailableUpdates();
             if (_railCollapsed)
             {
@@ -431,9 +502,11 @@ namespace SimKitPanel
             {
                 var b = c as Button;
                 if (b == null) continue;
-                bool active = string.Equals(b.Tag as string, _activePageKey, StringComparison.Ordinal);
-                b.Background = AppMeta.Brush(active ? Theme.NavActiveBg : "#00FFFFFF");
-                b.Foreground = AppMeta.Brush(active ? Theme.NavActiveFg : Theme.NavIdleFg);
+                string tag = b.Tag as string ?? "";
+                bool active = string.Equals(tag, _activePageKey, StringComparison.Ordinal);
+                bool isExt = tag.StartsWith("extmod:");
+                b.Background = AppMeta.Brush(active ? (isExt ? Theme.CarryBg : Theme.NavActiveBg) : "#00FFFFFF");
+                b.Foreground = AppMeta.Brush(active ? (isExt ? Theme.CarryFg : Theme.NavActiveFg) : Theme.NavIdleFg);
             }
             bool storeAct = _activePageKey == "store";
             _railStoreBtn.Background = AppMeta.Brush(storeAct ? Theme.NavActiveBg : "#00FFFFFF");
@@ -461,6 +534,21 @@ namespace SimKitPanel
                 RenderLiveCards();
                 RefreshLogs();
                 _pageHost.Content = _liveView;
+            }
+            else if (key.StartsWith("extmod:"))
+            {
+                string eid = key.Substring(7);
+                var extMeta = _mgr.GetImportedLocalMods().FirstOrDefault(m => string.Equals(JsonHelper.GetStr(m, "id"), eid, StringComparison.OrdinalIgnoreCase));
+                if (extMeta == null) { NavigateTo("store"); return; }
+                string ename = JsonHelper.GetStr(extMeta, "name", eid);
+                string epath = JsonHelper.GetStr(extMeta, "path");
+                _pageHost.Content = new ExternalModSettingsView(this, eid, ename, epath, () =>
+                {
+                    _mgr.RemoveLocalModFromPanel(eid);
+                    ShowToast("已将「" + ename + "」移出 SimKit 面板");
+                    RebuildRail();
+                    NavigateTo("store");
+                }, ShowToast);
             }
             else if (key.StartsWith("mod:"))
             {

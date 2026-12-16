@@ -698,5 +698,58 @@ namespace SimKitPanel
             }
             return res;
         }
+
+        // ---- Imported Third-Party Local Mods (stored separately in SimKit_hub.json) ----
+
+        public List<Dictionary<string, object>> GetImportedLocalMods()
+        {
+            var outList = new List<Dictionary<string, object>>();
+            var list = JsonHelper.EnsureList(Hub, "imported_local_mods");
+            foreach (var o in list)
+            {
+                var d = o as Dictionary<string, object>;
+                if (d == null) continue;
+                string p = JsonHelper.GetStr(d, "path");
+                if (!string.IsNullOrEmpty(p) && (Directory.Exists(p) || File.Exists(p)))
+                    outList.Add(d);
+            }
+            return outList;
+        }
+
+        public bool IsLocalModImported(string modId)
+        {
+            return GetImportedLocalMods().Any(d => string.Equals(JsonHelper.GetStr(d, "id"), modId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public void ImportLocalModToPanel(LocalModInfo mod)
+        {
+            if (mod == null) return;
+            var list = JsonHelper.EnsureList(Hub, "imported_local_mods");
+            list.RemoveAll(o =>
+            {
+                var d = o as Dictionary<string, object>;
+                return d != null && string.Equals(JsonHelper.GetStr(d, "id"), mod.Id, StringComparison.OrdinalIgnoreCase);
+            });
+            list.Add(new Dictionary<string, object>
+            {
+                { "id", mod.Id },
+                { "name", mod.Name },
+                { "path", mod.FullPath },
+                { "config_count", mod.ConfigFiles.Count },
+                { "setting_count", mod.TotalSettingCount }
+            });
+            SaveHub();
+        }
+
+        public void RemoveLocalModFromPanel(string modId)
+        {
+            var list = JsonHelper.EnsureList(Hub, "imported_local_mods");
+            int removed = list.RemoveAll(o =>
+            {
+                var d = o as Dictionary<string, object>;
+                return d != null && string.Equals(JsonHelper.GetStr(d, "id"), modId, StringComparison.OrdinalIgnoreCase);
+            });
+            if (removed > 0) SaveHub();
+        }
     }
 }
