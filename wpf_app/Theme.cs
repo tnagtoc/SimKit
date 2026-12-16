@@ -31,14 +31,14 @@ namespace SimKitPanel
         public const string NavHoverBg = "#75FFF0F7";
         public const string NavIdleFg = "#6B5763";
 
-        // Layered Frosted Glass Surfaces (genuinely translucent so Acrylic blur shows through!)
-        public const string GlassCard = "#7AFFFFFF";      // 48% white frost for main panels
-        public const string GlassSubCard = "#A6FFFFFF";   // 65% white frost for inner list cards
-        public const string GlassHeader = "#42FFFFFF";    // 26% sheer frost for top bar
-        public const string GlassRail = "#62FFFFFF";      // 38% frosted glass left rail
-        public const string GlassWell = "#4AFFFFFF";      // 29% sheer frost for inner wells/timeline
-        public const string GlassPillBar = "#72FFFFFF";   // 45% frosted capsule for segmented tabs
-        public const string GlassGhostBtn = "#7AFFFFFF";  // 48% frosted ghost button
+        // Layered Frosted Glass Surfaces (creamy sakura frosted glass — clearly translucent yet bright & crisp)
+        public const string GlassCard = "#A8FFFFFF";      // 66% white frost for main panels
+        public const string GlassSubCard = "#CCFFFFFF";   // 80% white frost for inner list cards
+        public const string GlassHeader = "#70FFFFFF";    // 44% frost for top bar
+        public const string GlassRail = "#8CFFFFFF";      // 55% frosted glass left rail
+        public const string GlassWell = "#78FFFFFF";      // 47% frost for inner wells
+        public const string GlassPillBar = "#9EFFFFFF";   // 62% frosted capsule for segmented tabs
+        public const string GlassGhostBtn = "#9EFFFFFF";  // 62% frosted ghost button
 
         // Borderless cards: only kept ultra-sheer for inputs/focus
         public const string BorderSoft = "#00FFFFFF";
@@ -74,10 +74,10 @@ namespace SimKitPanel
             };
             if (nativeAcrylic)
             {
-                // Sheer 28-34% pale sakura veil so real Windows 11 Acrylic Gaussian blur is unmistakably visible!
-                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#52FFF5F9"), 0.0));
-                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#46FFEBF3"), 0.5));
-                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#52FFF7FB"), 1.0));
+                // Creamy ~56-58% pale sakura frosted veil: unmistakably frosted Acrylic without looking overly transparent
+                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#94FFF6FA"), 0.0));
+                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#8CFFEBF3"), 0.5));
+                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#94FFF7FB"), 1.0));
             }
             else
             {
@@ -99,8 +99,8 @@ namespace SimKitPanel
             };
             if (nativeAcrylic)
             {
-                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#88FFF7FA"), 0.0));
-                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#7EFFEDF4"), 1.0));
+                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#B8FFF7FA"), 0.0));
+                lg.GradientStops.Add(new GradientStop(AppMeta.Hex("#B0FFEDF4"), 1.0));
             }
             else
             {
