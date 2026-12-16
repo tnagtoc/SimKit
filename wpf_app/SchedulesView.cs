@@ -419,9 +419,8 @@ namespace SimKitPanel
                 bool on = JsonHelper.GetBool(s, "enabled", true);
                 var card = new Border
                 {
-                    Background = AppMeta.Brush(sel ? Theme.TonalBg : Theme.GlassSubCard),
-                    BorderBrush = AppMeta.Brush(sel ? Theme.Primary : Theme.BorderSubCard),
-                    BorderThickness = new Thickness(sel ? 1.6 : 1), CornerRadius = new CornerRadius(13),
+                    Background = AppMeta.Brush(sel ? Theme.NavActiveBg : Theme.GlassSubCard),
+                    CornerRadius = new CornerRadius(13),
                     Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 0, 0, 7), Cursor = Cursors.Hand
                 };
                 var sp = new StackPanel();
@@ -465,7 +464,7 @@ namespace SimKitPanel
             for (int hr = 0; hr <= 24; hr += 2)
             {
                 double x = padL + (hr / 24.0) * usable;
-                _timelineCanvas.Children.Add(new Line { X1 = x, Y1 = 22, X2 = x, Y2 = h - 7, Stroke = AppMeta.Brush("#EED2DF"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 2 } });
+                _timelineCanvas.Children.Add(new Line { X1 = x, Y1 = 22, X2 = x, Y2 = h - 7, Stroke = AppMeta.Brush("#55D9ABC0"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 2, 2 } });
                 var lbl = new TextBlock { Text = string.Format("{0:D2}:00", hr), FontFamily = UiFactory.MonoFont, FontSize = 9, Foreground = AppMeta.Brush(Theme.InkMuted) };
                 Canvas.SetLeft(lbl, x - 14); Canvas.SetTop(lbl, 4);
                 _timelineCanvas.Children.Add(lbl);
@@ -495,7 +494,7 @@ namespace SimKitPanel
                         var bar = new Border
                         {
                             Width = Math.Max(6, x2 - x1), Height = h - 38, Background = AppMeta.Brush(meta.Bg),
-                            BorderBrush = AppMeta.Brush(meta.Accent), BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(9), Cursor = Cursors.Hand,
+                            CornerRadius = new CornerRadius(10), Cursor = Cursors.Hand,
                             ToolTip = string.Format("{0} [{1}] {2}-{3} ({4})", meta.Label, isReq ? "强制" : "建议", JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end"), TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null))
                         };
                         if (x2 - x1 >= 22)
@@ -541,7 +540,7 @@ namespace SimKitPanel
                 var meta = AppMeta.GetTask(JsonHelper.GetStr(rb, "task", "eat"));
                 string bmode = JsonHelper.GetStr(rb, "mode", "");
                 bool isReq = bmode == "require" ? true : (bmode == "suggest" ? false : !JsonHelper.GetBool(auto, meta.Kind, true));
-                var card = new Border { Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(13, 10, 13, 10), Margin = new Thickness(0, 0, 0, 8) };
+                var card = new Border { Background = AppMeta.Brush(Theme.GlassSubCard), CornerRadius = new CornerRadius(14), Padding = new Thickness(13, 10, 13, 10), Margin = new Thickness(0, 0, 0, 8) };
                 var dock = new DockPanel();
                 var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 if (i > 0) { var up = UiFactory.MakeButton("↑", Theme.GlassGhostBtn, Theme.InkSecondary, false, 8, 4.5, Theme.BorderSubCard, null, 16, 10); up.Margin = new Thickness(0, 0, 5, 0); up.Click += (s, e) => MoveBlock(idx, -1); btns.Children.Add(up); }
@@ -605,7 +604,7 @@ namespace SimKitPanel
                     var m = obj as Dictionary<string, object>;
                     long? mid = m != null ? JsonHelper.GetLongNullable(m, "id") : null;
                     string mname = m != null ? JsonHelper.GetStr(m, "name", "?") : (obj != null ? obj.ToString() : "?");
-                    var row = new Border { Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11), Padding = new Thickness(11, 8, 11, 8), Margin = new Thickness(0, 0, 0, 6) };
+                    var row = new Border { Background = AppMeta.Brush(Theme.GlassSubCard), CornerRadius = new CornerRadius(11), Padding = new Thickness(11, 8, 11, 8), Margin = new Thickness(0, 0, 0, 6) };
                     var d = new DockPanel();
                     var rm = UiFactory.MakeButton("移出", Theme.DangerBg, Theme.DangerFg, false, 10, 3.5, Theme.DangerBorder, null, 16, 11);
                     rm.Click += (s, e) => RemoveMember(mid, mname);
@@ -758,7 +757,7 @@ namespace SimKitPanel
         {
             var card = new Border
             {
-                Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1),
+                Background = AppMeta.Brush(Theme.GlassSubCard),
                 CornerRadius = new CornerRadius(14), Padding = new Thickness(15, 13, 15, 13), Margin = new Thickness(0, 0, 0, 9)
             };
             var dock = new DockPanel();

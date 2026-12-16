@@ -308,8 +308,8 @@ namespace SimKitPanel
 
                 var card = new Border
                 {
-                    Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(hasUpdate ? Theme.Primary : Theme.BorderSubCard),
-                    BorderThickness = new Thickness(hasUpdate ? 1.6 : 1), CornerRadius = new CornerRadius(15),
+                    Background = AppMeta.Brush(hasUpdate ? Theme.TonalBg : Theme.GlassSubCard),
+                    CornerRadius = new CornerRadius(15),
                     Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(0, 0, 0, 10)
                 };
                 var dock = new DockPanel();

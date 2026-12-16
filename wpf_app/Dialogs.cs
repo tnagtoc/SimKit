@@ -91,9 +91,7 @@ namespace SimKitPanel
 
             var outer = new Border
             {
-                Background = Theme.ModalVeil(false),
-                BorderBrush = AppMeta.Brush(Theme.BorderCard),
-                BorderThickness = new Thickness(1)
+                Background = Theme.ModalVeil(false)
             };
 
             w.SourceInitialized += (s, e) =>
@@ -106,8 +104,6 @@ namespace SimKitPanel
             var hdr = new Border
             {
                 Background = AppMeta.Brush(Theme.GlassHeader),
-                BorderBrush = AppMeta.Brush(Theme.BorderSoft),
-                BorderThickness = new Thickness(0, 0, 0, 1),
                 Padding = new Thickness(20, 14, 14, 14)
             };
             hdr.MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) w.DragMove(); };

@@ -126,9 +126,7 @@ namespace SimKitPanel
         {
             _outerBorder = new Border
             {
-                Background = Theme.WindowVeil(false),
-                BorderBrush = AppMeta.Brush(Theme.BorderSoft),
-                BorderThickness = new Thickness(1)
+                Background = Theme.WindowVeil(false)
             };
 
             var root = new DockPanel();
@@ -160,8 +158,6 @@ namespace SimKitPanel
             var bar = new Border
             {
                 Background = AppMeta.Brush(Theme.GlassHeader),
-                BorderBrush = AppMeta.Brush(Theme.BorderSoft),
-                BorderThickness = new Thickness(0, 0, 0, 1),
                 Padding = new Thickness(18, 11, 14, 11)
             };
             bar.MouseLeftButtonDown += (s, e) =>
@@ -227,8 +223,6 @@ namespace SimKitPanel
             var rail = new Border
             {
                 Background = AppMeta.Brush(Theme.GlassRail),
-                BorderBrush = AppMeta.Brush(Theme.BorderCard),
-                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(18),
                 Padding = new Thickness(10, 12, 10, 12)
             };
@@ -251,7 +245,7 @@ namespace SimKitPanel
             dock.Children.Add(topBar);
 
             var bottom = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
-            bottom.Children.Add(new Border { Height = 1, Background = AppMeta.Brush(Theme.BorderSoft), Margin = new Thickness(4, 0, 4, 10) });
+            bottom.Children.Add(new Border { Height = 1, Background = AppMeta.Brush("#40E5B4C9"), Margin = new Thickness(6, 0, 6, 10) });
 
             _railLiveBtn = UiFactory.MakeButton("实时监控", "#00FFFFFF", Theme.NavIdleFg, true, 10, 9, null, null, 16, 14);
             _railLiveBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -337,11 +331,11 @@ namespace SimKitPanel
             _logBox = new TextBox
             {
                 IsReadOnly = true, FontFamily = UiFactory.MonoFont, FontSize = 11.5,
-                Background = AppMeta.Brush("#EB2A1F28"), Foreground = AppMeta.Brush("#F9E8F0"),
+                Background = AppMeta.Brush("#BF2D202A"), Foreground = AppMeta.Brush("#FAECF3"),
                 BorderThickness = new Thickness(0), Padding = new Thickness(12, 10, 12, 10),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
             };
-            bot.Children.Add(new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, BorderBrush = AppMeta.Brush(Theme.BorderSoft), BorderThickness = new Thickness(1), Child = _logBox });
+            bot.Children.Add(new Border { CornerRadius = new CornerRadius(13), ClipToBounds = true, Child = _logBox });
             Grid.SetRow(bot, 2);
             g.Children.Add(bot);
 
