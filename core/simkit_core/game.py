@@ -290,8 +290,48 @@ def in_use(obj):
         return False
 
 
+def is_minor(sim_info):
+    return age_name(sim_info) in ('baby', 'infant', 'toddler', 'child', 'teen')
+
+
+def is_young_adult_or_older(sim_info):
+    return age_name(sim_info) in ('youngadult', 'adult', 'elder')
+
+
+def sim_gender(sim_info):
+    try:
+        info = getattr(sim_info, 'sim_info', sim_info)
+        g = getattr(info, 'gender', None)
+        if g is not None:
+            return int(g)
+    except Exception:
+        pass
+    return None
+
+
+def is_opposite_sex(sim_a, sim_b):
+    ga = sim_gender(sim_a)
+    gb = sim_gender(sim_b)
+    return ga is not None and gb is not None and ga != gb
+
+
+def can_share_bed(sim_a, sim_b):
+    """Strict double-bed sharing policy:
+    - Opposite-sex minors (or any minor with opposite-sex Sim) can NEVER share a bed.
+    - Only adult (YoungAdult+) romantic partners / spouses can share an occupied double bed."""
+    if sim_a is None or sim_b is None or sim_a is sim_b:
+        return False
+    info_a = getattr(sim_a, 'sim_info', sim_a)
+    info_b = getattr(sim_b, 'sim_info', sim_b)
+    if (is_minor(info_a) or is_minor(info_b)) and is_opposite_sex(info_a, info_b):
+        return False
+    if not (is_young_adult_or_older(info_a) and is_young_adult_or_older(info_b)):
+        return False
+    return is_romantic_partner(sim_a, sim_b)
+
+
 def is_romantic_partner(sim_a, sim_b):
-    """True if sim_a and sim_b have a romantic/spouse relationship (safe to share a double bed)."""
+    """True if sim_a and sim_b have a romantic/spouse relationship."""
     if sim_a is None or sim_b is None or sim_a is sim_b:
         return False
     try:
@@ -301,8 +341,7 @@ def is_romantic_partner(sim_a, sim_b):
         id_b = getattr(info_b, 'sim_id', None)
         if id_a is None or id_b is None or id_a == id_b:
             return False
-        # Must both be teen+ to avoid any weird age sharing
-        if not (is_teen_or_older(info_a) and is_teen_or_older(info_b)):
+        if not (is_young_adult_or_older(info_a) and is_young_adult_or_older(info_b)):
             return False
         # Spouse check
         if getattr(info_a, 'spouse_sim_id', None) == id_b:
@@ -327,16 +366,55 @@ def is_romantic_partner(sim_a, sim_b):
 
 
 def bed_users(obj):
-    try:
-        fn = getattr(obj, 'get_users', None)
-        if callable(fn):
-            return list(fn(sims_only=True))
-    except Exception:
+    """Return all Sims currently occupying OR heading to use `obj` or ANY of its parts."""
+    found = []
+    seen = set()
+
+    def _add(u):
+        if u is None:
+            return
+        uid = getattr(u, 'sim_id', id(u))
+        if uid not in seen:
+            seen.add(uid)
+            found.append(u)
+
+    def _collect(target):
         try:
-            return list(obj.get_users())
+            fn = getattr(target, 'get_users', None)
+            if callable(fn):
+                try:
+                    for u in fn(sims_only=True):
+                        _add(u)
+                except TypeError:
+                    for u in fn():
+                        _add(u)
         except Exception:
             pass
-    return []
+
+    _collect(obj)
+    parts = getattr(obj, 'parts', None) or ()
+    for p in parts:
+        _collect(p)
+
+    # Also check all instanced Sims' active/queued interactions targeting this bed or any of its parts
+    # (catches sleepers who were already in bed before the schedule started even when parent obj.in_use is False!)
+    obj_id = getattr(obj, 'id', None)
+    part_ids = {id(p) for p in parts}
+    try:
+        for s in instanced_sims():
+            if getattr(s, 'sim_id', id(s)) in seen:
+                continue
+            for si, _is_run in sim_interactions(s):
+                tgt = getattr(si, 'target', None)
+                if tgt is None:
+                    continue
+                owner = getattr(tgt, 'part_owner', None) or tgt
+                if tgt is obj or owner is obj or id(tgt) in part_ids or (obj_id is not None and getattr(owner, 'id', None) == obj_id):
+                    _add(s)
+                    break
+    except Exception:
+        pass
+    return found
 
 
 def part_supports_affordance(part, aff):
@@ -351,24 +429,25 @@ def part_supports_affordance(part, aff):
 
 def free_bed_targets(obj, sim=None, aff=None):
     """Return (targets, is_shared) for a bed/furniture:
-    - Completely unoccupied bed -> ([obj], False) so Sims 4 natively resolves the best routable side/part!
-    - Occupied double bed -> ONLY returns unoccupied parts that support `aff` if `sim` is a romantic partner/spouse
-      of the current sleeper! Non-romantic Sims NEVER share an occupied double bed."""
-    if not in_use(obj):
+    - Completely unoccupied bed (neither obj nor any part in use, and no other sleeper/user) -> ([obj], False)
+    - Occupied double bed -> ONLY returns unoccupied parts that support `aff` if `can_share_bed(sim, u)` is True
+      for EVERY current sleeper (adult spouses/romantic partners ONLY; NEVER opposite-sex minors or non-partners!)."""
+    my_id = getattr(sim, 'sim_id', None) if sim is not None else None
+    other_users = [u for u in bed_users(obj) if getattr(u, 'sim_id', None) != my_id]
+    parts = getattr(obj, 'parts', None) or ()
+    any_part_busy = any(in_use(p) for p in parts)
+
+    if not in_use(obj) and not any_part_busy and not other_users:
         return [obj], False
 
-    # Object is currently in use: only allow sharing a 2-sided double bed with a romantic partner!
-    if sim is None:
+    # Bed is occupied by someone else: ONLY allow sharing if `can_share_bed` passes for all current users!
+    if sim is None or not parts or not other_users:
         return [], False
     try:
-        parts = getattr(obj, 'parts', None)
-        if not parts:
+        if not all(can_share_bed(sim, u) for u in other_users):
             return [], False
         free_parts = [p for p in parts if not in_use(p) and (aff is None or part_supports_affordance(p, aff))]
-        if not free_parts:
-            return [], False
-        users = [u for u in bed_users(obj) if getattr(u, 'sim_id', None) != getattr(sim, 'sim_id', None)]
-        if users and all(is_romantic_partner(sim, u) for u in users):
+        if free_parts:
             return free_parts, True
     except Exception:
         pass

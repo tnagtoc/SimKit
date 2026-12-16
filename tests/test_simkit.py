@@ -227,9 +227,11 @@ def run_tests():
         aff_bed_sleep = make_aff('bed_sleep')
         aff_sofa = make_aff('sofa_Nap')
 
-        spouse_sim = types.SimpleNamespace(sim_id=102, sim_info=types.SimpleNamespace(sim_id=102, spouse_sim_id=101))
-        roommate_sim = types.SimpleNamespace(sim_id=103, sim_info=types.SimpleNamespace(sim_id=103, spouse_sim_id=None))
+        spouse_sim = types.SimpleNamespace(sim_id=102, sim_info=types.SimpleNamespace(sim_id=102, spouse_sim_id=101, age='adult', gender=1))
+        roommate_sim = types.SimpleNamespace(sim_id=103, sim_info=types.SimpleNamespace(sim_id=103, spouse_sim_id=None, age='adult', gender=1))
         fake_info.spouse_sim_id = 102
+        fake_info.age = 'adult'
+        fake_info.gender = 2
 
         double_bed = FakeObj(301, 'bedDouble_Modern', [aff_butler, aff_child, aff_bed_sleep], in_use=True)
         double_bed.parts = [part_busy, part_free]
@@ -484,6 +486,23 @@ def run_tests():
                     assert feed_reason is not None and 'before baby care' in feed_reason, feed_reason
                     r.states[101].status = 'done'
                     assert autonomy_block.block_reason(make_aff('infant_Feed_Bottle'), fake_sim) is None
+
+                    # 15. Opposite-sex minors (child boy + child girl, or even romantic teen boy + teen girl)
+                    # MUST NEVER share a double bed — even when parent bed.in_use is False and only part.in_use is True!
+                    boy_child = types.SimpleNamespace(sim_id=701, sim_info=types.SimpleNamespace(sim_id=701, age='child', gender=1, spouse_sim_id=None))
+                    girl_child = types.SimpleNamespace(sim_id=702, sim_info=types.SimpleNamespace(sim_id=702, age='child', gender=2, spouse_sim_id=None))
+                    boy_teen = types.SimpleNamespace(sim_id=703, sim_info=types.SimpleNamespace(sim_id=703, age='teen', gender=1, spouse_sim_id=704))
+                    girl_teen = types.SimpleNamespace(sim_id=704, sim_info=types.SimpleNamespace(sim_id=704, age='teen', gender=2, spouse_sim_id=703))
+                    assert game.can_share_bed(boy_child, girl_child) is False
+                    assert game.can_share_bed(boy_teen, girl_teen) is False
+
+                    # Parent bed.in_use == False, only part_0.in_use == True with boy_child sleeping on part_0!
+                    p0 = types.SimpleNamespace(id=8011, in_use=True, get_users=lambda sims_only=True: [boy_child])
+                    p1 = types.SimpleNamespace(id=8012, in_use=False, get_users=lambda sims_only=True: [])
+                    kid_dbl = FakeObj(801, 'bedDouble_Kids', [aff_bed_sleep], in_use=False)
+                    kid_dbl.parts = [p0, p1]
+                    tgts_g, shared_g = game.free_bed_targets(kid_dbl, sim=girl_child, aff=aff_bed_sleep)
+                    assert tgts_g == [] and shared_g is False, (tgts_g, shared_g)
                 finally:
                     game.motive_percent = orig_motive
             finally:

@@ -1133,25 +1133,25 @@ class Runner:
                 free_targets, is_shared = game.free_bed_targets(obj, sim=sim, aff=aff)
                 if not free_targets:
                     continue
-                # If another Sim is already walking to this unoccupied bed, check if we can share it (spouse double bed only!)
+                # If another Sim is already walking to this unoccupied bed, check if we can share it (adult spouses/partners ONLY!)
                 if claimers and not is_shared:
                     parts = getattr(obj, 'parts', None) or ()
                     sleep_parts = [p for p in parts if not game.in_use(p) and game.part_supports_affordance(p, aff)]
                     claimed_parts = {cp for _csid, cp in claimers if cp is not None}
-                    all_partners = True
+                    all_allowed = True
                     for csid, _cp in claimers:
                         other_sim = self._sim_by_id(csid)
-                        if other_sim is None or not game.is_romantic_partner(sim, other_sim):
-                            all_partners = False
+                        if other_sim is None or not game.can_share_bed(sim, other_sim):
+                            all_allowed = False
                             break
-                    if all_partners and len(sleep_parts) >= 2:
+                    if all_allowed and len(sleep_parts) >= 2:
                         avail = [p for p in sleep_parts if getattr(p, 'id', id(p)) not in claimed_parts]
                         if not avail:
                             continue
                         free_targets = avail
                         is_shared = True
                     else:
-                        # Single bed or non-romantic claimer -> don't collide on the same bed!
+                        # Single bed or disallowed pair (e.g. opposite-sex minors / siblings / non-partners) -> skip!
                         continue
 
                 name = game.affordance_name(aff)
@@ -1210,9 +1210,9 @@ class Runner:
                 st.last_cand_key = cand_key
                 st.extra_affs.add(aff)
                 st.attempts = 0
-                obj_nm = getattr(getattr(obj, 'definition', None), 'name', '') or ''
-                log.info('pushed sleep: {} on {} (tier {}) for {}'.format(
-                    game.affordance_name(aff), obj_nm, tier, game.sim_name(sim.sim_info)))
+                obj_nm = getattr(getattr(obj, 'definition', None), 'name', '') or type(obj).__name__
+                log.info('pushed sleep: {} on {}#{} (tier {}) for {}'.format(
+                    game.affordance_name(aff), obj_nm, getattr(obj, 'id', '?'), tier, game.sim_name(sim.sim_info)))
                 return
             st.failed_cands.add(cand_key)
         st.attempts += 1

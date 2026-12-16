@@ -239,6 +239,13 @@ def _check_autonomy(cls, target, context):
                 return TestResult(False, reason)
             if _held_for_someone_else(cls, target, sim):
                 return TestResult(False, 'SimSchedules: this shower is held for the next Sim in line')
+            # Prevent autonomous sharing of an occupied double bed by disallowed pairs (e.g. opposite-sex minors)
+            if sim is not None and target is not None and 'sleep' in categories(cls):
+                bed = getattr(target, 'part_owner', None) or target
+                if classify.is_bed_sleep_name(game.affordance_name(cls)):
+                    other_users = [u for u in game.bed_users(bed) if getattr(u, 'sim_id', None) != sim.sim_id]
+                    if other_users and any(not game.can_share_bed(sim, u) for u in other_users):
+                        return TestResult(False, 'SimSchedules: bed sharing not allowed for this pair')
     except Exception:
         game.warn_once('autotest', 'autonomy check failed')
     return None
