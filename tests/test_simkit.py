@@ -503,6 +503,33 @@ def run_tests():
                     kid_dbl.parts = [p0, p1]
                     tgts_g, shared_g = game.free_bed_targets(kid_dbl, sim=girl_child, aff=aff_bed_sleep)
                     assert tgts_g == [] and shared_g is False, (tgts_g, shared_g)
+
+                    # 16. Interrupted FORCED shower / eat / homework MUST resume instead of falsely marking 'done',
+                    # and _YAE wall showers must NOT be picked for a Child!
+                    st_int_sh = runner.TaskState((1, 3, 10, 'shower', 'require'), 'shower', 0, 'Schedule 1', 'require')
+                    st_int_sh.status = 'running'
+                    st_int_sh.si = types.SimpleNamespace(has_been_canceled=True)
+                    game.need_percent = lambda s, t: 0.45
+                    r._handle_shower(fake_sim, st_int_sh, running=[], queued=[], give_up=6)
+                    assert st_int_sh.status != 'done', st_int_sh.status
+
+                    st_int_eat = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    st_int_eat.status = 'running'
+                    st_int_eat.ate_consume = True
+                    st_int_eat.si = types.SimpleNamespace(has_been_canceled=True)
+                    game.motive_percent = lambda info, m: 0.40
+                    r._handle_eat_idle(fake_sim, st_int_eat, was_active=True, give_up=6)
+                    assert st_int_eat.status == 'pending', st_int_eat.status
+
+                    st_int_hw = runner.TaskState((1, 4, 10, 'homework', 'require'), 'homework', 0, 'Schedule 1', 'require')
+                    st_int_hw.status = 'running'
+                    st_int_hw.si = types.SimpleNamespace(has_been_canceled=True)
+                    r._handle_homework_idle(fake_sim, st_int_hw, was_active=True, give_up=6)
+                    assert st_int_hw.status == 'pending', st_int_hw.status
+
+                    # Age-matched shower check: _YAE rejected for child, _CT accepted for child!
+                    assert r._shower_aff_valid_for(boy_child, make_aff('shower_takeshower_wall_noprivacy_YAE')) is False
+                    assert r._shower_aff_valid_for(boy_child, make_aff('shower_takeshower_wall_privacy_CT')) is True
                 finally:
                     game.motive_percent = orig_motive
             finally:

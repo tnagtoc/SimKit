@@ -493,18 +493,40 @@ class Runner:
         except Exception:
             game.warn_once('notify', 'could not show notification')
 
-    def _shower_options(self):
-        if 'shower_objs' not in self._tick_cache:
+    def _shower_aff_valid_for(self, sim, aff):
+        name = game.affordance_name(aff)
+        if not name:
+            return False
+        toks = set(classify.tokens(name))
+        age = game.age_name(sim.sim_info)
+        is_ct = age in ('child', 'teen')
+        is_yae = age in ('youngadult', 'adult', 'elder')
+        if 'yae' in toks and not is_yae:
+            return False
+        if 'ct' in toks and not is_ct:
+            return False
+        if 'child' in toks and age != 'child':
+            return False
+        if 'toddler' in toks and age != 'toddler':
+            return False
+        return True
+
+    def _shower_options(self, sim=None):
+        age_key = game.age_name(sim.sim_info) if sim is not None else 'any'
+        ckey = ('shower_objs', age_key)
+        if ckey not in self._tick_cache:
             best = {}
             for rank, obj, aff in self._candidates('shower'):
+                if sim is not None and not self._shower_aff_valid_for(sim, aff):
+                    continue
                 oid = getattr(obj, 'id', None)
                 # Heavily penalize 'noprivacy' public wall showers so Sims never pick them over normal showers!
                 aff_low = game.affordance_name(aff).lower()
                 eff_rank = rank + (500 if 'noprivacy' in aff_low else 0)
                 if oid not in best or eff_rank < best[oid][0]:
                     best[oid] = (eff_rank, obj, aff)
-            self._tick_cache['shower_objs'] = {oid: (o, a) for oid, (_, o, a) in best.items()}
-        return self._tick_cache['shower_objs']
+            self._tick_cache[ckey] = {oid: (o, a) for oid, (_, o, a) in best.items()}
+        return self._tick_cache[ckey]
 
     def _plan_showers(self, work_list):
         new = []
@@ -518,8 +540,8 @@ class Runner:
             new.append((sim, st))
         if not new:
             return
-        options = self._shower_options()
         for sim, st in new:
+            options = self._shower_options(sim)
             oid = self.showers.join(sim.sim_id, list(options), lambda o: game.distance(sim, options[o][0]))
             st.target_id = oid
             if oid is None:
@@ -539,9 +561,17 @@ class Runner:
             st.status, st.note = 'queued', 'on the way'
             return
         if st.status == 'running':
-            st.status, st.note = 'done', ''
-            self.showers.remove(sid)
-            return
+            # If a FORCED shower was interrupted mid-way (hygiene still < 80% or interaction was canceled early),
+            # resume showering instead of falsely marking it done!
+            pct_now = game.need_percent(sim, 'shower')
+            interrupted = bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
+            if st.mode == 'require' and ((pct_now is not None and pct_now < NEED_FULL) or (interrupted and (pct_now is None or pct_now < NEED_MAX))):
+                st.status, st.note = 'pending', 'resuming interrupted shower'
+                st.si = None
+            else:
+                st.status, st.note = 'done', ''
+                self.showers.remove(sid)
+                return
         if st.status == 'queued':
             st.attempts += 1
             st.status = 'pending'
@@ -557,7 +587,7 @@ class Runner:
             self.showers.remove(sid)
             log.info('gave up on shower for {} ({})'.format(game.sim_name(sim.sim_info), st.note))
             return
-        options = self._shower_options()
+        options = self._shower_options(sim)
         oid, pos = self.showers.line_of(sid)
         if oid not in options:
             oid = self.showers.join(sid, list(options), lambda o: game.distance(sim, options[o][0]))
@@ -1538,6 +1568,16 @@ class Runner:
                     return self._feed_toddler_idle(sim, st, give_up)
                 st.status = 'done'
                 return
+            # If a FORCED meal was interrupted before the Sim was actually fed (still < 70% full or canceled early),
+            # resume eating instead of falsely marking it done!
+            pct_now = game.motive_percent(sim.sim_info, 'motive_Hunger')
+            interrupted = bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
+            if st.mode == 'require' and ((pct_now is not None and pct_now < 0.70) or (interrupted and (pct_now is None or pct_now < NEED_FULL))):
+                st.status, st.note = 'pending', 'resuming interrupted meal'
+                st.si = None
+                st.ate_consume = False
+                st.eat_grab_ticks = 0
+                return
             st.status = 'done'
             return
         pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
@@ -1588,6 +1628,11 @@ class Runner:
             if st.status != 'running':
                 st.attempts += 1
                 st.status = 'pending'
+                return
+            interrupted = bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
+            if st.mode == 'require' and interrupted:
+                st.status, st.note = 'pending', 'resuming interrupted homework'
+                st.si = None
                 return
             st.status = 'done'
             return
@@ -1706,6 +1751,12 @@ class Runner:
         if st.si is None and (running or queued):
             st.si = (running or queued)[0]
         if st.si is not None and getattr(st.si, 'user_canceled', False):
+            # If the player interrupted a FORCED task by giving a temporary order (e.g. go to toilet),
+            # wait for the player's order to finish and RESUME the forced task instead of abandoning it!
+            if st.mode == 'require' and self._player_others(sim, st):
+                st.si = None
+                st.status, st.note = 'waiting', 'following your order'
+                return
             st.status, st.note = 'cancelled', 'cancelled by player'
             log.info('player cancelled {} for {}'.format(st.task, game.sim_name(sim.sim_info)))
             return
