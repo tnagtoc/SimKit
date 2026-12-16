@@ -621,41 +621,20 @@ namespace SimKitPanel
                 var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
                 sp.Children.Add(new TextBlock
                 {
-                    Text = "尚未扫描本地第三方 Mod", FontFamily = UiFactory.MainFont, FontSize = 15.5,
+                    Text = _isScanning
+                        ? "正在扫描，请稍候..."
+                        : (live ? "点击下方按钮进行首次扫描" : "当前游戏未开启，请在游玩时进行首次扫描"),
+                    FontFamily = UiFactory.MainFont, FontSize = 14,
                     FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary),
-                    HorizontalAlignment = HorizontalAlignment.Center
-                });
-                sp.Children.Add(new TextBlock
-                {
-                    Text = "为了准确识别所有第三方 Mod 在游戏里的真实设置菜单（不限语言、不挑电脑），首次扫描必须在《模拟人生 4》打开并进入生活模式后，由你手动点击扫描。",
-                    FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush(Theme.InkSecondary),
                     TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 10, 0, 16)
+                    Margin = new Thickness(0, 0, 0, 18)
                 });
-
-                var statusPill = new Border
-                {
-                    Background = AppMeta.Brush(live ? Theme.SuccessBg : Theme.TonalBg),
-                    CornerRadius = new CornerRadius(12),
-                    Padding = new Thickness(12, 5, 12, 5),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(0, 0, 0, 16),
-                    Child = new TextBlock
-                    {
-                        Text = _isScanning
-                            ? "⏳ 正在与游戏通信并解析 Mod 多语言字库，请稍候..."
-                            : (live ? "● 已检测到《模拟人生 4》生活模式运行中，可以开始扫描" : "○ 请先打开《模拟人生 4》并进入生活模式"),
-                        FontFamily = UiFactory.MainFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-                        Foreground = AppMeta.Brush(live ? Theme.SuccessFg : Theme.TonalFg)
-                    }
-                };
-                sp.Children.Add(statusPill);
 
                 var scanNowBtn = UiFactory.MakeButton(
-                    _isScanning ? "正在扫描游戏内 Mod..." : (live ? "手动扫描游戏内 Mod" : "请先进入游戏生活模式"),
+                    _isScanning ? "正在扫描..." : "扫描 Mod",
                     (live && !_isScanning) ? Theme.Primary : Theme.GlassWell,
                     (live && !_isScanning) ? "#FFFFFF" : Theme.InkMuted,
-                    true, 22, 9, null, null, 16, 18);
+                    true, 24, 9, null, null, 16, 18);
                 scanNowBtn.IsEnabled = live && !_isScanning;
                 scanNowBtn.HorizontalAlignment = HorizontalAlignment.Center;
                 scanNowBtn.Click += async (s, e) => await DoManualLiveScanAsync();
