@@ -253,7 +253,7 @@ namespace SimKitPanel
             _railLiveBtn.ToolTip = "实时监控与日志";
             _railLiveBtn.Click += (s, e) => NavigateTo("live");
 
-            _railStoreBtn = UiFactory.MakeButton("模块中心", "#00FFFFFF", Theme.NavIdleFg, true, 10, 9, null, "create.png", 16, 14);
+            _railStoreBtn = UiFactory.MakeButton("模块中心", "#00FFFFFF", Theme.NavIdleFg, true, 10, 9, null, "store.png", 18, 14);
             _railStoreBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
             _railStoreBtn.ToolTip = "模块中心 / 在线更新";
             _railStoreBtn.Click += (s, e) => NavigateTo("store");
@@ -396,10 +396,10 @@ namespace SimKitPanel
                 };
                 _railLiveBtn.Content = pulsePath;
                 _railLiveBtn.ToolTip = "实时监控与日志";
-                var storeImg = IconStore.Get("create.png");
+                var storeImg = IconStore.Get("store.png");
                 if (storeImg != null)
                 {
-                    var imgEl = new Image { Source = storeImg, Width = 20, Height = 20 };
+                    var imgEl = new Image { Source = storeImg, Width = 22, Height = 22 };
                     RenderOptions.SetBitmapScalingMode(imgEl, BitmapScalingMode.HighQuality);
                     _railStoreBtn.Content = imgEl;
                 }
@@ -410,10 +410,10 @@ namespace SimKitPanel
             {
                 _railLiveBtn.Content = "实时监控与日志";
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                var storeImg = IconStore.Get("create.png");
+                var storeImg = IconStore.Get("store.png");
                 if (storeImg != null)
                 {
-                    var imgEl = new Image { Source = storeImg, Width = 16, Height = 16, Margin = new Thickness(0, 0, 7, 0) };
+                    var imgEl = new Image { Source = storeImg, Width = 18, Height = 18, Margin = new Thickness(0, 0, 7, 0) };
                     RenderOptions.SetBitmapScalingMode(imgEl, BitmapScalingMode.HighQuality);
                     sp.Children.Add(imgEl);
                 }
