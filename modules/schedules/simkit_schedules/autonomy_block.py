@@ -200,13 +200,24 @@ def block_reason(affordance, sim, instance=None):
     if not cats:
         return None
 
+    dow, minute = None, None
+    try:
+        import services
+        ts = services.time_service()
+        sn = getattr(ts, 'sim_now', None) if ts else None
+        if sn is not None:
+            dow = int(sn.day())
+            minute = int(sn.hour()) * 60 + int(sn.minute())
+    except Exception:
+        pass
+
     blocked = {}
     for cat in cats:
         kind = schedule.CATEGORY_KIND.get(cat)
         if kind is None:
             continue
         for sch in scheds:
-            if not sch.autonomy_on(kind):
+            if not sch.autonomy_on(kind, dow=dow, minute=minute):
                 blocked[cat] = sch
                 break
     if not blocked:

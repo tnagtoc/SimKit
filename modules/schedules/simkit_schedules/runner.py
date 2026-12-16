@@ -787,10 +787,11 @@ class Runner:
         if blk is None or not sch.block_carry_over(blk):
             return False
         # Forced ('require') carry-over means "don't interrupt an ongoing forced activity at block end":
-        # - sleep: ONLY continue if already asleep (never start new forced sleep outside the window)
+        # - sleep / eat: ONLY continue if ALREADY running (already asleep or already eating/holding food;
+        #   NEVER walk to the fridge to grab new leftovers after the forced eat window ends!)
         # - other tasks: ONLY continue if actively running/queued (never let a stuck 'waiting' task hijack next block)
         if st.mode == 'require':
-            if st.task == 'sleep':
+            if st.task in ('sleep', 'eat'):
                 return st.status == 'running'
             return st.status in ('running', 'queued')
         # Autonomous ('suggest') carry-over: if the Sim missed a need-based activity (sleep/shower/eat)
@@ -1597,6 +1598,28 @@ class Runner:
         return False
 
     def _handle_eat_idle(self, sim, st, was_active, give_up):
+        # Past a FORCED eat window (carried over): NEVER go back to the fridge to grab new leftovers!
+        # Only let them eat a plate ALREADY in their hand (Tier -1), otherwise immediately finish!
+        if self._is_carry_key(st.key) and st.mode == 'require':
+            if getattr(st, 'ate_consume', False):
+                st.status, st.note = 'done', ''
+                return
+            held = [
+                (obj, aff)
+                for obj in game.carried_objects(sim)
+                for aff in game.object_affordances(obj, None)
+                if self._is_valid_eat_aff(sim, aff, allow_quick=False) is not None
+            ]
+            if held and getattr(st, 'eat_grab_ticks', 0) < 2:
+                st.eat_grab_ticks = getattr(st, 'eat_grab_ticks', 0) + 1
+                self.note_eat_grab(sim.sim_id)
+                obj, aff = held[0]
+                if self._push(sim, aff, obj):
+                    st.status, st.note = 'queued', 'finishing held meal'
+                    st.extra_affs.add(aff)
+                    return
+            st.status, st.note = 'done', 'eat window ended'
+            return
         if was_active:
             if st.status != 'running':
                 st.attempts += 1

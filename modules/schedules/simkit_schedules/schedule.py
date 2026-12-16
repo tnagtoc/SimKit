@@ -225,17 +225,47 @@ class Schedule:
             return bool(self.carry_over)
         return bool(self.required_carry)
 
-    def autonomy_on(self, kind):
-        """Whether autonomous behavior outside blocks is allowed for `kind`.
-        For task kinds with explicit per-block modes: if ANY block of that task is 'require',
-        autonomous activity outside blocks is blocked; if all explicit blocks are 'suggest', it is allowed."""
+    def autonomy_on(self, kind, dow=None, minute=None):
+        """Whether autonomous behavior outside blocks is allowed for `kind` at (dow, minute).
+        - If a task has mixed 'require' and 'suggest' blocks, autonomy follows the timeline:
+          after a 'require' block -> autonomous OFF until the next 'suggest' block;
+          once a 'suggest' block starts -> autonomous ON until the next 'require' block!"""
         if kind == 'cooking':
             return kind in self.autonomy
         task = AUTONOMY_CATEGORY.get(kind)
         if task:
-            explicit = [b.mode for b in self.blocks if b.task == task and getattr(b, 'mode', None) in ('require', 'suggest')]
-            if explicit:
-                return 'require' not in explicit
+            task_blocks = [b for b in self.blocks if b.task == task]
+            if task_blocks:
+                modes = [self.block_mode(b) for b in task_blocks]
+                if all(m == 'require' for m in modes):
+                    return False
+                if all(m == 'suggest' for m in modes):
+                    return True
+                # Mixed 'require' and 'suggest' blocks:
+                if dow is not None and minute is not None:
+                    # 1) If currently inside an active block of this task, follow that block's mode
+                    active_modes = [
+                        self.block_mode(b)
+                        for b in task_blocks
+                        if b.block_day(dow, minute, 1) is not None
+                    ]
+                    if active_modes:
+                        return 'require' not in active_modes
+                    # 2) Otherwise follow the most recently started block of this task in the circular week
+                    now_wm = (int(dow) % 7) * 1440 + int(minute)
+                    best_dist = None
+                    best_mode = None
+                    for b in task_blocks:
+                        bmode = self.block_mode(b)
+                        for s, _e in b.week_intervals():
+                            dist = (now_wm - s) % 10080
+                            if best_dist is None or dist < best_dist or (dist == best_dist and bmode == 'require'):
+                                best_dist = dist
+                                best_mode = bmode
+                    if best_mode is not None:
+                        return best_mode == 'suggest'
+                # No clock time provided (e.g. blocked_categories() capability check): signal limit exists
+                return False
         return kind in self.autonomy
 
     def blocked_categories(self):

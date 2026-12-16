@@ -319,8 +319,11 @@ def run_tests():
             assert game.is_idle_or_posture(kneel_si)
             assert not game.is_user_directed(kneel_si)
 
-            # 8. Independent per-block autonomy: two 'eat' blocks in the same schedule
-            # can independently be 'require' and 'suggest'!
+            # 8. Independent per-block autonomy & timeline switching:
+            # 06:30-07:30 eat = require, 18:00-19:30 eat = suggest:
+            # - 06:30-17:59 -> eating autonomy OFF (blocked!)
+            # - 18:00-06:29 next day -> eating autonomy ON (allowed!)
+            # - 06:30 next day -> eating autonomy OFF again!
             dual_raw = [{
                 'id': 2, 'name': 'Dual Eat', 'enabled': True,
                 'members': [{'id': 101, 'name': 'Test Sim'}],
@@ -337,6 +340,14 @@ def run_tests():
             assert ds.block_mode(ds.blocks[1]) == 'suggest'
             assert ds.autonomy_on('eating') is False
             assert ds.autonomy_on('cooking') is False
+            # Timeline checks:
+            assert ds.autonomy_on('eating', dow=1, minute=6 * 60 + 30) is False   # 06:30 in require
+            assert ds.autonomy_on('eating', dow=1, minute=8 * 60 + 0) is False    # 08:00 after require -> OFF
+            assert ds.autonomy_on('eating', dow=1, minute=17 * 60 + 59) is False  # 17:59 still before suggest -> OFF
+            assert ds.autonomy_on('eating', dow=1, minute=18 * 60 + 0) is True    # 18:00 suggest starts -> ON!
+            assert ds.autonomy_on('eating', dow=1, minute=21 * 60 + 30) is True   # 21:30 after suggest -> ON!
+            assert ds.autonomy_on('eating', dow=2, minute=3 * 60 + 0) is True     # 03:00 next day before 06:30 -> ON!
+            assert ds.autonomy_on('eating', dow=2, minute=6 * 60 + 30) is False   # 06:30 next day require -> OFF again!
 
             # When all explicit eat blocks are 'suggest', autonomy_on('eating') is True even if legacy flag was False
             suggest_only_raw = [{
@@ -570,6 +581,14 @@ def run_tests():
                         assert ecands_hand[0][0] == -1 and ecands_hand[0][4] is held_plate
                     finally:
                         game.carried_objects = orig_carried
+
+                    # 19. Past a FORCED eat window (carry key), NEVER grab new leftovers from the fridge!
+                    pushed.clear()
+                    game.lot_objects = lambda: [fr_with_inv]
+                    st_eat_past = runner.TaskState((1, ('carry', 1), 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    st_eat_past.status = 'running'
+                    r._handle_eat_idle(fake_sim, st_eat_past, was_active=True, give_up=6)
+                    assert st_eat_past.status == 'done' and pushed == [], (st_eat_past.status, pushed)
                     r._eat_grab_tick.clear()
                     r.states.clear()
                 finally:
