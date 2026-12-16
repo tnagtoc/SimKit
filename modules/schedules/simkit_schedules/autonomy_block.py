@@ -72,14 +72,20 @@ def categories(affordance, instance=None):
     return cats
 
 
-def _player_cooking_handoff_active(sim, affordance):
-    """Allow ONLY mid-process cooking continuations (chopping, stirring, stove phases)
-    when the player explicitly initiated cooking right now — NEVER allow autonomous
-    StartCraftingAutonomously, GrabSnack, QuickMeal, or CookAutonomously."""
+def _player_cooking_handoff_active(sim, affordance, instance=None):
+    """Allow mid-process cooking continuations (chopping, stirring, stove/oven phases, recipe-picker handoff)
+    when the player explicitly initiated cooking — NEVER allow autonomous StartCraftingAutonomously,
+    GrabSnack, QuickMeal, or CookAutonomously."""
     name = game.affordance_name(affordance)
-    if not classify.is_cooking_continuation(affordance, name):
+    if classify.is_autonomous_or_quick_cook_name(name) or classify.is_quick_meal(affordance, name):
         return False
-    # Check if the Sim currently has a player-directed cooking interaction active/queued
+    has_cp = instance is not None and getattr(instance, 'crafting_process', None) is not None
+    is_cont = has_cp or classify.is_cooking_continuation(affordance, name)
+    is_trig = is_cont or classify.is_manual_cook_trigger(affordance, name)
+    if not is_trig:
+        return False
+    runner = _runner()
+    # Check if the Sim currently has a player-directed cooking/crafting interaction active/queued
     for si, _running in game.sim_interactions(sim):
         try:
             if game.is_autonomous(si):
@@ -87,19 +93,26 @@ def _player_cooking_handoff_active(sim, affordance):
             aff = getattr(si, 'affordance', None)
             if aff is None:
                 continue
-            if 'cook' in categories(aff, instance=si):
-                _runner().note_player_cook(sim.sim_id)
+            if (getattr(si, 'crafting_process', None) is not None
+                    or 'cook' in categories(aff, instance=si)
+                    or classify.is_manual_cook_trigger(aff)):
+                runner.note_player_cook(sim.sim_id)
                 return True
         except Exception:
             pass
-    # Brief handoff window (8 Sim minutes) only for genuine cooking continuation steps
+    # Handoff window: 45 Sim minutes for genuine cooking continuation phases (fridge -> counter -> stove -> oven -> serve),
+    # and 3 Sim minutes for StartCrafting right after player picked a recipe in a cooking picker.
     try:
-        return _runner().player_cook_recent(sim.sim_id, window=8)
+        if is_cont and runner.player_cook_recent(sim.sim_id, window=45):
+            return True
+        if runner.player_cook_recent(sim.sim_id, window=3):
+            return True
     except Exception:
-        return False
+        pass
+    return False
 
 
-def _cat_exempt(sim, cat, affordance):
+def _cat_exempt(sim, cat, affordance, instance=None):
     """Return True ONLY if this specific blocked category `cat` is legitimately exempted."""
     runner = _runner()
     # 1. Active scheduled task matches THIS exact category (e.g. 'eat' exempts 'eat', NEVER 'cook'!)
@@ -107,7 +120,7 @@ def _cat_exempt(sim, cat, affordance):
         return True
     # 2. Player-directed interaction currently running/queued for THIS exact category
     if cat == 'cook':
-        return _player_cooking_handoff_active(sim, affordance)
+        return _player_cooking_handoff_active(sim, affordance, instance=instance)
     # For 'eat': allow chained generic_consume_food / Food_Eat right after grabbing leftovers/serving
     # (cleared immediately in _end_block when a block ends without carry-over!)
     if cat == 'eat' and classify.is_pure_consume_name(game.affordance_name(affordance)):
@@ -187,7 +200,8 @@ def block_reason(affordance, sim, instance=None, target=None):
                 # Allow feeding a critically hungry (< 15%) infant/toddler even during required sleep.
                 urgent_baby = (classify.is_baby_care_interaction(aff_name)
                                and runner.has_critical_hungry_baby(sim, target=eff_target))
-                if (not urgent_toilet and not urgent_baby and 'sleep' not in cats_req
+                manual_cook = _player_cooking_handoff_active(sim, affordance, instance=instance)
+                if (not urgent_toilet and not urgent_baby and not manual_cook and 'sleep' not in cats_req
                         and not classify.is_sleep_internal(aff_name)
                         and not classify.is_posture_or_routing(aff_name)):
                     return 'SimSchedules: required sleep - staying in bed'
@@ -240,7 +254,7 @@ def block_reason(affordance, sim, instance=None, target=None):
     # CRITICAL FIX: EVERY blocked category must be exempted; otherwise block!
     # E.g. fridge_GrabSnackAutonomously has {'cook', 'eat'}. Even during an 'eat' block,
     # 'cook' is NOT exempted when cooking autonomy is OFF -> strictly BLOCKED!
-    unexempted = {cat: sch for cat, sch in blocked.items() if not _cat_exempt(sim, cat, affordance)}
+    unexempted = {cat: sch for cat, sch in blocked.items() if not _cat_exempt(sim, cat, affordance, instance=instance)}
     if not unexempted:
         return None
 
@@ -263,8 +277,14 @@ def _held_for_someone_else(affordance, target, sim):
 
 def _check_autonomy(cls, target, context):
     try:
-        if context is not None and game.is_autonomous(context):
+        if context is not None:
             sim = getattr(context, 'sim', None)
+            if not game.is_autonomous(context):
+                # Record player-initiated cooking (e.g. clicking Fridge -> Cook / Recipe Picker / StartCrafting)
+                # so subsequent multi-phase cooking steps (counter -> stove -> oven -> serve) are never blocked!
+                if sim is not None and classify.is_manual_cook_trigger(cls):
+                    _runner().note_player_cook(sim.sim_id)
+                return None
             reason = block_reason(cls, sim, target=target)
             if reason:
                 try:
@@ -371,10 +391,12 @@ def backstop(sims):
         req_sleep = runner.in_required_sleep(sim.sim_id)
         req_task = runner.in_required_task(sim.sim_id)
         for si, _running in game.sim_interactions(sim):
-            if not game.is_autonomous(si):
-                continue
             aff = getattr(si, 'affordance', None)
             if not aff:
+                continue
+            if not game.is_autonomous(si):
+                if getattr(si, 'crafting_process', None) is not None or classify.is_manual_cook_trigger(aff):
+                    runner.note_player_cook(sim.sim_id)
                 continue
             cats = categories(aff, instance=si)
             if not cats and not req_sleep and not (req_task and classify.is_baby_care_interaction(game.affordance_name(aff))):

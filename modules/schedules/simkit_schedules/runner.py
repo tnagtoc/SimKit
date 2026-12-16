@@ -352,7 +352,7 @@ class Runner:
     def note_player_cook(self, sim_id):
         self._player_cook[sim_id] = getattr(self, '_tick_no', 0)
 
-    def player_cook_recent(self, sim_id, window=8):
+    def player_cook_recent(self, sim_id, window=45):
         t = self._player_cook.get(sim_id)
         if t is None:
             return False
@@ -476,12 +476,16 @@ class Runner:
             if key is None:
                 continue
             if st is None:
-                if not self._is_carry_key(key):
+                is_carry = self._is_carry_key(key)
+                if not is_carry:
                     self._drop_carry_task(sid, chosen.id, task)
                 st = TaskState(key, task, self._order, chosen_name, mode)
                 self._order += 1
                 self.states[sid] = st
-                new_blocks[key] = (chosen_name, task)
+                # Only genuine new schedule windows emit a "现在是 XX 时间" notification —
+                # NEVER emit block-start notifications when silently catching up a carried-over task!
+                if not is_carry:
+                    new_blocks[key] = (chosen_name, task)
             work_list.append((st.order, sid, sim, st))
 
         work_list.sort(key=lambda w: (w[0], w[1]))
@@ -906,8 +910,20 @@ class Runner:
         out = []
         for si in self._other_sis(sim, st):
             try:
-                if game.is_user_directed(si) and not self._is_pushed(si):
+                if self._is_pushed(si):
+                    continue
+                aff = getattr(si, 'affordance', None)
+                if game.is_user_directed(si):
+                    if aff is not None and (getattr(si, 'crafting_process', None) is not None or classify.is_manual_cook_trigger(aff)):
+                        self.note_player_cook(sim.sim_id)
                     out.append(si)
+                elif not game.is_autonomous(si) and aff is not None:
+                    # Preserve multi-phase manual cooking continuations (e.g. counter/stove/oven steps pushed with SOURCE_SCRIPT)
+                    # so forced schedule blocks never cancel a meal the player explicitly ordered the Sim to cook!
+                    if (getattr(si, 'crafting_process', None) is not None
+                            or (self.player_cook_recent(sim.sim_id, window=45) and classify.is_cooking_continuation(aff))):
+                        self.note_player_cook(sim.sim_id)
+                        out.append(si)
             except Exception:
                 pass
         return out

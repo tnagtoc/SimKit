@@ -227,7 +227,8 @@ def is_food_recipe(affordance):
             if issubclass(affordance, StartCraftingMixin):
                 nm = (getattr(affordance, '__name__', '') or '').lower()
                 if any(w in nm for w in ('fridge', 'stove', 'oven', 'grill', 'microwave', 'cook', 'bake',
-                                         'snack', 'quick', 'waffle', 'pressurecooker', 'pizza', 'mixer', 'meal', 'food')):
+                                         'snack', 'quick', 'waffle', 'pressurecooker', 'pizza', 'mixer', 'meal', 'food')) \
+                        and not any(w in nm for w in ('grabwater', 'grab_water', 'getwater', 'get_water')):
                     return True
     except Exception:
         pass
@@ -249,11 +250,21 @@ def is_cook_prep_name(name):
     return False
 
 
+def is_autonomous_or_quick_cook_name(name):
+    """True for autonomous cooking starts or quick meals/snacks that must NEVER be exempted by manual-cook handoff."""
+    low = (name or '').lower()
+    return any(w in low for w in (
+        'autonomously', 'grabsnack', 'grab_snack', 'quickmeal', 'quick_meal',
+        'grabquick', 'grab_quick', 'havequick', 'have_quick', 'grablunch', 'grab_lunch',
+        'yogurt', 'cereal', 'butler_make', 'butler_cook',
+    ))
+
+
 def is_cooking_continuation(affordance, name=None):
-    """True for mid-process cooking steps (stirring, chopping, resuming) rather than starting autonomously."""
+    """True for mid-process cooking steps (chopping, stirring, frying, baking, resuming) rather than autonomous starts."""
     nm = (name if name is not None else getattr(affordance, '__name__', '')) or ''
     low = nm.lower()
-    if 'autonomously' in low or 'grabsnack' in low or 'grab_snack' in low or 'quickmeal' in low or 'quick_meal' in low:
+    if is_autonomous_or_quick_cook_name(low):
         return False
     if low.startswith('fridge_cook') or low.startswith('fridge_start') or low.startswith('fridge_grab'):
         return False
@@ -261,16 +272,39 @@ def is_cooking_continuation(affordance, name=None):
         return False
     try:
         if isinstance(affordance, type):
-            from crafting.crafting_interactions import (
-                CraftingPhaseSuperInteractionMixin,
-                CraftingResumeInteraction,
-                CraftingStepInteraction,
+            from crafting import crafting_interactions as ci
+            bases = tuple(
+                cls for cls in (
+                    getattr(ci, 'CraftingPhaseSuperInteractionMixin', None),
+                    getattr(ci, 'CraftingResumeInteraction', None),
+                    getattr(ci, 'CraftingInteraction', None),
+                )
+                if isinstance(cls, type)
             )
-            if issubclass(affordance, (CraftingPhaseSuperInteractionMixin, CraftingResumeInteraction, CraftingStepInteraction)):
+            if bases and issubclass(affordance, bases):
                 return True
     except Exception:
         pass
-    return any(w in low for w in ('staging', 'stir', 'chop', 'mix', 'simmer', 'crafting_resume', 'counter_makefood'))
+    return any(w in low for w in (
+        'staging', 'stir', 'chop', 'mix', 'simmer', 'crafting_resume',
+        'counter_makefood', 'counter_make_food', 'makefood', 'make_food',
+        'stove_', 'oven_', 'grill_', 'cuttingboard', 'mixingbowl',
+        'wafflemaker', 'pressurecooker', 'pizzaoven', 'standmixer',
+        'cook', 'bake', 'fry', 'boil', 'roast', 'prep', 'garnish', 'marinade', 'ingredient',
+    ))
+
+
+def is_manual_cook_trigger(affordance, name=None):
+    """True when the player clicks a cooking picker, StartCrafting, or cooking phase interaction."""
+    nm = (name if name is not None else getattr(affordance, '__name__', '')) or ''
+    low = nm.lower()
+    if not low or is_autonomous_or_quick_cook_name(low) or is_noise_interaction(nm):
+        return False
+    if is_cooking_continuation(affordance, nm) or is_food_recipe(affordance) or is_cook_prep_name(nm):
+        return True
+    if any(w in low for w in ('cook', 'bake', 'grill', 'startcrafting', 'recipe', 'makefood', 'make_food', 'preparefood', 'prepare_food')):
+        return True
+    return False
 
 
 def is_bed_sleep_name(name):

@@ -4,7 +4,7 @@
   "panel": {
     "version": "1.0.0",
     "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Panel.exe",
-    "sha256": "af5cb88fbb827685f0413cd674a89630a49dbb4aef12a2c5be426d73cba72a8b",
+    "sha256": "3a582b67322fada16e386bc33803752560ba2bd57d467d2a7f8c63f497e5d93c",
     "size": 719872,
     "changelog": "SimKit 初始发布版：轻量自定义 WPF 面板、内置模块中心与在线更新器。"
   },
@@ -15,7 +15,7 @@
       {
         "name": "SimKit_Core.ts4script",
         "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Core.ts4script",
-        "sha256": "17091256a7536aafa466516a16758d664f82f216f124b162cc939d2f284d7292"
+        "sha256": "0ce2fad0213539cc912f093a358b209b9061c08bd4fea68f569318f24aba07bc"
       },
       {
         "name": "SimKit_Core.package",
@@ -93,8 +93,8 @@
         "SimKit_BabyCare.ts4script"
       ],
       "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/module_baby_care.zip",
-      "sha256": "ef89920a7d4e2d078e59abb26465e25519a67b238b89af2d1ef9221f5c1d01eb",
-      "size": 13889
+      "sha256": "cd79960d5a50dd9b733f7840b334a7d810596d47c14550e193a01d4dcdb1ccb2",
+      "size": 13933
     },
     {
       "id": "schedules",
@@ -111,8 +111,8 @@
         "SimKit_Schedules.ts4script"
       ],
       "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/module_schedules.zip",
-      "sha256": "e4c107da8ebbe54cc093c77db9af0086dc83917e282585056b648c980a7eccbf",
-      "size": 75226
+      "sha256": "bd2acb8d89e9abe6c0e8ada1087e82e73165f726baa76abee1e01f306cda802a",
+      "size": 76264
     }
   ]
 }

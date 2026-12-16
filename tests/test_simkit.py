@@ -988,6 +988,125 @@ def run_tests():
         game.active_sim = orig_act_sim
         game.push = orig_push2
 
+    # 23. Carry-over catch-up tasks NEVER emit block-start notifications during other windows:
+    from simkit_schedules import runner as sched_runner, autonomy_block, classify as sched_classify, schedule as sched_mod
+    from interactions.context import InteractionContext
+
+    r23 = sched_runner.Runner()
+    r23.schedules, _ = sched_mod.parse_schedules([{
+        'id': 77,
+        'name': '常用',
+        'enabled': True,
+        'members': [{'id': 901, 'name': 'Test Sim'}],
+        'autonomy': {'cooking': False, 'eating': False, 'sleeping': False, 'showering': True, 'homework': True},
+        'blocks': [
+            {'task': 'homework', 'start': '17:00', 'end': '18:00', 'mode': 'suggest', 'carry_over': True},
+            {'task': 'eat', 'start': '18:00', 'end': '19:30', 'mode': 'suggest', 'carry_over': True},
+        ],
+    }])
+    r23._sched_by_id = {s.id: s for s in r23.schedules}
+    r23.any_autonomy_limits = True
+    notified_23 = []
+    r23._notify_start = lambda sname, task: notified_23.append((sname, task))
+    sim23 = types.SimpleNamespace(
+        sim_id=901,
+        sim_info=types.SimpleNamespace(sim_id=901, first_name='Test', last_name='Sim', household_id=1, age=types.SimpleNamespace(name='YOUNGADULT')),
+        si_state=[],
+        queue=[],
+    )
+    o_inst23 = game.instanced_sims
+    o_handle23 = r23._handle
+    o_wd23 = r23._watchdog
+    o_sq23 = r23._stale_queue_watchdog
+    o_bs23 = autonomy_block.backstop
+    o_ts23 = getattr(srv_mod, 'time_service', None)
+    o_cfg_chg = sched_runner.config.has_disk_changed
+    try:
+        game.instanced_sims = lambda: [sim23]
+        r23._handle = lambda s, st, cfg: None
+        r23._watchdog = lambda s, st: None
+        r23._stale_queue_watchdog = lambda: None
+        autonomy_block.backstop = lambda sims: None
+        sched_runner.config.has_disk_changed = lambda: False
+
+        def set_time(h, m):
+            sn = types.SimpleNamespace(hour=lambda: h, minute=lambda: m, day=lambda: 0, absolute_days=lambda: 5)
+            srv_mod.time_service = lambda: types.SimpleNamespace(sim_now=sn)
+
+        # 17:30 -> homework starts, emits ('常用', 'homework')
+        set_time(17, 30)
+        r23.tick()
+        assert notified_23 == [('常用', 'homework')], notified_23
+
+        # 18:05 -> homework carried over, eat starts -> emits ONLY ('常用', 'eat')
+        set_time(18, 5)
+        r23.tick()
+        assert notified_23 == [('常用', 'homework'), ('常用', 'eat')], notified_23
+
+        # 18:20 -> Sim finishes eating -> next tick picks up carried-over homework -> MUST NOT notify homework again!
+        r23.states[901].status = 'done'
+        set_time(18, 21)
+        r23.tick()
+        assert r23.states[901].task == 'homework' and r23._is_carry_key(r23.states[901].key)
+        assert notified_23 == [('常用', 'homework'), ('常用', 'eat')], 'carry-over fired spurious notification: ' + str(notified_23)
+    finally:
+        game.instanced_sims = o_inst23
+        r23._handle = o_handle23
+        r23._watchdog = o_wd23
+        r23._stale_queue_watchdog = o_sq23
+        autonomy_block.backstop = o_bs23
+        srv_mod.time_service = o_ts23
+        sched_runner.config.has_disk_changed = o_cfg_chg
+
+    # 24. Manual cooking handoff (all phases allowed; autonomous cook & quick meals strictly blocked;
+    #     SOURCE_SCRIPT cooking continuations never cancelled by forced blocks):
+    old_runner_fn = autonomy_block._runner
+    autonomy_block._runner = lambda: r23
+    autonomy_block.clear_cache()
+    try:
+        aff_player_cook = type('fridge_Cook', (), {})
+        aff_stove_phase = type('stove_FryingPan_Cook', (), {})
+        aff_oven_phase = type('oven_Bake_Cake', (), {})
+        aff_auto_cook = type('fridge_CookAutonomously', (), {})
+        aff_auto_snack = type('fridge_GrabSnackAutonomously', (), {})
+        aff_quick_yogurt = type('fridge_QuickMeal_Yogurt', (), {})
+
+        # Before player clicks Cook, autonomous cooking & quick meals are blocked
+        assert autonomy_block.block_reason(aff_auto_cook, sim23) is not None
+        assert autonomy_block.block_reason(aff_auto_snack, sim23) is not None
+        assert autonomy_block.block_reason(aff_quick_yogurt, sim23) is not None
+
+        # Player clicks Fridge -> Cook (SOURCE_PIE_MENU): _check_autonomy records note_player_cook
+        pie_ctx = types.SimpleNamespace(sim=sim23, source=InteractionContext.SOURCE_PIE_MENU)
+        assert autonomy_block._check_autonomy(aff_player_cook, None, pie_ctx) is None
+        assert r23.player_cook_recent(901, window=45) is True
+
+        # Subsequent multi-phase cooking steps (stove / oven) are allowed even with SOURCE_AUTONOMY
+        assert autonomy_block.block_reason(aff_stove_phase, sim23) is None
+        assert autonomy_block.block_reason(aff_oven_phase, sim23) is None
+
+        # Even right after manual cook, autonomous cook & quick meals / yogurt remain strictly BLOCKED!
+        assert autonomy_block.block_reason(aff_auto_cook, sim23) is not None
+        assert autonomy_block.block_reason(aff_auto_snack, sim23) is not None
+        assert autonomy_block.block_reason(aff_quick_yogurt, sim23) is not None
+
+        # During a forced schedule block, SOURCE_SCRIPT cooking continuation is protected by _player_others
+        st_req_shower = sched_runner.TaskState((77, 3, 5, 'shower', 'require'), 'shower', 1, '常用', 'require')
+        si_phase2 = types.SimpleNamespace(
+            affordance=aff_stove_phase,
+            context=types.SimpleNamespace(source=InteractionContext.SOURCE_SCRIPT),
+            is_user_directed=False,
+            visible=True,
+            crafting_process=object(),
+        )
+        sim23.si_state = [si_phase2]
+        assert r23._player_others(sim23, st_req_shower) == [si_phase2]
+        assert r23._block_others(sim23, st_req_shower) is True
+        assert st_req_shower.note == 'following your order'
+    finally:
+        autonomy_block._runner = old_runner_fn
+        autonomy_block.clear_cache()
+
     print('ALL SIMKIT TESTS PASSED!')
 
 

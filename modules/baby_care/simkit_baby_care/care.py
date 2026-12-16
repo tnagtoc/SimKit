@@ -542,6 +542,8 @@ class BabyCareRunner:
                     continue
                 if game.is_user_directed(si):
                     continue
+                if not game.is_autonomous(si) and getattr(si, 'crafting_process', None) is not None:
+                    continue
                 if getattr(si, 'affordance', None) in keep_affs:
                     continue
                 game.cancel(si, 'SimKit BetterBabyCare: higher priority baby/toddler care')
