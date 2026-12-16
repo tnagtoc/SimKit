@@ -498,14 +498,20 @@ def run_tests():
                     r.states[101].status = 'done'
                     assert autonomy_block.block_reason(make_aff('infant_Feed_Bottle'), fake_sim) is None
 
-                    # 15. Opposite-sex minors (child boy + child girl, or even romantic teen boy + teen girl)
-                    # MUST NEVER share a double bed — even when parent bed.in_use is False and only part.in_use is True!
+                    # 15. Exact bed-sharing rules:
+                    # - YoungAdult+: MUST be romantic partners/spouses (already tested above!)
+                    # - Teen or younger (minors): SAME SEX allowed, OPPOSITE SEX forbidden!
+                    # - Mixed (YoungAdult+ with minor): forbidden!
                     boy_child = types.SimpleNamespace(sim_id=701, sim_info=types.SimpleNamespace(sim_id=701, age='child', gender=1, spouse_sim_id=None))
                     girl_child = types.SimpleNamespace(sim_id=702, sim_info=types.SimpleNamespace(sim_id=702, age='child', gender=2, spouse_sim_id=None))
                     boy_teen = types.SimpleNamespace(sim_id=703, sim_info=types.SimpleNamespace(sim_id=703, age='teen', gender=1, spouse_sim_id=704))
                     girl_teen = types.SimpleNamespace(sim_id=704, sim_info=types.SimpleNamespace(sim_id=704, age='teen', gender=2, spouse_sim_id=703))
+                    girl_teen2 = types.SimpleNamespace(sim_id=705, sim_info=types.SimpleNamespace(sim_id=705, age='teen', gender=2, spouse_sim_id=None))
                     assert game.can_share_bed(boy_child, girl_child) is False
                     assert game.can_share_bed(boy_teen, girl_teen) is False
+                    assert game.can_share_bed(boy_child, boy_teen) is True       # same-sex minors -> ALLOWED!
+                    assert game.can_share_bed(girl_child, girl_teen2) is True    # same-sex minors -> ALLOWED!
+                    assert game.can_share_bed(fake_sim, girl_teen2) is False     # adult + minor -> FORBIDDEN!
 
                     # Parent bed.in_use == False, only part_0.in_use == True with boy_child sleeping on part_0!
                     p0 = types.SimpleNamespace(id=8011, in_use=True, get_users=lambda sims_only=True: [boy_child])
@@ -542,10 +548,12 @@ def run_tests():
                     assert r._shower_aff_valid_for(boy_child, make_aff('shower_takeshower_wall_noprivacy_YAE')) is False
                     assert r._shower_aff_valid_for(boy_child, make_aff('shower_takeshower_wall_privacy_CT')) is True
 
-                    # 17. Urgent toilet during forced sleep/eat: wait for toilet to finish (do NOT cancel toilet!),
-                    # and fridge_GrabLeftovers ALWAYS beats raw single-plate generic_consume_food inside fridge inventory!
+                    # 17. Urgent toilet during sleep: allowed ONLY when bladder < 15% (< 0.15), blocked at 25%!
+                    # Wait for toilet to finish then resume sleep (if in window), or mark done if window passed!
                     r.states[101] = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
-                    game.motive_percent = lambda info, m: 0.15 if m == 'motive_Bladder' else 0.50
+                    game.motive_percent = lambda info, m: 0.25 if m == 'motive_Bladder' else 0.50
+                    assert autonomy_block.block_reason(make_aff('toilet-use-standing'), fake_sim) is not None
+                    game.motive_percent = lambda info, m: 0.10 if m == 'motive_Bladder' else 0.50
                     assert autonomy_block.block_reason(make_aff('toilet-use-standing'), fake_sim) is None
                     toilet_si = types.SimpleNamespace(
                         affordance=make_aff('toilet-use-standing'),
@@ -556,6 +564,21 @@ def run_tests():
                     st_t = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
                     assert r._block_others(fake_sim, st_t) is True
                     assert st_t.note == 'using toilet'
+                    # Suggest sleep active: same < 15% toilet wake threshold!
+                    st_sug_run = runner.TaskState((1, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'Schedule 1', 'suggest')
+                    st_sug_run.status = 'running'
+                    r.states[101] = st_sug_run
+                    game.motive_percent = lambda info, m: 0.25 if m == 'motive_Bladder' else 0.50
+                    assert autonomy_block.block_reason(make_aff('toilet-use-standing'), fake_sim) is not None
+                    game.motive_percent = lambda info, m: 0.10 if m == 'motive_Bladder' else 0.50
+                    assert autonomy_block.block_reason(make_aff('toilet-use-standing'), fake_sim) is None
+                    # Suggest sleep carried over past window AFTER already sleeping & waking for toilet:
+                    # marks 'done' (no re-sleep!) even when status transitioned to 'waiting' while on toilet!
+                    st_sug_past = runner.TaskState((1, ('carry', 0), 10, 'sleep', 'suggest'), 'sleep', 0, 'Schedule 1', 'suggest')
+                    st_sug_past.status = 'waiting'
+                    st_sug_past.has_slept = True
+                    r._handle_sleep_idle(fake_sim, st_sug_past, was_active=False)
+                    assert st_sug_past.status == 'done'
                     fake_sim.si_state = []
 
                     # Fridge GrabLeftovers must outrank raw plate inside fridge inventory
@@ -615,14 +638,40 @@ def run_tests():
                     assert sat_s[0].autonomy_on('sleeping', dow=0, minute=9 * 60) is True  # Sun 09:00 after Sun 07:00 suggest
                     assert sat_s[0].autonomy_on('sleeping', dow=0, minute=6 * 60 + 30) is False  # Sun 06:30 still after Sat 22:00 require
 
-                    # (b) Natural meal finish at 65% hunger (not canceled) MUST mark done (NOT force a 2nd meal!)
-                    st_nat = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
-                    st_nat.status = 'running'
-                    st_nat.ate_consume = True
-                    st_nat.si = types.SimpleNamespace(has_been_canceled=False)
+                    # (b) Forced eat resume threshold is 75%: at 65% (< 75%) resumes, at 78% (>= 75%, not canceled) marks done!
+                    st_nat65 = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    st_nat65.status = 'running'
+                    st_nat65.ate_consume = True
+                    st_nat65.si = types.SimpleNamespace(has_been_canceled=False)
                     game.motive_percent = lambda info, m: 0.65
-                    r._handle_eat_idle(fake_sim, st_nat, was_active=True, give_up=6)
-                    assert st_nat.status == 'done', st_nat.status
+                    r._handle_eat_idle(fake_sim, st_nat65, was_active=True, give_up=6)
+                    assert st_nat65.status == 'pending', st_nat65.status
+
+                    st_nat78 = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    st_nat78.status = 'running'
+                    st_nat78.ate_consume = True
+                    st_nat78.si = types.SimpleNamespace(has_been_canceled=False)
+                    game.motive_percent = lambda info, m: 0.78
+                    r._handle_eat_idle(fake_sim, st_nat78, was_active=True, give_up=6)
+                    assert st_nat78.status == 'done', st_nat78.status
+
+                    # (e) Caregiver priority for <15% hungry infant/toddler during sleep: parent (0) > relative (1) > other (2)
+                    parent_sim = types.SimpleNamespace(sim_id=810, sim_info=types.SimpleNamespace(sim_id=810, household_id=1, age='adult'))
+                    other_sim = types.SimpleNamespace(sim_id=811, sim_info=types.SimpleNamespace(sim_id=811, household_id=1, age='adult'))
+                    baby_sim = types.SimpleNamespace(
+                        sim_id=812,
+                        sim_info=types.SimpleNamespace(
+                            sim_id=812, household_id=1, age='infant',
+                            genealogy=types.SimpleNamespace(get_parent_sim_ids_gen=lambda: [810]),
+                        ),
+                    )
+                    assert game.caregiver_priority(parent_sim, baby_sim) == 0
+                    assert game.caregiver_priority(other_sim, baby_sim) == 2
+
+                    # Baby care blocking ONLY applies to forced 'eat', NOT forced 'shower'!
+                    r.states[101] = runner.TaskState((1, 3, 10, 'shower', 'require'), 'shower', 0, 'Schedule 1', 'require')
+                    assert autonomy_block.block_reason(make_aff('infant_Feed_Bottle'), fake_sim) is None
+                    r.states.clear()
 
                     # (c) 'sit'/'carry' substring bug: visit/babysit/carry_PickUpSim must NOT be posture_or_routing!
                     assert not classify.is_posture_or_routing('social_Visit_Neighbor')

@@ -152,11 +152,11 @@ def find_special_affordances(kind, helper, toddler):
                 return True
             return False
         if kind == 'feed':
-            if 'feed' in t or 'feeding' in t:
+            if 'feed' in t or 'feeding' in t or 'bottle' in t or 'breastfeed' in t:
                 return True
-            if 'give' in t and ('food' in t or 'meal' in t or 'snack' in t):
+            if 'give' in t and ('food' in t or 'meal' in t or 'snack' in t or 'bottle' in t):
                 return True
-            if 'food' in t and ('toddler' in t or 'deliver' in t or 'bring' in t):
+            if 'food' in t and ('toddler' in t or 'infant' in t or 'deliver' in t or 'bring' in t):
                 return True
             if 'highchair' in t or ('high' in t and 'chair' in t):
                 return True

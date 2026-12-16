@@ -12,8 +12,11 @@ MAX_PUSH_TRIES_PER_TICK = 4
 MAX_EAT_SCAN_PER_TICK = 12
 MAX_EAT_PUSHES_PER_TICK = 4
 NEED_FULL = 0.8
+NEED_RESUME = 0.75
 NEED_MAX = 0.98
 NEED_LOW = 0.3
+BABY_HUNGER_CRITICAL = 0.15
+BLADDER_SLEEP_WAKE = 0.15
 STUCK_TICKS = 20
 
 # Tasks that make sense to carry over if missed; sleep is strictly time-windowed so NEVER carries over.
@@ -68,6 +71,7 @@ class TaskState:
         self.feeding_id = None
         self.feed_attempts = 0
         self.work_sent = False
+        self.has_slept = False
 
 
 class ShowerLine:
@@ -278,9 +282,24 @@ class Runner:
 
     def in_required_sleep(self, sim_id):
         st = self.states.get(sim_id)
-        return bool(st and st.task == 'sleep' and st.mode == 'require'
-                    and not self._is_carry_key(st.key)
-                    and st.status not in ('done', 'skipped', 'cancelled'))
+        if not (st and st.task == 'sleep' and st.mode == 'require'
+                and not self._is_carry_key(st.key)
+                and st.status not in ('done', 'skipped', 'cancelled')):
+            return False
+        # Do not block the assigned parent/caregiver while they are getting up to feed a <15% hungry infant/toddler!
+        if st.feed_affs or st.feeding_id is not None:
+            return False
+        return True
+
+    def in_active_suggest_sleep(self, sim_id):
+        st = self.states.get(sim_id)
+        if not (st and st.task == 'sleep' and st.mode == 'suggest'
+                and st.status == 'running'
+                and not self._is_carry_key(st.key)):
+            return False
+        if st.feed_affs or st.feeding_id is not None:
+            return False
+        return True
 
     def in_required_task(self, sim_id):
         """Return active forced task name ('eat', 'shower', 'sleep', 'homework', 'work') if this Sim
@@ -579,11 +598,10 @@ class Runner:
                 st.status, st.note = 'done', ''
                 self.showers.remove(sid)
                 return
-            # Inside a FORCED shower window: if actually interrupted mid-shower (canceled early or still < 45% dirty),
-            # resume showering instead of falsely marking it done!
+            # Inside a FORCED shower window: if interrupted mid-shower or still < 75% clean, resume showering!
             pct_now = game.need_percent(sim, 'shower')
             interrupted = bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
-            if st.mode == 'require' and ((interrupted and (pct_now is None or pct_now < NEED_FULL)) or (pct_now is not None and pct_now < 0.45)):
+            if st.mode == 'require' and ((interrupted and (pct_now is None or pct_now < NEED_FULL)) or (pct_now is not None and pct_now < NEED_RESUME)):
                 st.status, st.note = 'pending', 'resuming interrupted shower'
                 st.si = None
             else:
@@ -1118,9 +1136,9 @@ class Runner:
     def _handle_sleep_idle(self, sim, st, was_active):
         if self._is_carry_key(st.key):
             # Forced sleep carry-over NEVER restarts sleep once woken up.
-            # Suggest sleep carry-over: if they already slept and woke up (was_active), mark done;
+            # Suggest sleep carry-over: if they already slept (even if they woke for toilet before window ended), mark done;
             # if Energy >= 80%, skip (don't push sleep when not tired!).
-            if st.mode == 'require' or was_active:
+            if st.mode == 'require' or was_active or getattr(st, 'has_slept', False):
                 st.status, st.note = 'done', 'woke up after sleep block'
                 return
             pct = game.need_percent(sim, 'sleep')
@@ -1306,7 +1324,7 @@ class Runner:
         st.attempts += 1
         st.status, st.note, st.bed_blocked = 'pending', 'the game refused the bed', True
 
-    def _pick_helper(self, toddler, for_sleep=False):
+    def _pick_helper(self, toddler, for_sleep=False, allow_wake_required=False):
         info = getattr(toddler, 'sim_info', None)
         if info is None:
             return None
@@ -1342,7 +1360,7 @@ class Runner:
                         if st_h.mode == 'require':
                             required_busy = True
                     else:
-                        if st_h.mode == 'require':
+                        if st_h.mode == 'require' and not allow_wake_required:
                             continue
                         asleep = True
                 elif st_h.mode == 'require':
@@ -1352,7 +1370,8 @@ class Runner:
                 busy = any(True for _ in game.sim_interactions(s))
             except Exception:
                 pass
-            score = (1 if required_busy else 0, 1 if asleep else 0, 1 if busy and not asleep else 0,
+            cg_prio = game.caregiver_priority(s, toddler)
+            score = (cg_prio, 1 if required_busy else 0, 1 if asleep else 0, 1 if busy and not asleep else 0,
                      game.distance(toddler, s))
             if best_score is None or score < best_score:
                 best, best_score = s, score
@@ -1457,6 +1476,7 @@ class Runner:
         st.status, st.note = 'waiting', 'waiting for an adult to put them to bed'
 
     def _hungry_toddlers(self, sim):
+        """Return household infants & toddlers with critical Hunger < 15% (regardless of whether they are in a schedule)."""
         out = []
         try:
             hh = sim.sim_info.household_id
@@ -1468,12 +1488,10 @@ class Runner:
             info = getattr(s, 'sim_info', None)
             if info is None or info.household_id != hh:
                 continue
-            if not game.is_toddler(info):
-                continue
-            if not any(sc.enabled for sc in self.schedules_for(s)):
+            if not (game.is_infant(info) or game.is_toddler(info)):
                 continue
             pct = game.motive_percent(info, 'motive_Hunger')
-            if pct is not None and pct < NEED_LOW:
+            if pct is not None and pct < BABY_HUNGER_CRITICAL:
                 out.append((pct, s))
         out.sort(key=lambda t: t[0])
         return [s for _p, s in out]
@@ -1494,32 +1512,34 @@ class Runner:
         try:
             for si, _r in list(game.sim_interactions(sim)):
                 if getattr(si, 'affordance', None) in st.feed_affs:
-                    st.note = 'feeding a hungry toddler'
+                    st.note = 'feeding a hungry baby/toddler'
                     return True
         except Exception:
             pass
         toddlers = self._hungry_toddlers(sim)
         if not toddlers:
-            if st.feed_affs:
+            if st.feed_affs or st.feeding_id is not None:
                 st.feed_affs = set()
                 st.feeding_id = None
                 st.feed_attempts = 0
             return False
         toddler = toddlers[0]
         if st.feeding_id != toddler.sim_id:
-            helper = self._pick_helper(toddler)
+            helper = self._pick_helper(toddler, for_sleep=False, allow_wake_required=True)
             if helper is not sim:
                 return False
             st.feeding_id = toddler.sim_id
             st.feed_attempts = 0
         if st.feed_attempts >= 6:
+            st.feed_affs = set()
+            st.feeding_id = None
             return False
         if self._push_feed_toddler(sim, toddler, st.feed_affs):
             for si, _r in list(game.sim_interactions(sim)):
                 if self.classifier.matches(game.affordance_name(getattr(si, 'affordance', None)), 'sleep'):
-                    game.cancel(si, 'SimSchedules: feeding a hungry toddler')
+                    game.cancel(si, 'SimSchedules: feeding a hungry baby/toddler')
             st.status = 'waiting'
-            st.note = 'feeding a hungry toddler'
+            st.note = 'feeding a hungry baby/toddler'
             return True
         st.feed_attempts += 1
         return False
@@ -1654,11 +1674,10 @@ class Runner:
                     return self._feed_toddler_idle(sim, st, give_up)
                 st.status = 'done'
                 return
-            # Inside a FORCED eat window: ONLY resume if actually interrupted (canceled early) or severely unfed (< 45%);
-            # if they finished a full plate naturally, mark done instead of forcing a 2nd meal!
+            # Inside a FORCED eat window: resume if interrupted or hunger still < 75%!
             pct_now = game.motive_percent(sim.sim_info, 'motive_Hunger')
             interrupted = bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
-            if st.mode == 'require' and ((interrupted and (pct_now is None or pct_now < NEED_FULL)) or (pct_now is not None and pct_now < 0.45)):
+            if st.mode == 'require' and ((interrupted and (pct_now is None or pct_now < NEED_FULL)) or (pct_now is not None and pct_now < NEED_RESUME)):
                 st.status, st.note = 'pending', 'resuming interrupted meal'
                 st.si = None
                 st.ate_consume = False
@@ -1856,7 +1875,7 @@ class Runner:
             return self._handle_shower(sim, st, running, queued, give_up)
         if st.task == 'work':
             return self._handle_work(sim, st, running, queued, give_up)
-        if st.task == 'sleep' and st.mode == 'suggest':
+        if st.task == 'sleep':
             if self._handle_hungry_toddler_care(sim, st):
                 return
         if running or queued:
@@ -1875,6 +1894,7 @@ class Runner:
                     cur_name = game.affordance_name(cur_aff)
                     is_sleep_si = self.classifier.matches(cur_name, 'sleep') and cur_aff not in st.feed_affs
                     if is_sleep_si:
+                        st.has_slept = True
                         if st.mode == 'require':
                             # Only hold energy below full INSIDE the sleep window; once carried over past wake-up time,
                             # let energy fill naturally so the Sim chooses when to wake up on their own!

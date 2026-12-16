@@ -334,19 +334,78 @@ def is_opposite_sex(sim_a, sim_b):
     return ga is not None and gb is not None and ga != gb
 
 
+def is_same_sex(sim_a, sim_b):
+    ga = sim_gender(sim_a)
+    gb = sim_gender(sim_b)
+    return ga is not None and gb is not None and ga == gb
+
+
+def caregiver_priority(helper_sim, baby_sim):
+    """Return caregiver priority for feeding an infant/toddler:
+    0 = parent, 1 = relative or designated caregiver, 2 = other household member."""
+    if helper_sim is None or baby_sim is None:
+        return 2
+    try:
+        info_h = getattr(helper_sim, 'sim_info', helper_sim)
+        info_b = getattr(baby_sim, 'sim_info', baby_sim)
+        hid = getattr(info_h, 'sim_id', None)
+        bid = getattr(info_b, 'sim_id', None)
+        if hid is None or bid is None:
+            return 2
+        # Check genealogy parents directly when available
+        gene = getattr(info_b, 'genealogy', None)
+        if gene is not None:
+            try:
+                parents = list(gene.get_parent_sim_ids_gen())
+                if hid in parents:
+                    return 0
+            except Exception:
+                pass
+        # Check relationship bits (parent / caregiver / family relative)
+        tracker = getattr(info_h, 'relationship_tracker', None)
+        if tracker is not None:
+            bits = tracker.get_all_bits(bid) or ()
+            is_rel = False
+            for bit in bits:
+                nm = (getattr(bit, '__name__', '') or str(bit)).lower()
+                if any(k in nm for k in ('family_son_daughter', 'parent', 'mother', 'father')):
+                    return 0
+                if any(k in nm for k in ('caregiver', 'caredependent', 'family_', 'grandparent', 'aunt', 'uncle', 'sibling', 'cousin', 'nanny', 'butler')):
+                    is_rel = True
+            if is_rel:
+                return 1
+        # Also check from baby's perspective
+        btracker = getattr(info_b, 'relationship_tracker', None)
+        if btracker is not None:
+            bits = btracker.get_all_bits(hid) or ()
+            is_rel = False
+            for bit in bits:
+                nm = (getattr(bit, '__name__', '') or str(bit)).lower()
+                if any(k in nm for k in ('parent', 'mother', 'father')):
+                    return 0
+                if any(k in nm for k in ('caregiver', 'caredependent', 'family_', 'grandparent', 'aunt', 'uncle', 'sibling', 'cousin', 'nanny', 'butler')):
+                    is_rel = True
+            if is_rel:
+                return 1
+    except Exception:
+        pass
+    return 2
+
+
 def can_share_bed(sim_a, sim_b):
-    """Strict double-bed sharing policy:
-    - Opposite-sex minors (or any minor with opposite-sex Sim) can NEVER share a bed.
-    - Only adult (YoungAdult+) romantic partners / spouses can share an occupied double bed."""
+    """Exact double-bed sharing policy:
+    - Both YoungAdult+: MUST be romantic partners / spouses.
+    - Both Teen or younger (minors): MUST be the same sex (opposite-sex minors NEVER share).
+    - Mixed (YoungAdult+ with minor): NEVER share."""
     if sim_a is None or sim_b is None or sim_a is sim_b:
         return False
     info_a = getattr(sim_a, 'sim_info', sim_a)
     info_b = getattr(sim_b, 'sim_info', sim_b)
-    if (is_minor(info_a) or is_minor(info_b)) and is_opposite_sex(info_a, info_b):
-        return False
-    if not (is_young_adult_or_older(info_a) and is_young_adult_or_older(info_b)):
-        return False
-    return is_romantic_partner(sim_a, sim_b)
+    if is_young_adult_or_older(info_a) and is_young_adult_or_older(info_b):
+        return is_romantic_partner(sim_a, sim_b)
+    if is_minor(info_a) and is_minor(info_b):
+        return is_same_sex(info_a, info_b)
+    return False
 
 
 def is_romantic_partner(sim_a, sim_b):

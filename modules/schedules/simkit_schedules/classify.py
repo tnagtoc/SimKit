@@ -323,8 +323,11 @@ def is_posture_or_routing(name):
     low = (name or '').lower()
     if not low:
         return True
-    if any(w in low for w in (
-        'stand', 'posture', 'gohere', 'go_here', 'terrain-go', 'route',
+    if is_toilet_interaction(low):
+        return False
+    if low == 'stand' or any(w in low for w in (
+        'sim-stand', 'sim_stand', 'posture_stand', 'stand_passive', 'stand_active',
+        'posture', 'gohere', 'go_here', 'terrain-go', 'route',
         'carry_hold', 'putdown', 'put_down', 'idle', 'wakeup', 'wake_up', 'getout', 'get_out',
         'sleep', 'bed', 'seating_sit', 'sim_sit', 'sit_passive', 'sit_active', 'posture_sit',
         'elevator', 'stair', 'portal', 'door', 'ladder',

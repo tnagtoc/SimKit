@@ -173,22 +173,26 @@ def block_reason(affordance, sim, instance=None):
         try:
             if runner.in_required_sleep(sim.sim_id):
                 cats_req = categories(affordance, instance=instance)
-                # Allow urgent toilet relief when bladder is genuinely low (< 35%) so Sims don't loop or pee themselves;
-                # runner immediately resumes forced sleep the moment they finish using the toilet!
+                # Allow urgent toilet relief when bladder is below 15% (< 0.15);
+                # runner immediately resumes forced sleep once they finish using the toilet (if still in window).
                 urgent_toilet = False
                 if classify.is_toilet_interaction(aff_name):
                     bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
-                    if bl is not None and bl < 0.35:
+                    if bl is not None and bl < 0.15:
                         urgent_toilet = True
                 if (not urgent_toilet and 'sleep' not in cats_req
                         and not classify.is_sleep_internal(aff_name)
                         and not classify.is_posture_or_routing(aff_name)):
                     return 'SimSchedules: required sleep - staying in bed'
-            # During ANY active forced block (e.g. required eat), block autonomous unscheduled baby/toddler feeding/care
-            # so the adult finishes their own scheduled meal/task FIRST (player-directed care is always allowed!).
+            elif runner.in_active_suggest_sleep(sim.sim_id) and classify.is_toilet_interaction(aff_name):
+                bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
+                if bl is None or bl >= 0.15:
+                    return 'SimSchedules: suggest sleep - staying in bed until bladder < 15%'
+            # ONLY during a FORCED 'eat' block: prevent autonomous unscheduled baby/toddler feeding/care
+            # from preempting the adult's own forced meal (player-directed care is always allowed!).
             req_task = runner.in_required_task(sim.sim_id)
-            if req_task and classify.is_baby_care_interaction(aff_name):
-                return 'SimSchedules: finishing required {} before baby care'.format(req_task)
+            if req_task == 'eat' and classify.is_baby_care_interaction(aff_name):
+                return 'SimSchedules: finishing required eat before baby care'
         except Exception:
             pass
     if not runner.any_autonomy_limits or sim is None:
@@ -357,7 +361,7 @@ def backstop(sims):
             if not aff:
                 continue
             cats = categories(aff, instance=si)
-            if not cats and not req_sleep and not (req_task and classify.is_baby_care_interaction(game.affordance_name(aff))):
+            if not cats and not req_sleep and not (req_task == 'eat' and classify.is_baby_care_interaction(game.affordance_name(aff))):
                 continue
             reason = block_reason(aff, sim, instance=si)
             if reason:
