@@ -7,7 +7,7 @@
   "ui_type": "builtin_baby_care",
   "config_file": "SimKit_baby_care_config.json",
   "script_file": "SimKit_BabyCare.ts4script",
-  "description": "从婴幼儿自身出发：任意需求低于 20% 自动指派家长/家庭成员照顾（优先级高于日程表）；拉臭臭先换尿布，换完卫生仍低于 50% 自动改洗澡；喂食时若场内有可用婴儿餐椅，有 50% 概率引导尝试宝宝食物。",
+  "description": "模拟市民会自动照顾有需求的婴幼儿，可为每个婴幼儿设置优先分配谁来照顾，例如优先分配父母来照顾婴幼儿",
   "changelog": "v1.0.0: 初始发布，支持全需求 <20% 自动照顾、拉了换尿布+卫生<50%转洗澡、婴儿餐椅50%尝试宝宝食物，并完美兼容日程表（更高优先级）。",
   "schema": [
     { "type": "section", "label": "核心开关" },

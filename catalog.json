@@ -4,7 +4,7 @@
   "panel": {
     "version": "1.0.0",
     "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Panel.exe",
-    "sha256": "40ab9a126153a91af487f5a8b60352a2758a5f8b1b280ec660defc27cd612c25",
+    "sha256": "af5cb88fbb827685f0413cd674a89630a49dbb4aef12a2c5be426d73cba72a8b",
     "size": 719872,
     "changelog": "SimKit 初始发布版：轻量自定义 WPF 面板、内置模块中心与在线更新器。"
   },
@@ -15,7 +15,7 @@
       {
         "name": "SimKit_Core.ts4script",
         "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Core.ts4script",
-        "sha256": "b3e0a5c0bbc00d9cba276ec74ca47ee88a49f3f2bf17d1816ae2ff728d415457"
+        "sha256": "17091256a7536aafa466516a16758d664f82f216f124b162cc939d2f284d7292"
       },
       {
         "name": "SimKit_Core.package",
@@ -34,7 +34,7 @@
       "ui_type": "builtin_baby_care",
       "config_file": "SimKit_baby_care_config.json",
       "script_file": "SimKit_BabyCare.ts4script",
-      "description": "从婴幼儿自身出发：任意需求低于 20% 自动指派家长/家庭成员照顾（优先级高于日程表）；拉臭臭先换尿布，换完卫生仍低于 50% 自动改洗澡；喂食时若场内有可用婴儿餐椅，有 50% 概率引导尝试宝宝食物。",
+      "description": "模拟市民会自动照顾有需求的婴幼儿，可为每个婴幼儿设置优先分配谁来照顾，例如优先分配父母来照顾婴幼儿",
       "changelog": "v1.0.0: 初始发布，支持全需求 <20% 自动照顾、拉了换尿布+卫生<50%转洗澡、婴儿餐椅50%尝试宝宝食物，并完美兼容日程表（更高优先级）。",
       "schema": [
         {
@@ -93,8 +93,8 @@
         "SimKit_BabyCare.ts4script"
       ],
       "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/module_baby_care.zip",
-      "sha256": "e366bb632238f0a222d910f762d095e2a0c06a835c4743b08eabdc6637abc56d",
-      "size": 13926
+      "sha256": "ef89920a7d4e2d078e59abb26465e25519a67b238b89af2d1ef9221f5c1d01eb",
+      "size": 13889
     },
     {
       "id": "schedules",
@@ -111,7 +111,7 @@
         "SimKit_Schedules.ts4script"
       ],
       "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/module_schedules.zip",
-      "sha256": "db0eb23b00d1e2441bfc4702191fb95b6b9835fcda23d9c56353112976ab9c1d",
+      "sha256": "e4c107da8ebbe54cc093c77db9af0086dc83917e282585056b648c980a7eccbf",
       "size": 75226
     }
   ]
