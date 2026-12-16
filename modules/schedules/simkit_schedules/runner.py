@@ -312,10 +312,10 @@ class Runner:
             return False
         return (getattr(self, '_tick_no', 0) - t) <= window
 
-    def note_player_eat_grab(self, sim_id):
+    def note_eat_grab(self, sim_id):
         self._eat_grab_tick[sim_id] = getattr(self, '_tick_no', 0)
 
-    def player_eat_grab_recent(self, sim_id, window=10):
+    def eat_grab_recent(self, sim_id, window=15):
         t = self._eat_grab_tick.get(sim_id)
         if t is None:
             return False
@@ -1047,6 +1047,7 @@ class Runner:
                 aff_nm = game.affordance_name(aff)
                 if tier >= 1 and (classify.is_leftovers_name(aff_nm) or self._is_grab_serving_name(aff_nm)):
                     st.grab_count = getattr(st, 'grab_count', 0) + 1
+                    self.note_eat_grab(sim.sim_id)
                 log.info('pushed eat: {} (tier {}) for {}'.format(
                     aff_nm, tier, game.sim_name(sim.sim_info)))
                 return True
@@ -1617,6 +1618,7 @@ class Runner:
             ]
             if held and getattr(st, 'eat_grab_ticks', 0) < 2:
                 st.eat_grab_ticks = getattr(st, 'eat_grab_ticks', 0) + 1
+                self.note_eat_grab(sim.sim_id)
                 obj, aff = held[0]
                 if self._push(sim, aff, obj):
                     st.status, st.note = 'queued', 'finishing held meal'
@@ -1635,8 +1637,10 @@ class Runner:
                 st.status, st.note = 'gave_up', 'could not eat grabbed leftovers'
                 return
             # If the Sim only finished a 'Grab' step (e.g. GrabServing / GrabLeftovers) and hasn't
-            # actually consumed food yet, wait briefly for Sims 4 to chain generic_consume_food.
+            # actually consumed food yet, wait briefly for Sims 4 to chain generic_consume_food,
+            # and keep the eat-grab grace window active so consume_food is NEVER blocked!
             if not getattr(st, 'ate_consume', False) and getattr(st, 'eat_grab_ticks', 0) < 4:
+                self.note_eat_grab(sim.sim_id)
                 st.eat_grab_ticks = getattr(st, 'eat_grab_ticks', 0) + 1
                 st.status = 'pending'
                 st.note = 'getting ready to eat'
@@ -1861,8 +1865,11 @@ class Runner:
                 st.si = running[0]
                 if st.task == 'eat':
                     cur_eat_nm = game.affordance_name(getattr(running[0], 'affordance', None)).lower()
+                    if any(w in cur_eat_nm for w in ('grab', 'leftover')):
+                        self.note_eat_grab(sim.sim_id)
                     if any(w in cur_eat_nm for w in ('consume', 'food_eat', 'eat_active', 'eat_passive')):
                         st.ate_consume = True
+                        self.note_eat_grab(sim.sim_id)
                 if st.task == 'sleep':
                     cur_aff = getattr(running[0], 'affordance', None)
                     cur_name = game.affordance_name(cur_aff)
@@ -1873,10 +1880,10 @@ class Runner:
                             # let energy fill naturally so the Sim chooses when to wake up on their own!
                             if not self._is_carry_key(st.key):
                                 game.keep_energy_below_full(sim)
-                        elif not self._is_carry_key(st.key):
+                        else:
                             self._maybe_sleep_hunger_running(sim, st, running)
             return
-        if st.task == 'sleep' and st.mode == 'suggest' and not self._is_carry_key(st.key):
+        if st.task == 'sleep' and st.mode == 'suggest':
             if self._maybe_sleep_hunger_idle(sim, st):
                 return
         was_active = st.status in ('running', 'queued')

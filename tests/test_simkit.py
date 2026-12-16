@@ -566,10 +566,10 @@ def run_tests():
                     ecands = r._eat_candidates(fake_sim, allow_quick=False)
                     assert ecands and ecands[0][5] is aff_left, [c[5].__name__ for c in ecands]
 
-                    # 18. Chained generic_consume_food right after a PLAYER-DIRECTED GrabLeftovers is allowed,
+                    # 18. Chained generic_consume_food right after GrabLeftovers is allowed,
                     # AND food already held in hand (carried_objects) MUST outrank fridge_GrabLeftovers!
                     r.states.clear()
-                    r.note_player_eat_grab(101)
+                    r.note_eat_grab(101)
                     assert autonomy_block.block_reason(make_aff('generic_consume_food'), fake_sim) is None
                     assert autonomy_block.block_reason(make_aff('fridge_GrabSnackAutonomously'), fake_sim) is not None
 
@@ -592,7 +592,7 @@ def run_tests():
                     assert st_eat_past.status == 'done' and pushed == [], (st_eat_past.status, pushed)
 
                     # (b) carry_over=False: _end_block MUST immediately clear eat_grab grace so consume_food is blocked!
-                    r.note_player_eat_grab(101)
+                    r.note_eat_grab(101)
                     st_eat_noc = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
                     r._end_block(fake_sim, st_eat_noc)
                     r.states.clear()
