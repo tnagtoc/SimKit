@@ -282,6 +282,13 @@ class Runner:
             return st.task
         return None
 
+    def is_claimed_by_higher_priority(self, sim_id):
+        try:
+            from simkit_core import registry
+            return registry.is_sim_claimed(sim_id, min_priority=100, exclude_mod='schedules')
+        except Exception:
+            return False
+
     def is_emergency_feeder(self, sim_id):
         for entry in self._emergency_feed.values():
             if entry.get('helper_id') == sim_id:
@@ -305,8 +312,9 @@ class Runner:
                 and not self._is_carry_key(st.key)
                 and st.status not in ('done', 'skipped', 'cancelled')):
             return False
-        # Do not block the assigned parent/caregiver while they are getting up to feed a <15% hungry infant/toddler!
-        if st.feed_affs or st.feeding_id is not None or self.is_emergency_feeder(sim_id):
+        # Do not block the assigned parent/caregiver while they are getting up to feed a <15% hungry infant/toddler
+        # or claimed by a higher-priority module (e.g. Better Baby Care)!
+        if st.feed_affs or st.feeding_id is not None or self.is_emergency_feeder(sim_id) or self.is_claimed_by_higher_priority(sim_id):
             return False
         return True
 
@@ -316,7 +324,7 @@ class Runner:
                 and st.status == 'running'
                 and not self._is_carry_key(st.key)):
             return False
-        if st.feed_affs or st.feeding_id is not None or self.is_emergency_feeder(sim_id):
+        if st.feed_affs or st.feeding_id is not None or self.is_emergency_feeder(sim_id) or self.is_claimed_by_higher_priority(sim_id):
             return False
         return True
 
@@ -328,7 +336,7 @@ class Runner:
             return None
         if st.task == 'sleep' and self._is_carry_key(st.key):
             return None
-        if self._is_helper_for_other(sim_id) or self.is_emergency_feeder(sim_id):
+        if self._is_helper_for_other(sim_id) or self.is_emergency_feeder(sim_id) or self.is_claimed_by_higher_priority(sim_id):
             return None
         return st.task
 
@@ -1592,6 +1600,12 @@ class Runner:
         babies.sort(key=lambda t: t[0])
 
         for _pct, baby in babies:
+            try:
+                from simkit_core import registry
+                if registry.is_target_claimed(baby.sim_id, exclude_mod='schedules'):
+                    continue
+            except Exception:
+                pass
             entry = self._emergency_feed.get(baby.sim_id)
             if entry is not None and entry.get('helper_id') is not None:
                 continue
@@ -1973,6 +1987,11 @@ class Runner:
 
     def _handle(self, sim, st, settings):
         if st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
+            return
+        if self.is_claimed_by_higher_priority(sim.sim_id):
+            if st.status not in ('done', 'skipped', 'cancelled', 'gave_up'):
+                st.status = 'waiting'
+                st.note = 'caring for baby/toddler'
             return
         if self.is_emergency_feeder(sim.sim_id):
             st.note = 'feeding a hungry baby/toddler'

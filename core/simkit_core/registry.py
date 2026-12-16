@@ -21,7 +21,76 @@ DEFAULT_HUB = {
 _hub = None
 _hub_mtime = None
 _modules = {}  # mod_id -> dict
+_sim_claims = {}  # sim_id -> {'mod_id': str, 'priority': int, 'reason': str, 'target_id': int|None}
 _zone_loaded = False
+
+
+def claim_sim(mod_id, sim_id, priority=100, reason='', target_id=None):
+    """Reserve a Sim for a higher-priority module (e.g. baby_care priority=100 > schedules priority=50)."""
+    if sim_id is None:
+        return
+    cur = _sim_claims.get(sim_id)
+    if cur is not None and cur['mod_id'] != mod_id and is_module_enabled(cur['mod_id']):
+        if cur.get('priority', 0) > priority:
+            return
+    _sim_claims[sim_id] = {
+        'mod_id': mod_id,
+        'priority': int(priority),
+        'reason': reason or '',
+        'target_id': target_id,
+    }
+
+
+def release_sim(mod_id, sim_id=None):
+    """Release a single Sim claim or all claims held by mod_id."""
+    if sim_id is not None:
+        cur = _sim_claims.get(sim_id)
+        if cur is not None and cur.get('mod_id') == mod_id:
+            del _sim_claims[sim_id]
+        return
+    for sid in list(_sim_claims):
+        if _sim_claims[sid].get('mod_id') == mod_id:
+            del _sim_claims[sid]
+
+
+def sim_claim(sim_id):
+    """Return active claim dict for sim_id if its owning module is enabled, else None."""
+    cur = _sim_claims.get(sim_id)
+    if cur is None:
+        return None
+    if not is_module_enabled(cur['mod_id']):
+        del _sim_claims[sim_id]
+        return None
+    return cur
+
+
+def is_sim_claimed(sim_id, min_priority=1, exclude_mod=None):
+    """True when sim_id is actively claimed by an enabled module with priority >= min_priority."""
+    cur = sim_claim(sim_id)
+    if cur is None:
+        return False
+    if exclude_mod is not None and cur['mod_id'] == exclude_mod:
+        return False
+    return cur.get('priority', 0) >= min_priority
+
+
+def is_target_claimed(target_id, exclude_mod=None):
+    """True when target_id (e.g. an infant/toddler) is already being cared for by another enabled module."""
+    if target_id is None:
+        return False
+    for sid in list(_sim_claims):
+        cur = sim_claim(sid)
+        if cur is None:
+            continue
+        if exclude_mod is not None and cur['mod_id'] == exclude_mod:
+            continue
+        if cur.get('target_id') == target_id:
+            return True
+    return False
+
+
+def clear_all_claims():
+    _sim_claims.clear()
 
 
 def hub_config():
@@ -109,6 +178,7 @@ def iter_modules():
 def on_zone_loaded():
     global _zone_loaded
     _zone_loaded = True
+    clear_all_claims()
     reload_hub()
     for m in list(_modules.values()):
         en = is_module_enabled(m['id'])
@@ -141,6 +211,8 @@ def poll_all():
             en = is_module_enabled(m['id'])
             if en != m['last_enabled']:
                 m['last_enabled'] = en
+                if not en:
+                    release_sim(m['id'])
                 log.info('module {} {}'.format(m['id'], 'enabled' if en else 'disabled'))
                 if m['on_set_enabled']:
                     try:

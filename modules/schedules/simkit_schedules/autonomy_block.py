@@ -155,6 +155,9 @@ def block_reason(affordance, sim, instance=None, target=None):
         from simkit_core import registry
         if not registry.is_module_enabled('schedules'):
             return None
+        # Higher-priority modules (e.g. Better Baby Care, priority=100) override schedules cleanly
+        if sim is not None and registry.is_sim_claimed(sim.sim_id, min_priority=100, exclude_mod='schedules'):
+            return None
     except Exception:
         pass
     runner = _runner()
@@ -359,6 +362,12 @@ def backstop(sims):
     if not runner.any_autonomy_limits:
         return
     for sim in sims:
+        try:
+            from simkit_core import registry
+            if registry.is_sim_claimed(sim.sim_id, min_priority=100, exclude_mod='schedules'):
+                continue
+        except Exception:
+            pass
         req_sleep = runner.in_required_sleep(sim.sim_id)
         req_task = runner.in_required_task(sim.sim_id)
         for si, _running in game.sim_interactions(sim):

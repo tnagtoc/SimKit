@@ -1,0 +1,21 @@
+{
+  "id": "baby_care",
+  "name": "更好的婴幼儿照顾",
+  "version": "1.0.0",
+  "author": "tnagtoc",
+  "icon": "baby_care.png",
+  "ui_type": "schema",
+  "config_file": "SimKit_baby_care_config.json",
+  "script_file": "SimKit_BabyCare.ts4script",
+  "description": "从婴幼儿自身出发：任意需求低于 20% 自动指派家长/家庭成员照顾（优先级高于日程表）；拉臭臭先换尿布，换完卫生仍低于 50% 自动改洗澡；喂食时若场内有可用婴儿餐椅，有 50% 概率引导尝试宝宝食物。",
+  "changelog": "v1.0.0: 初始发布，支持全需求 <20% 自动照顾、拉了换尿布+卫生<50%转洗澡、婴儿餐椅50%尝试宝宝食物，并完美兼容日程表（更高优先级）。",
+  "schema": [
+    { "type": "section", "label": "核心开关" },
+    { "type": "bool", "key": "enabled", "label": "启用「更好的婴幼儿照顾」", "default": true, "desc": "开启后自动监控家庭内婴儿与幼儿需求，并优先于日程表指派模拟人前往照顾。" },
+    { "type": "section", "label": "照顾阈值与概率设置" },
+    { "type": "int", "key": "need_threshold", "label": "触发自动照顾的需求阈值（%）", "default": 20, "min": 5, "max": 80, "desc": "当婴幼儿任意需求（饥饿/卫生/精力/如厕/社交/娱乐）低于此百分比时自动派人照顾（默认 20%）。" },
+    { "type": "int", "key": "bath_after_diaper_threshold", "label": "换尿布后改洗澡的卫生阈值（%）", "default": 50, "min": 10, "max": 95, "desc": "婴幼儿拉了先换尿布；换完后若卫生度仍低于此百分比，则自动改为抱去洗澡（默认 50%）。" },
+    { "type": "int", "key": "baby_food_chance", "label": "婴儿餐椅尝试宝宝食物概率（%）", "default": 50, "min": 0, "max": 100, "desc": "婴幼儿可吃宝宝食物且场景内有可用婴儿餐椅时，每次喂食引导尝试宝宝食物的概率（默认 50%）。" },
+    { "type": "int", "key": "check_every_sim_minutes", "label": "检查频率（模拟分钟）", "default": 2, "min": 1, "max": 30, "desc": "每隔多少模拟分钟检查一次婴幼儿需求（默认 2 分钟）。" }
+  ]
+}

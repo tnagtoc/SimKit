@@ -146,6 +146,9 @@ namespace SimKitPanel
             { "working on career tasks", "正在做职业任务" },
             { "no homework", "没有作业" },
             { "cancelled by player", "已被玩家手动取消" },
+            { "caring for baby/toddler", "正在优先照顾婴幼儿" },
+            { "feeding a hungry baby/toddler", "正在喂食饥饿的婴幼儿" },
+            { "using toilet", "正在上厕所" },
         };
 
         public static TaskMeta GetTask(string key)

@@ -8,6 +8,7 @@ import types
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PROJ, 'core'))
 sys.path.insert(0, os.path.join(PROJ, 'modules', 'schedules'))
+sys.path.insert(0, os.path.join(PROJ, 'modules', 'baby_care'))
 
 
 def _install_game_stubs():
@@ -739,6 +740,143 @@ def run_tests():
             game.is_teen_or_older = orig_teen
     finally:
         game.lot_objects, game.inventory_objects, game.is_toddler, game.push = orig_lot, orig_inv, orig_tod, orig_push
+
+    # 21. Better Baby & Toddler Care (baby_care) module tests:
+    # - Triggers when any infant/toddler need < 20%
+    # - Priority strictly higher than Schedules (claims caregiver so Schedules yields & never blocks)
+    # - Pooped -> change diaper first; if Hygiene still < 50% afterwards -> switches to bath
+    # - 50% probability to try baby food in usable highchair (falls back to bottle when roll misses or highchair busy/absent)
+    from simkit_core import registry
+    from simkit_baby_care import care as baby_care, config as bc_cfg
+    bc_cfg._cfg = dict(bc_cfg.DEFAULT_CONFIG)
+    bc_cfg._mtime = None
+    registry.clear_all_claims()
+
+    aff_diaper = make_aff('infant_ChangeDiaper')
+    aff_bath = make_aff('bathtub_InfantBath_Give')
+    aff_bottle_bc = make_aff('infant_Feed_Bottle')
+    aff_try_food = make_aff('highChair_Infant_TryBabyFood')
+    aff_cuddle = make_aff('infant_Social_Cuddle')
+
+    bc_parent = types.SimpleNamespace(
+        sim_id=910, si_state=[], queue=[],
+        sim_info=types.SimpleNamespace(sim_id=910, household_id=1, age='adult', first_name='Mom', last_name='Care'),
+    )
+    bc_other = types.SimpleNamespace(
+        sim_id=911, si_state=[], queue=[],
+        sim_info=types.SimpleNamespace(sim_id=911, household_id=1, age='adult', first_name='Guest', last_name='Care'),
+    )
+    bc_buffs = []
+    bc_baby = types.SimpleNamespace(
+        sim_id=912, si_state=[], queue=[],
+        sim_info=types.SimpleNamespace(
+            sim_id=912, household_id=1, age='infant', first_name='Tiny', last_name='Baby',
+            genealogy=types.SimpleNamespace(get_parent_sim_ids_gen=lambda: [910]),
+            get_buffs=lambda: list(bc_buffs),
+        ),
+        super_affordances=lambda ctx=None: [aff_diaper, aff_bottle_bc, aff_cuddle],
+    )
+    bc_tub = types.SimpleNamespace(
+        id=950, definition=types.SimpleNamespace(name='bathtub_Modern'),
+        in_use=False, super_affordances=lambda ctx=None: [aff_bath],
+    )
+    bc_highchair = types.SimpleNamespace(
+        id=951, definition=types.SimpleNamespace(name='highChair_Infant_Wood'),
+        in_use=False, super_affordances=lambda ctx=None: [aff_try_food],
+    )
+
+    bc_pushed = []
+    bc_motives = {'motive_Hunger': 0.80, 'motive_Hygiene': 0.80, 'motive_Bladder': 0.80,
+                  'motive_Energy': 0.80, 'motive_Social': 0.80, 'motive_Fun': 0.80}
+
+    o_inst, o_hh, o_inf, o_tod, o_teen = game.instanced_sims, game.in_active_household, game.is_infant, game.is_toddler, game.is_teen_or_older
+    o_lot, o_motive, o_push, o_inuse, o_rand = game.lot_objects, game.motive_percent, game.push, game.in_use, baby_care.random.random
+    try:
+        game.instanced_sims = lambda: [bc_parent, bc_other, bc_baby]
+        game.in_active_household = lambda info: getattr(info, 'household_id', None) == 1
+        game.is_infant = lambda info: getattr(info, 'age', '') == 'infant'
+        game.is_toddler = lambda info: getattr(info, 'age', '') == 'toddler'
+        game.is_teen_or_older = lambda info: getattr(info, 'age', '') in ('teen', 'youngadult', 'adult', 'elder')
+        game.lot_objects = lambda: [bc_tub, bc_highchair]
+        game.in_use = lambda obj: bool(getattr(obj, 'in_use', False))
+        game.motive_percent = lambda info, m: bc_motives.get(m, 0.80) if getattr(info, 'sim_id', None) == 912 else 0.60
+        game.push = lambda sim, aff, tgt: (bc_pushed.append((sim.sim_id, aff.__name__, getattr(tgt, 'id', getattr(tgt, 'sim_id', 0)))), True)[1]
+
+        bcr = baby_care.BabyCareRunner()
+
+        # (a) All motives >= 20% and clean diaper -> no dispatch
+        bcr.tick()
+        assert bc_pushed == [], bc_pushed
+
+        # (b) Social < 20% -> dispatches parent (priority 0) & claims sim with priority=100 > Schedules!
+        bc_motives['motive_Social'] = 0.15
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][0] == 910 and bc_pushed[-1][1] == 'infant_Social_Cuddle', bc_pushed
+        assert registry.is_sim_claimed(910, min_priority=100, exclude_mod='schedules') is True
+        # Schedules MUST yield cleanly to higher-priority baby_care claim!
+        st_parent_sleep = runner.TaskState((1, 0, 10, 'sleep', 'require'), 'sleep', 0, 'Schedule 1', 'require')
+        r.states[910] = st_parent_sleep
+        assert r.in_required_sleep(910) is False
+        assert r.in_required_task(910) is None
+        assert autonomy_block.block_reason(make_aff('infant_Social_Cuddle'), bc_parent) is None
+        r._handle(bc_parent, st_parent_sleep, {})
+        assert st_parent_sleep.status == 'waiting' and st_parent_sleep.note == 'caring for baby/toddler'
+        r.states.clear()
+
+        # Finish social care -> claim released!
+        bc_motives['motive_Social'] = 0.80
+        bcr.tick()
+        assert registry.is_sim_claimed(910, min_priority=100, exclude_mod='schedules') is False
+
+        # (c) Pooped (dirty diaper buff) -> diaper change first; if Hygiene still < 50% (35%) afterwards -> switches to bath!
+        bc_pushed.clear()
+        bc_buffs.append('buff_Infant_DirtyDiaper')
+        bc_motives['motive_Hygiene'] = 0.35
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][1] == 'infant_ChangeDiaper', bc_pushed
+        # Simulate diaper change finished (buff gone, but Hygiene still 35% < 50%)
+        bc_buffs.clear()
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][1] == 'bathtub_InfantBath_Give', bc_pushed
+        # Simulate bath finished (Hygiene now 90%) -> releases caregiver
+        bc_motives['motive_Hygiene'] = 0.90
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed == [] and not registry.is_sim_claimed(910)
+
+        # (d) 50% baby food in usable highchair:
+        # Roll < 0.50 with free highchair -> tries baby food in highchair!
+        bc_motives['motive_Hunger'] = 0.15
+        baby_care.random.random = lambda: 0.30
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][1] == 'highChair_Infant_TryBabyFood', bc_pushed
+        # Finish care
+        bc_motives['motive_Hunger'] = 0.80
+        bcr.tick()
+
+        # Roll >= 0.50 with free highchair -> regular bottle!
+        bc_motives['motive_Hunger'] = 0.15
+        baby_care.random.random = lambda: 0.75
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][1] == 'infant_Feed_Bottle', bc_pushed
+        bc_motives['motive_Hunger'] = 0.80
+        bcr.tick()
+
+        # Roll < 0.50 BUT highchair is in_use (not usable) -> falls back to regular bottle!
+        bc_highchair.in_use = True
+        bc_motives['motive_Hunger'] = 0.15
+        baby_care.random.random = lambda: 0.10
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][1] == 'infant_Feed_Bottle', bc_pushed
+        bcr.stop()
+        registry.clear_all_claims()
+    finally:
+        game.instanced_sims, game.in_active_household, game.is_infant, game.is_toddler, game.is_teen_or_older = o_inst, o_hh, o_inf, o_tod, o_teen
+        game.lot_objects, game.motive_percent, game.push, game.in_use, baby_care.random.random = o_lot, o_motive, o_push, o_inuse, o_rand
 
     print('ALL SIMKIT TESTS PASSED!')
 
