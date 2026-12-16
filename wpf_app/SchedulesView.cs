@@ -34,7 +34,32 @@ namespace SimKitPanel
         private StackPanel _blocksPanel;
         private StackPanel _membersPanel;
         private StackPanel _livePickerPanel;
+        private WrapPanel _ageFilterBar;
+        private string _selectedAgeFilter = "all";
+        private readonly Dictionary<string, Button> _ageFilterBtns = new Dictionary<string, Button>();
         private StackPanel _activitySettingsPanel;
+
+        private static readonly Tuple<string, string>[] AgeFilters = {
+            Tuple.Create("all", "全部"),
+            Tuple.Create("baby", "新生儿"),
+            Tuple.Create("infant", "婴儿"),
+            Tuple.Create("toddler", "幼儿"),
+            Tuple.Create("child", "儿童"),
+            Tuple.Create("teen", "青少年"),
+            Tuple.Create("youngadult", "青年"),
+            Tuple.Create("adult", "成年"),
+            Tuple.Create("elder", "老年")
+        };
+
+        private static string FormatAgeCn(string rawAge)
+        {
+            string k = (rawAge ?? "").Trim().ToLowerInvariant().Replace("_", "").Replace(" ", "");
+            foreach (var af in AgeFilters)
+            {
+                if (af.Item1 == k) return af.Item2;
+            }
+            return string.IsNullOrEmpty(k) ? "" : rawAge;
+        }
 
         public SchedulesView(Window owner, string modDir, Action<string> onToast)
         {
@@ -278,14 +303,46 @@ namespace SimKitPanel
             g.Children.Add(ld);
 
             var rd = new DockPanel();
-            var rh = new TextBlock { Text = "游戏内小人（一键加入/移出）", FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 3, 0, 11) };
-            DockPanel.SetDock(rh, Dock.Top);
-            rd.Children.Add(rh);
+            var rTop = new StackPanel { Margin = new Thickness(0, 3, 0, 8) };
+            rTop.Children.Add(new TextBlock { Text = "游戏内小人（一键加入/移出）", FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6) });
+            _ageFilterBar = new WrapPanel();
+            _ageFilterBtns.Clear();
+            foreach (var af in AgeFilters)
+            {
+                string capKey = af.Item1;
+                var fb = UiFactory.MakeButton(af.Item2, "#FFFFFF", "#4A5568", true, 8, 2.5, "#DCE4F0");
+                fb.FontSize = 11;
+                fb.Margin = new Thickness(0, 0, 5, 4);
+                fb.Click += (s, e) =>
+                {
+                    _selectedAgeFilter = capKey;
+                    UpdateAgeFilterVisuals();
+                    var sch = SelectedSchedule();
+                    if (sch != null) RenderLivePicker(sch);
+                };
+                _ageFilterBtns[capKey] = fb;
+                _ageFilterBar.Children.Add(fb);
+            }
+            UpdateAgeFilterVisuals();
+            rTop.Children.Add(_ageFilterBar);
+            DockPanel.SetDock(rTop, Dock.Top);
+            rd.Children.Add(rTop);
             _livePickerPanel = new StackPanel { Margin = new Thickness(6) };
             rd.Children.Add(new Border { Background = AppMeta.Brush("#F8FAFD"), BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _livePickerPanel } });
             Grid.SetColumn(rd, 2);
             g.Children.Add(rd);
             return g;
+        }
+
+        private void UpdateAgeFilterVisuals()
+        {
+            foreach (var kv in _ageFilterBtns)
+            {
+                bool active = kv.Key == _selectedAgeFilter;
+                kv.Value.Background = AppMeta.Brush(active ? "#3B6EF5" : "#FFFFFF");
+                kv.Value.Foreground = AppMeta.Brush(active ? "#FFFFFF" : "#4A5568");
+                kv.Value.BorderBrush = AppMeta.Brush(active ? "#3B6EF5" : "#DCE4F0");
+            }
         }
 
         private UIElement BuildActivitySettingsPage()
@@ -566,12 +623,18 @@ namespace SimKitPanel
                 if (lid.HasValue) mIds.Add(lid.Value);
                 mNames.Add(TimeDaysHelper.NormName(JsonHelper.GetStr(d, "name")));
             }
+            int shown = 0;
             foreach (var o in sims)
             {
                 var s = o as Dictionary<string, object>;
                 if (s == null) continue;
+                string rawAge = JsonHelper.GetStr(s, "age", "").Trim().ToLowerInvariant().Replace("_", "").Replace(" ", "");
+                if (_selectedAgeFilter != "all" && rawAge != _selectedAgeFilter)
+                    continue;
+                shown++;
                 long? sid = JsonHelper.GetLongNullable(s, "id");
                 string sname = JsonHelper.GetStr(s, "name", "?");
+                string ageCn = FormatAgeCn(rawAge);
                 bool joined = (sid.HasValue && mIds.Contains(sid.Value)) || mNames.Contains(TimeDaysHelper.NormName(sname));
                 var row = new Border { Background = Brushes.White, BorderBrush = AppMeta.Brush("#E2E8F2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 5) };
                 var d = new DockPanel();
@@ -581,10 +644,22 @@ namespace SimKitPanel
                 d.Children.Add(btn);
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 sp.Children.Add(new TextBlock { Text = sname, FontFamily = UiFactory.MainFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
-                sp.Children.Add(new TextBlock { Text = string.Format(" [{0}]", JsonHelper.GetBool(s, "in_household") ? "本户" : "访客"), FontFamily = UiFactory.MainFont, FontSize = 10.5, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center });
+                string tag = string.IsNullOrEmpty(ageCn)
+                    ? string.Format(" [{0}]", JsonHelper.GetBool(s, "in_household") ? "本户" : "访客")
+                    : string.Format(" [{0} · {1}]", JsonHelper.GetBool(s, "in_household") ? "本户" : "访客", ageCn);
+                sp.Children.Add(new TextBlock { Text = tag, FontFamily = UiFactory.MainFont, FontSize = 10.5, Foreground = AppMeta.Brush("#6E7B91"), VerticalAlignment = VerticalAlignment.Center });
                 d.Children.Add(sp);
                 row.Child = d;
                 _livePickerPanel.Children.Add(row);
+            }
+            if (shown == 0)
+            {
+                _livePickerPanel.Children.Add(new TextBlock
+                {
+                    Text = string.Format("当前没有「{0}」年龄段的小人。", FormatAgeCn(_selectedAgeFilter)),
+                    TextAlignment = TextAlignment.Center, FontFamily = UiFactory.MainFont, FontSize = 11.5,
+                    Foreground = AppMeta.Brush("#7B879D"), Margin = new Thickness(0, 22, 0, 0)
+                });
             }
         }
 
