@@ -648,7 +648,14 @@ namespace SimKitPanel
 
         private static string ResolveModDir(string[] args)
         {
-            if (args != null && args.Length > 0 && Directory.Exists(args[0])) return args[0];
+            if (args != null)
+            {
+                foreach (string a in args)
+                {
+                    if (!string.IsNullOrEmpty(a) && !a.StartsWith("-") && Directory.Exists(a))
+                        return a;
+                }
+            }
             string exeDir = AppDomain.CurrentDomain.BaseDirectory;
             if (File.Exists(Path.Combine(exeDir, "SimKit_Core.ts4script")) ||
                 File.Exists(Path.Combine(exeDir, "SimKit_hub.json")) ||
@@ -659,9 +666,54 @@ namespace SimKitPanel
             return Directory.Exists(def) ? def : exeDir;
         }
 
+        private static void RunWaitApplyWatcher(string modDir)
+        {
+            bool createdNew;
+            using (var mutex = new Mutex(true, "SimKit_WaitApply_Watcher_Mutex", out createdNew))
+            {
+                if (!createdNew) return;
+                // Kernel-level zero-CPU wait until every Sims 4 process exits
+                while (true)
+                {
+                    var procs = new List<Process>();
+                    foreach (string name in new[] { "TS4_x64", "TS4_DX9_x64", "TS4" })
+                    {
+                        try { procs.AddRange(Process.GetProcessesByName(name)); } catch { }
+                    }
+                    if (procs.Count == 0) break;
+                    foreach (var p in procs)
+                    {
+                        try { p.WaitForExit(); } catch { }
+                        try { p.Dispose(); } catch { }
+                    }
+                    Thread.Sleep(600);
+                }
+
+                // Wait briefly for OS file handles to close, then apply pending updates automatically
+                for (int attempt = 0; attempt < 8; attempt++)
+                {
+                    Thread.Sleep(attempt == 0 ? 900 : 1200);
+                    if (ModuleManager.IsSims4Running()) return;
+                    try
+                    {
+                        var mgr = new ModuleManager(modDir);
+                        if (!mgr.HasPendingUpdates()) return;
+                        string res = mgr.ApplyPendingUpdatesIfSafe();
+                        if (!mgr.HasPendingUpdates()) return;
+                    }
+                    catch { }
+                }
+            }
+        }
+
         [STAThread]
         public static void Main(string[] args)
         {
+            if (args != null && args.Contains("--wait-apply"))
+            {
+                RunWaitApplyWatcher(ResolveModDir(args));
+                return;
+            }
             bool createdNew;
             using (var mutex = new Mutex(true, "SimKit_Panel_SingleInstance_Mutex", out createdNew))
             {

@@ -39,6 +39,34 @@ namespace SimKitPanel
             LoadHub();
             LoadInstalled();
             ApplyPendingUpdatesIfSafe();
+            if (HasPendingUpdates() && IsSims4Running())
+                EnsureExitApplyWatcher();
+        }
+
+        public static void LaunchExitApplyWatcher(string modDir)
+        {
+            try
+            {
+                string exe = Path.Combine(modDir, "SimKit_Panel.exe");
+                if (!File.Exists(exe))
+                    exe = Process.GetCurrentProcess().MainModule.FileName;
+                if (!File.Exists(exe)) return;
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = exe,
+                    Arguments = string.Format("--wait-apply \"{0}\"", modDir.TrimEnd('\\')),
+                    WorkingDirectory = modDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                });
+            }
+            catch { }
+        }
+
+        public void EnsureExitApplyWatcher()
+        {
+            LaunchExitApplyWatcher(ModDir);
         }
 
         public static bool IsSims4Running()
@@ -189,60 +217,93 @@ namespace SimKitPanel
 
         public bool HasPendingUpdates()
         {
-            return File.Exists(PendingJsonPath);
+            if (File.Exists(PendingJsonPath)) return true;
+            if (Directory.Exists(PendingDir))
+            {
+                try
+                {
+                    return Directory.GetFiles(PendingDir, "*.ts4script").Length > 0 ||
+                           Directory.GetFiles(PendingDir, "*.package").Length > 0;
+                }
+                catch { }
+            }
+            return false;
         }
 
         public string ApplyPendingUpdatesIfSafe()
         {
-            if (!File.Exists(PendingJsonPath) || IsSims4Running())
+            if (!HasPendingUpdates() || IsSims4Running())
                 return null;
             try
             {
-                var pend = JsonHelper.LoadDict(PendingJsonPath);
-                var actions = JsonHelper.EnsureList(pend, "actions");
                 int applied = 0;
-                foreach (var obj in actions)
+                var handledFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (File.Exists(PendingJsonPath))
                 {
-                    var act = obj as Dictionary<string, object>;
-                    if (act == null) continue;
-                    string kind = JsonHelper.GetStr(act, "kind");
-                    if (kind == "copy")
+                    var pend = JsonHelper.LoadDict(PendingJsonPath);
+                    var actions = JsonHelper.EnsureList(pend, "actions");
+                    foreach (var obj in actions)
                     {
-                        string staged = Path.Combine(PendingDir, JsonHelper.GetStr(act, "staged"));
-                        string target = Path.Combine(ModDir, JsonHelper.GetStr(act, "target"));
-                        if (File.Exists(staged))
+                        var act = obj as Dictionary<string, object>;
+                        if (act == null) continue;
+                        string kind = JsonHelper.GetStr(act, "kind");
+                        if (kind == "copy")
                         {
-                            File.Copy(staged, target, true);
+                            string stagedName = JsonHelper.GetStr(act, "staged");
+                            string staged = Path.Combine(PendingDir, stagedName);
+                            string target = Path.Combine(ModDir, JsonHelper.GetStr(act, "target"));
+                            if (File.Exists(staged))
+                            {
+                                File.Copy(staged, target, true);
+                                handledFiles.Add(stagedName);
+                                applied++;
+                            }
+                        }
+                        else if (kind == "delete")
+                        {
+                            string target = Path.Combine(ModDir, JsonHelper.GetStr(act, "target"));
+                            if (File.Exists(target)) File.Delete(target);
+                            applied++;
+                        }
+                        else if (kind == "register_module")
+                        {
+                            var meta = act.ContainsKey("meta") ? act["meta"] as Dictionary<string, object> : null;
+                            if (meta != null)
+                            {
+                                string id = JsonHelper.GetStr(meta, "id");
+                                if (!string.IsNullOrEmpty(id))
+                                    JsonHelper.EnsureDict(Installed, "modules")[id] = meta;
+                            }
+                        }
+                        else if (kind == "unregister_module")
+                        {
+                            string id = JsonHelper.GetStr(act, "id");
+                            JsonHelper.EnsureDict(Installed, "modules").Remove(id);
+                        }
+                        else if (kind == "set_core_version")
+                        {
+                            Installed["core_version"] = JsonHelper.GetStr(act, "version", "1.0.0");
+                        }
+                    }
+                    SaveInstalled();
+                }
+
+                // Also apply any direct staged .ts4script / .package files placed in _pending_updates
+                if (Directory.Exists(PendingDir))
+                {
+                    foreach (string f in Directory.GetFiles(PendingDir))
+                    {
+                        string fn = Path.GetFileName(f);
+                        if (handledFiles.Contains(fn)) continue;
+                        if (fn.EndsWith(".ts4script", StringComparison.OrdinalIgnoreCase) ||
+                            fn.EndsWith(".package", StringComparison.OrdinalIgnoreCase))
+                        {
+                            File.Copy(f, Path.Combine(ModDir, fn), true);
                             applied++;
                         }
                     }
-                    else if (kind == "delete")
-                    {
-                        string target = Path.Combine(ModDir, JsonHelper.GetStr(act, "target"));
-                        if (File.Exists(target)) File.Delete(target);
-                        applied++;
-                    }
-                    else if (kind == "register_module")
-                    {
-                        var meta = act.ContainsKey("meta") ? act["meta"] as Dictionary<string, object> : null;
-                        if (meta != null)
-                        {
-                            string id = JsonHelper.GetStr(meta, "id");
-                            if (!string.IsNullOrEmpty(id))
-                                JsonHelper.EnsureDict(Installed, "modules")[id] = meta;
-                        }
-                    }
-                    else if (kind == "unregister_module")
-                    {
-                        string id = JsonHelper.GetStr(act, "id");
-                        JsonHelper.EnsureDict(Installed, "modules").Remove(id);
-                    }
-                    else if (kind == "set_core_version")
-                    {
-                        Installed["core_version"] = JsonHelper.GetStr(act, "version", "1.0.0");
-                    }
                 }
-                SaveInstalled();
+
                 try { Directory.Delete(PendingDir, true); } catch { }
                 return applied > 0 ? string.Format("已自动应用 {0} 项待生效更新！", applied) : null;
             }
@@ -260,6 +321,8 @@ namespace SimKitPanel
                 : new Dictionary<string, object>();
             JsonHelper.EnsureList(pend, "actions").Add(action);
             JsonHelper.SaveAtomic(PendingJsonPath, pend);
+            if (IsSims4Running())
+                EnsureExitApplyWatcher();
         }
 
         private string ApplyProxy(string url)

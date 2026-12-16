@@ -266,7 +266,7 @@ def build_catalog_and_deploy():
     pending_dir = os.path.join(MODS_TARGET, '_pending_updates')
     if game_running:
         os.makedirs(pending_dir, exist_ok=True)
-        print('  NOTE: The Sims 4 is running -> staging .ts4script/.package into _pending_updates (applied automatically once game closes)')
+        print('  NOTE: The Sims 4 is running -> staging .ts4script/.package into _pending_updates (will auto-apply on game exit)')
     for src, dst_name in starter_files:
         is_game_asset = dst_name.lower().endswith(('.ts4script', '.package'))
         if game_running and is_game_asset:
@@ -290,6 +290,22 @@ def build_catalog_and_deploy():
                 os.makedirs(pending_dir, exist_ok=True)
                 shutil.copy2(src, os.path.join(pending_dir, dst_name))
                 print('  NOTE: {} is locked by The Sims 4; staged into _pending_updates'.format(dst_name))
+
+    if game_running:
+        panel_target = os.path.join(MODS_TARGET, 'SimKit_Panel.exe')
+        if os.path.isfile(panel_target):
+            try:
+                DETACHED = 0x00000008
+                NO_WIN = 0x08000000
+                subprocess.Popen(
+                    [panel_target, '--wait-apply', MODS_TARGET],
+                    cwd=MODS_TARGET,
+                    creationflags=DETACHED | NO_WIN,
+                    close_fds=True,
+                )
+                print('  started silent background watcher -> will auto-apply _pending_updates as soon as The Sims 4 closes!')
+            except Exception as exc:
+                print('  NOTE: could not start exit watcher:', exc)
 
     # Safely migrate user's existing SimSchedules_config.json & move old Mods\SimSchedules out of Mods to prevent duplicate execution!
     if os.path.isdir(OLD_MODS_SCHED):
