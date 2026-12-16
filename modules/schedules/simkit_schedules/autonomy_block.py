@@ -150,7 +150,7 @@ def _bed_free_cache():
     return val
 
 
-def block_reason(affordance, sim, instance=None):
+def block_reason(affordance, sim, instance=None, target=None):
     try:
         from simkit_core import registry
         if not registry.is_module_enabled('schedules'):
@@ -171,6 +171,7 @@ def block_reason(affordance, sim, instance=None):
         # Fix: During a REQUIRED sleep block, block ALL autonomous non-sleep/non-posture distractions
         # (such as skiing, computer, dancing, TV) so Sims stay in bed / go to bed instead of wandering off!
         try:
+            eff_target = target if target is not None else (getattr(instance, 'target', None) if instance is not None else None)
             if runner.in_required_sleep(sim.sim_id):
                 cats_req = categories(affordance, instance=instance)
                 # Allow urgent toilet relief when bladder is below 15% (< 0.15);
@@ -180,7 +181,10 @@ def block_reason(affordance, sim, instance=None):
                     bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
                     if bl is not None and bl < 0.15:
                         urgent_toilet = True
-                if (not urgent_toilet and 'sleep' not in cats_req
+                # Allow feeding a critically hungry (< 15%) infant/toddler even during required sleep.
+                urgent_baby = (classify.is_baby_care_interaction(aff_name)
+                               and runner.has_critical_hungry_baby(sim, target=eff_target))
+                if (not urgent_toilet and not urgent_baby and 'sleep' not in cats_req
                         and not classify.is_sleep_internal(aff_name)
                         and not classify.is_posture_or_routing(aff_name)):
                     return 'SimSchedules: required sleep - staying in bed'
@@ -188,11 +192,14 @@ def block_reason(affordance, sim, instance=None):
                 bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
                 if bl is None or bl >= 0.15:
                     return 'SimSchedules: suggest sleep - staying in bed until bladder < 15%'
-            # ONLY during a FORCED 'eat' block: prevent autonomous unscheduled baby/toddler feeding/care
-            # from preempting the adult's own forced meal (player-directed care is always allowed!).
+            # During ANY forced ('require') block (eat/sleep/shower/homework/work):
+            # Sims prioritize their forced activity first and do NOT autonomously preempt it for baby care,
+            # EXCEPT when an infant/toddler's Hunger drops below 15% (< 0.15), or this Sim is the assigned
+            # helper for a scheduled toddler (already exempted in in_required_task), or player-directed!
             req_task = runner.in_required_task(sim.sim_id)
-            if req_task == 'eat' and classify.is_baby_care_interaction(aff_name):
-                return 'SimSchedules: finishing required eat before baby care'
+            if req_task and classify.is_baby_care_interaction(aff_name):
+                if not runner.has_critical_hungry_baby(sim, target=eff_target):
+                    return 'SimSchedules: finishing required {} before baby care'.format(req_task)
         except Exception:
             pass
     if not runner.any_autonomy_limits or sim is None:
@@ -255,7 +262,7 @@ def _check_autonomy(cls, target, context):
     try:
         if context is not None and game.is_autonomous(context):
             sim = getattr(context, 'sim', None)
-            reason = block_reason(cls, sim)
+            reason = block_reason(cls, sim, target=target)
             if reason:
                 try:
                     # Skip logging generic 'required sleep - staying in bed' hits during autonomy sweeps
@@ -361,9 +368,9 @@ def backstop(sims):
             if not aff:
                 continue
             cats = categories(aff, instance=si)
-            if not cats and not req_sleep and not (req_task == 'eat' and classify.is_baby_care_interaction(game.affordance_name(aff))):
+            if not cats and not req_sleep and not (req_task and classify.is_baby_care_interaction(game.affordance_name(aff))):
                 continue
-            reason = block_reason(aff, sim, instance=si)
+            reason = block_reason(aff, sim, instance=si, target=getattr(si, 'target', None))
             if reason:
                 log.info('backstop cancelled {} for {} ({})'.format(
                     game.affordance_name(aff), game.sim_name(sim.sim_info), reason))

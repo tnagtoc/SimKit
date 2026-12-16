@@ -655,22 +655,67 @@ def run_tests():
                     r._handle_eat_idle(fake_sim, st_nat78, was_active=True, give_up=6)
                     assert st_nat78.status == 'done', st_nat78.status
 
-                    # (e) Caregiver priority for <15% hungry infant/toddler during sleep: parent (0) > relative (1) > other (2)
-                    parent_sim = types.SimpleNamespace(sim_id=810, sim_info=types.SimpleNamespace(sim_id=810, household_id=1, age='adult'))
-                    other_sim = types.SimpleNamespace(sim_id=811, sim_info=types.SimpleNamespace(sim_id=811, household_id=1, age='adult'))
+                    # (e) Unified forced-priority + <15% baby care rule:
+                    # - Caregiver priority: parent (0) > relative (1) > other (2)
+                    parent_sim = types.SimpleNamespace(
+                        sim_id=810, si_state=[], queue=[],
+                        sim_info=types.SimpleNamespace(sim_id=810, household_id=1, age='adult', first_name='Mom', last_name='Sim'),
+                    )
+                    other_sim = types.SimpleNamespace(
+                        sim_id=811, si_state=[], queue=[],
+                        sim_info=types.SimpleNamespace(sim_id=811, household_id=1, age='adult', first_name='Roomie', last_name='Sim'),
+                    )
+                    aff_bottle = make_aff('infant_Feed_Bottle')
                     baby_sim = types.SimpleNamespace(
-                        sim_id=812,
+                        sim_id=812, si_state=[], queue=[],
                         sim_info=types.SimpleNamespace(
-                            sim_id=812, household_id=1, age='infant',
+                            sim_id=812, household_id=1, age='infant', first_name='Baby', last_name='Sim',
                             genealogy=types.SimpleNamespace(get_parent_sim_ids_gen=lambda: [810]),
                         ),
+                        super_affordances=lambda ctx=None: [aff_bottle],
                     )
                     assert game.caregiver_priority(parent_sim, baby_sim) == 0
                     assert game.caregiver_priority(other_sim, baby_sim) == 2
 
-                    # Baby care blocking ONLY applies to forced 'eat', NOT forced 'shower'!
-                    r.states[101] = runner.TaskState((1, 3, 10, 'shower', 'require'), 'shower', 0, 'Schedule 1', 'require')
-                    assert autonomy_block.block_reason(make_aff('infant_Feed_Bottle'), fake_sim) is None
+                    orig_inst = game.instanced_sims
+                    orig_inf = game.is_infant
+                    fake_sim.sim_info.household_id = 1
+                    try:
+                        game.instanced_sims = lambda: [fake_sim, parent_sim, other_sim, baby_sim]
+                        game.is_infant = lambda info: getattr(info, 'age', '') == 'infant'
+                        game.is_teen_or_older = lambda info: getattr(info, 'age', '') in ('teen', 'youngadult', 'adult', 'elder')
+
+                        # During ANY forced block (eat / shower / sleep):
+                        # Baby Hunger >= 15% (40%) -> forced task has priority (autonomous baby care blocked)
+                        game.motive_percent = lambda info, m: 0.40 if m == 'motive_Hunger' else 0.50
+                        for tname, idx in (('eat', 1), ('shower', 3), ('sleep', 0)):
+                            r.states[101] = runner.TaskState((1, idx, 10, tname, 'require'), tname, 0, 'Schedule 1', 'require')
+                            assert autonomy_block.block_reason(aff_bottle, fake_sim, target=baby_sim) is not None, tname
+
+                        # Baby Hunger < 15% (10%) -> ALLOWED even during forced eat / shower / sleep!
+                        game.motive_percent = lambda info, m: 0.10 if m == 'motive_Hunger' else 0.50
+                        for tname, idx in (('eat', 1), ('shower', 3), ('sleep', 0)):
+                            r.states[101] = runner.TaskState((1, idx, 10, tname, 'require'), tname, 0, 'Schedule 1', 'require')
+                            assert autonomy_block.block_reason(aff_bottle, fake_sim, target=baby_sim) is None, tname
+
+                        # Outside forced blocks (suggest / free time): NEVER blocked even when baby Hunger is 40%!
+                        game.motive_percent = lambda info, m: 0.40 if m == 'motive_Hunger' else 0.50
+                        r.states[101] = runner.TaskState((1, 1, 10, 'eat', 'suggest'), 'eat', 0, 'Schedule 1', 'suggest')
+                        assert autonomy_block.block_reason(aff_bottle, fake_sim, target=baby_sim) is None
+
+                        # Household emergency dispatch (< 15% hunger during sleep/forced): picks parent over other even if parent isn't in sleep block!
+                        game.motive_percent = lambda info, m: 0.10 if m == 'motive_Hunger' else 0.50
+                        pushed.clear()
+                        r._emergency_feed.clear()
+                        st_other_sleep = runner.TaskState((1, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'Schedule 1', 'suggest')
+                        r.states = {811: st_other_sleep}
+                        r._dispatch_emergency_baby_feed([(0, 811, other_sim, st_other_sleep)])
+                        assert r._emergency_feed.get(812, {}).get('helper_id') == 810, r._emergency_feed
+                        assert any(p[1] == 'infant_Feed_Bottle' for p in pushed), pushed
+                        r._emergency_feed.clear()
+                    finally:
+                        game.instanced_sims = orig_inst
+                        game.is_infant = orig_inf
                     r.states.clear()
 
                     # (c) 'sit'/'carry' substring bug: visit/babysit/carry_PickUpSim must NOT be posture_or_routing!

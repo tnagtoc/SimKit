@@ -132,6 +132,7 @@ class Runner:
         self._player_cook = {}
         self._eat_grab_tick = {}
         self._stale_q = {}
+        self._emergency_feed = {}
         self._sched_by_id = {}
         self.showers = ShowerLine()
         self.schedules = []
@@ -171,6 +172,7 @@ class Runner:
         self._player_cook = {}
         self._eat_grab_tick = {}
         self._stale_q = {}
+        self._emergency_feed = {}
         self.showers.clear()
         if from_disk:
             self._pushed_sis = weakref.WeakSet()
@@ -280,6 +282,23 @@ class Runner:
             return st.task
         return None
 
+    def is_emergency_feeder(self, sim_id):
+        for entry in self._emergency_feed.values():
+            if entry.get('helper_id') == sim_id:
+                return True
+        return False
+
+    def has_critical_hungry_baby(self, sim, target=None):
+        """True if target (when it is an infant/toddler) or ANY household infant/toddler has Hunger < 15%."""
+        try:
+            t_info = getattr(target, 'sim_info', None) if target is not None else None
+            if t_info is not None and (game.is_infant(t_info) or game.is_toddler(t_info)):
+                pct = game.motive_percent(t_info, 'motive_Hunger')
+                return pct is not None and pct < BABY_HUNGER_CRITICAL
+        except Exception:
+            pass
+        return bool(self._hungry_toddlers(sim))
+
     def in_required_sleep(self, sim_id):
         st = self.states.get(sim_id)
         if not (st and st.task == 'sleep' and st.mode == 'require'
@@ -287,7 +306,7 @@ class Runner:
                 and st.status not in ('done', 'skipped', 'cancelled')):
             return False
         # Do not block the assigned parent/caregiver while they are getting up to feed a <15% hungry infant/toddler!
-        if st.feed_affs or st.feeding_id is not None:
+        if st.feed_affs or st.feeding_id is not None or self.is_emergency_feeder(sim_id):
             return False
         return True
 
@@ -297,19 +316,19 @@ class Runner:
                 and st.status == 'running'
                 and not self._is_carry_key(st.key)):
             return False
-        if st.feed_affs or st.feeding_id is not None:
+        if st.feed_affs or st.feeding_id is not None or self.is_emergency_feeder(sim_id):
             return False
         return True
 
     def in_required_task(self, sim_id):
         """Return active forced task name ('eat', 'shower', 'sleep', 'homework', 'work') if this Sim
-        must complete their own forced block right now (and is not acting as a scheduled helper)."""
+        must complete their own forced block right now (and is not acting as a scheduled or emergency helper)."""
         st = self.states.get(sim_id)
         if not st or st.mode != 'require' or st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
             return None
         if st.task == 'sleep' and self._is_carry_key(st.key):
             return None
-        if self._is_helper_for_other(sim_id):
+        if self._is_helper_for_other(sim_id) or self.is_emergency_feeder(sim_id):
             return None
         return st.task
 
@@ -480,6 +499,8 @@ class Runner:
                 if sid not in here:
                     self.showers.remove(sid)
         self._plan_showers(work_list)
+        if enabled:
+            self._dispatch_emergency_baby_feed(work_list)
 
         for _, sid, sim, st in work_list:
             try:
@@ -1334,7 +1355,7 @@ class Runner:
             if s.sim_id == toddler.sim_id:
                 continue
             si = getattr(s, 'sim_info', None)
-            if si is None or si.household_id != info.household_id:
+            if si is None or getattr(si, 'household_id', None) != getattr(info, 'household_id', None):
                 continue
             if not game.is_teen_or_older(si):
                 continue
@@ -1505,6 +1526,102 @@ class Runner:
                 affs_out.add(aff)
                 return True
         return False
+
+    def _dispatch_emergency_baby_feed(self, work_list):
+        """Whenever ANY household infant/toddler (scheduled or not) has Hunger < 15% during any
+        active forced block or active sleep block (forced or suggested), assign ONE household Teen+
+        Sim to feed them (prioritizing parents > relatives/caregivers > other household members)."""
+        finished_status = ('done', 'skipped', 'cancelled', 'gave_up')
+        active_hhs = set()
+        for _, _sid, sim, st in work_list:
+            if st.status in finished_status or self._is_carry_key(st.key):
+                continue
+            if st.mode == 'require' or st.task == 'sleep':
+                try:
+                    active_hhs.add(sim.sim_info.household_id)
+                except Exception:
+                    pass
+
+        # Clean up finished or stale emergency feed assignments
+        for baby_id in list(self._emergency_feed):
+            entry = self._emergency_feed[baby_id]
+            helper = self._sim_by_id(entry.get('helper_id'))
+            affs = entry.get('affs') or set()
+            still_feeding = False
+            if helper is not None:
+                try:
+                    for si, _r in list(game.sim_interactions(helper)):
+                        if getattr(si, 'affordance', None) in affs:
+                            still_feeding = True
+                            break
+                except Exception:
+                    pass
+            if still_feeding:
+                st_h = self.states.get(helper.sim_id)
+                if st_h is not None and st_h.status not in finished_status:
+                    st_h.note = 'feeding a hungry baby/toddler'
+                continue
+            # Not running/queued anymore: clear if baby is no longer < 15% hungry or helper gone
+            baby = self._sim_by_id(baby_id)
+            pct = game.motive_percent(baby.sim_info, 'motive_Hunger') if baby is not None else None
+            if baby is None or pct is None or pct >= BABY_HUNGER_CRITICAL or entry.get('attempts', 0) >= 6:
+                del self._emergency_feed[baby_id]
+            else:
+                entry['helper_id'] = None
+                entry['affs'] = set()
+
+        if not active_hhs:
+            return
+
+        # Scan all household infants & toddlers with critical Hunger < 15%
+        babies = []
+        for s in game.instanced_sims():
+            info = getattr(s, 'sim_info', None)
+            if info is None:
+                continue
+            try:
+                if info.household_id not in active_hhs:
+                    continue
+            except Exception:
+                continue
+            if not (game.is_infant(info) or game.is_toddler(info)):
+                continue
+            pct = game.motive_percent(info, 'motive_Hunger')
+            if pct is not None and pct < BABY_HUNGER_CRITICAL:
+                babies.append((pct, s))
+        babies.sort(key=lambda t: t[0])
+
+        for _pct, baby in babies:
+            entry = self._emergency_feed.get(baby.sim_id)
+            if entry is not None and entry.get('helper_id') is not None:
+                continue
+            attempts = entry.get('attempts', 0) if entry is not None else 0
+            if attempts >= 6:
+                continue
+            helper = self._pick_helper(baby, for_sleep=False, allow_wake_required=True)
+            if helper is None:
+                continue
+            affs = set()
+            if self._push_feed_toddler(helper, baby, affs):
+                # Wake sleeping helper immediately so they go feed the < 15% baby
+                for si, _r in list(game.sim_interactions(helper)):
+                    if self.classifier.matches(game.affordance_name(getattr(si, 'affordance', None)), 'sleep'):
+                        game.cancel(si, 'SimSchedules: feeding a hungry baby/toddler')
+                self._emergency_feed[baby.sim_id] = {
+                    'helper_id': helper.sim_id,
+                    'affs': affs,
+                    'attempts': attempts,
+                }
+                st_h = self.states.get(helper.sim_id)
+                if st_h is not None and st_h.status not in finished_status:
+                    st_h.status = 'waiting'
+                    st_h.note = 'feeding a hungry baby/toddler'
+            else:
+                self._emergency_feed[baby.sim_id] = {
+                    'helper_id': None,
+                    'affs': set(),
+                    'attempts': attempts + 1,
+                }
 
     def _handle_hungry_toddler_care(self, sim, st):
         if not game.is_teen_or_older(sim.sim_info):
@@ -1857,6 +1974,9 @@ class Runner:
     def _handle(self, sim, st, settings):
         if st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
             return
+        if self.is_emergency_feeder(sim.sim_id):
+            st.note = 'feeding a hungry baby/toddler'
+            return
         give_up = int(settings.get('give_up_after_failed_attempts', 6))
         running, queued = self._task_sis(sim, st)
         if st.si is None and (running or queued):
@@ -1875,9 +1995,6 @@ class Runner:
             return self._handle_shower(sim, st, running, queued, give_up)
         if st.task == 'work':
             return self._handle_work(sim, st, running, queued, give_up)
-        if st.task == 'sleep':
-            if self._handle_hungry_toddler_care(sim, st):
-                return
         if running or queued:
             st.status = 'running' if running else 'queued'
             if running:

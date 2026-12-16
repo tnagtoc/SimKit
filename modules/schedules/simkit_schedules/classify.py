@@ -279,12 +279,13 @@ def is_bed_sleep_name(name):
 
 
 def is_baby_care_interaction(name):
-    """True for autonomous infant/toddler care (feeding, checking, highchair, diapers, etc.)
-    so Sims in a forced ('require') block finish their own scheduled meal/task first when the baby is not scheduled."""
+    """True for autonomous baby/infant/toddler care (feeding, checking, highchair, diapers, etc.)
+    so Sims in a forced ('require') block finish their own forced task first unless baby Hunger < 15%."""
     low = (name or '').lower()
     if not low or 'putdown' in low or 'put_down' in low:
         return False
     return any(k in low for k in (
+        'baby_feed', 'babyfeed', 'feed_baby', 'feedbaby', 'bassinet_feed',
         'infant_feed', 'infantfeed', 'feed_infant', 'feedinfant',
         'toddler_feed', 'toddlerfeed', 'feed_toddler', 'feedtoddler',
         'infant_check', 'checkoninfant', 'check_on_infant', 'checkontoddler', 'check_on_toddler',
