@@ -43,6 +43,7 @@ namespace SimKitPanel
         private ContentControl _pageHost;
 
         private SchedulesView _schedulesView;
+        private BabyCareView _babyCareView;
         private StoreView _storeView;
         private Border _liveView;
         private StackPanel _liveCardsPanel;
@@ -296,6 +297,7 @@ namespace SimKitPanel
         private void BuildViews()
         {
             _schedulesView = new SchedulesView(this, _modDir, ShowToast);
+            _babyCareView = new BabyCareView(this, _modDir, ShowToast);
             _storeView = new StoreView(this, _mgr, () => { RebuildRail(); }, ShowToast);
             _liveView = BuildLiveView();
         }
@@ -471,6 +473,12 @@ namespace SimKitPanel
                     _schedulesView.RefreshAll();
                     _pageHost.Content = _schedulesView;
                 }
+                else if (uiType == "builtin_baby_care" || id == "baby_care")
+                {
+                    _babyCareView.UpdateLive(_live);
+                    _babyCareView.RefreshAll();
+                    _pageHost.Content = _babyCareView;
+                }
                 else
                 {
                     _pageHost.Content = new SchemaModuleView(_modDir, modMeta, ShowToast);
@@ -567,6 +575,7 @@ namespace SimKitPanel
                     _liveBadge.Background = AppMeta.Brush(fresh ? Theme.SuccessBg : Theme.GlassGhostBtn);
 
                     _schedulesView.UpdateLive(_live);
+                    _babyCareView.UpdateLive(_live);
                     _storeView.SetLive(_live);
                     if (_activePageKey == "live") RenderLiveCards();
                 }

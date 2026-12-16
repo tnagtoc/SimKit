@@ -335,6 +335,52 @@ namespace SimKitPanel
       </Setter.Value>
     </Setter>
   </Style>
+
+  <!-- Minimalist Sakura-Pink Slider -->
+  <Style TargetType='Slider'>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='IsSnapToTickEnabled' Value='True'/>
+    <Setter Property='VerticalAlignment' Value='Center'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Slider'>
+          <Grid VerticalAlignment='Center' Height='24'>
+            <Border Height='6' CornerRadius='3' Background='#66E8B8CE' VerticalAlignment='Center'/>
+            <Track x:Name='PART_Track'>
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command='Slider.DecreaseLarge' Focusable='False'>
+                  <RepeatButton.Template>
+                    <ControlTemplate TargetType='RepeatButton'>
+                      <Border Height='6' CornerRadius='3' Background='#F28CB6' VerticalAlignment='Center'/>
+                    </ControlTemplate>
+                  </RepeatButton.Template>
+                </RepeatButton>
+              </Track.DecreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType='Thumb'>
+                      <Border x:Name='thumbBd' Width='16' Height='16' CornerRadius='8'
+                              Background='#FFFFFF' BorderBrush='#F28CB6' BorderThickness='2.5'/>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property='IsMouseOver' Value='True'>
+                          <Setter TargetName='thumbBd' Property='Background' Value='#FFF0F6'/>
+                          <Setter TargetName='thumbBd' Property='BorderThickness' Value='3'/>
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command='Slider.IncreaseLarge' Focusable='False' Opacity='0'/>
+              </Track.IncreaseRepeatButton>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
 </ResourceDictionary>";
             try
             {

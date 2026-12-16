@@ -79,7 +79,11 @@ def _is_highchair_obj(obj):
     return False
 
 
-def has_dirty_diaper(sim_info):
+def _norm_name(s):
+    return re.sub(r'\s+', ' ', (s or '').replace('_', ' ').strip().lower())
+
+
+def has_dirty_diaper(sim_info, bladder_thresh=0.20):
     """Detect whether this infant/toddler has pooped / has a dirty diaper."""
     if sim_info is None:
         return False
@@ -105,11 +109,11 @@ def has_dirty_diaper(sim_info):
     except Exception:
         pass
 
-    # 2. Inspect bladder motive for infants (infants always use diapers when bladder drops low)
+    # 2. Inspect bladder motive for infants (infants always use diapers when bladder drops below threshold)
     try:
         if game.is_infant(sim_info):
             bl = game.motive_percent(sim_info, 'motive_Bladder')
-            if bl is not None and bl < 0.20:
+            if bl is not None and bl < bladder_thresh:
                 return True
     except Exception:
         pass
@@ -350,12 +354,57 @@ class BabyCareRunner:
             pass
         return False
 
-    def _pick_caregiver(self, baby, exclude_ids=None):
+    def _custom_caregiver_ranks(self, baby, cfg):
+        """Return (id_ranks, name_ranks) dicts mapping caregiver sim_id / normalized name -> 0-based priority rank
+        for this specific infant/toddler from config['baby_caregivers']."""
+        id_ranks = {}
+        name_ranks = {}
+        all_map = cfg.get('baby_caregivers') if isinstance(cfg, dict) else None
+        if not isinstance(all_map, dict) or not all_map:
+            return id_ranks, name_ranks
+
+        entry = all_map.get(str(baby.sim_id))
+        if not isinstance(entry, dict):
+            b_norm = _norm_name(game.sim_name(baby.sim_info))
+            if b_norm:
+                for k, v in all_map.items():
+                    if isinstance(v, dict) and _norm_name(v.get('baby_name', '')) == b_norm:
+                        entry = v
+                        break
+                    if _norm_name(k) == b_norm and isinstance(v, dict):
+                        entry = v
+                        break
+        if not isinstance(entry, dict):
+            return id_ranks, name_ranks
+
+        cgs = entry.get('caregivers') or []
+        if not isinstance(cgs, list):
+            return id_ranks, name_ranks
+        for idx, item in enumerate(cgs):
+            if isinstance(item, dict):
+                cid = item.get('id')
+                if cid is not None:
+                    try:
+                        id_ranks.setdefault(int(cid), idx)
+                    except Exception:
+                        pass
+                cname = _norm_name(item.get('name', ''))
+                if cname:
+                    name_ranks.setdefault(cname, idx)
+            elif isinstance(item, str):
+                cname = _norm_name(item)
+                if cname:
+                    name_ranks.setdefault(cname, idx)
+        return id_ranks, name_ranks
+
+    def _pick_caregiver(self, baby, exclude_ids=None, cfg=None):
         info = getattr(baby, 'sim_info', None)
         if info is None:
             return None
         hh = getattr(info, 'household_id', None)
         exclude_ids = exclude_ids or set()
+        cfg = cfg if cfg is not None else config.get()
+        id_ranks, name_ranks = self._custom_caregiver_ranks(baby, cfg)
         best = None
         best_score = None
         for s in game.instanced_sims():
@@ -382,10 +431,16 @@ class BabyCareRunner:
                         asleep = True
             except Exception:
                 pass
+            custom_idx = id_ranks.get(s.sim_id)
+            if custom_idx is None:
+                custom_idx = name_ranks.get(_norm_name(game.sim_name(si)))
+            custom_tier = 0 if custom_idx is not None else 1
             cg_prio = game.caregiver_priority(s, baby)
             score = (
                 1 if already_claiming_other else 0,
                 1 if player_busy else 0,
+                custom_tier,
+                custom_idx if custom_idx is not None else 999,
                 cg_prio,
                 1 if asleep else 0,
                 1 if busy and not asleep else 0,
@@ -396,9 +451,8 @@ class BabyCareRunner:
         return best
 
     def _determine_need(self, baby, st, cfg):
-        """Inspect baby/toddler's own needs and return next care kind or None."""
+        """Inspect baby/toddler's own needs (using per-need configurable thresholds, default 20%) and return next care kind or None."""
         info = baby.sim_info
-        thresh = float(cfg.get('need_threshold', 20)) / 100.0
         bath_thresh = float(cfg.get('bath_after_diaper_threshold', 50)) / 100.0
 
         # Mandatory bath follow-up after changing a dirty diaper when hygiene is still < 50%!
@@ -408,28 +462,35 @@ class BabyCareRunner:
                 return 'bath'
             st.needs_bath_followup = False
 
+        t_hunger = config.threshold_for(cfg, 'hunger')
+        t_hygiene = config.threshold_for(cfg, 'hygiene')
+        t_bladder = config.threshold_for(cfg, 'bladder')
+        t_energy = config.threshold_for(cfg, 'energy')
+        t_social = config.threshold_for(cfg, 'social')
+        t_fun = config.threshold_for(cfg, 'fun')
+
         hunger = game.motive_percent(info, 'motive_Hunger')
         hygiene = game.motive_percent(info, 'motive_Hygiene')
         bladder = game.motive_percent(info, 'motive_Bladder')
         energy = game.motive_percent(info, 'motive_Energy')
         social = game.motive_percent(info, 'motive_Social')
         fun = game.motive_percent(info, 'motive_Fun')
-        dirty = has_dirty_diaper(info)
+        dirty = has_dirty_diaper(info, bladder_thresh=t_bladder)
 
-        # Priority order: Hunger < 20% -> Pooped/Dirty Diaper -> Hygiene < 20% -> Energy < 20% -> Bladder < 20% -> Social < 20% -> Fun < 20%
-        if hunger is not None and hunger < thresh:
+        # Priority order: Hunger -> Pooped/Dirty Diaper -> Hygiene -> Energy -> Bladder -> Social -> Fun
+        if hunger is not None and hunger < t_hunger:
             return 'feed'
         if dirty:
             return 'diaper'
-        if hygiene is not None and hygiene < thresh:
+        if hygiene is not None and hygiene < t_hygiene:
             return 'bath'
-        if energy is not None and energy < thresh:
+        if energy is not None and energy < t_energy:
             return 'sleep'
-        if bladder is not None and bladder < thresh:
+        if bladder is not None and bladder < t_bladder:
             return 'diaper'
-        if social is not None and social < thresh:
+        if social is not None and social < t_social:
             return 'social'
-        if fun is not None and fun < thresh:
+        if fun is not None and fun < t_fun:
             return 'fun'
         return None
 
@@ -558,7 +619,7 @@ class BabyCareRunner:
                 st.attempts = 0
                 continue
 
-            helper = self._pick_caregiver(baby, exclude_ids=claimed_helpers)
+            helper = self._pick_caregiver(baby, exclude_ids=claimed_helpers, cfg=cfg)
             if helper is None:
                 continue
 

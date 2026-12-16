@@ -872,6 +872,34 @@ def run_tests():
         bc_pushed.clear()
         bcr.tick()
         assert bc_pushed and bc_pushed[-1][1] == 'infant_Feed_Bottle', bc_pushed
+        bc_motives['motive_Hunger'] = 0.80
+        bcr.tick()
+
+        # (e) Per-baby custom caregiver priority overrides default parent > other order!
+        bc_cfg._cfg['baby_caregivers'] = {
+            '912': {
+                'baby_name': 'Tiny Baby',
+                'caregivers': [{'id': 911, 'name': 'Guest Care'}, {'id': 910, 'name': 'Mom Care'}],
+            }
+        }
+        bc_motives['motive_Social'] = 0.15
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][0] == 911 and bc_pushed[-1][1] == 'infant_Social_Cuddle', bc_pushed
+        bc_motives['motive_Social'] = 0.80
+        bcr.tick()
+
+        # (f) Custom per-need threshold: hunger=35% triggers at 30%, while social=20% does NOT trigger at 25%!
+        bc_cfg._cfg['need_thresholds'] = {'hunger': 35, 'hygiene': 20, 'bladder': 20, 'energy': 20, 'social': 20, 'fun': 20}
+        bc_motives['motive_Social'] = 0.25
+        bc_motives['motive_Hunger'] = 0.80
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed == [], bc_pushed
+        bc_motives['motive_Hunger'] = 0.30
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][1] == 'infant_Feed_Bottle', bc_pushed
+
         bcr.stop()
         registry.clear_all_claims()
     finally:

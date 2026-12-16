@@ -4,8 +4,8 @@
   "panel": {
     "version": "1.0.0",
     "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Panel.exe",
-    "sha256": "b5d503bd61d533ec61264353f638487bff769bad4c60acf5b15bff4c884e14ad",
-    "size": 652288,
+    "sha256": "a4d1a71749572b1ce40655c839ba5e0a9ab3236d412fdce6271809c87b2165da",
+    "size": 677888,
     "changelog": "SimKit 初始发布版：轻量自定义 WPF 面板、内置模块中心与在线更新器。"
   },
   "core": {
@@ -15,7 +15,7 @@
       {
         "name": "SimKit_Core.ts4script",
         "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/SimKit_Core.ts4script",
-        "sha256": "1857a9151771336540d55cde3944c899354f0b620eb33372f6af525cff37b6cc"
+        "sha256": "d55204ab44fb50833485fb468f0aaaf2afe03416cac54870e5a3fe626982f472"
       },
       {
         "name": "SimKit_Core.package",
@@ -31,7 +31,7 @@
       "version": "1.0.0",
       "author": "tnagtoc",
       "icon": "baby_care.png",
-      "ui_type": "schema",
+      "ui_type": "builtin_baby_care",
       "config_file": "SimKit_baby_care_config.json",
       "script_file": "SimKit_BabyCare.ts4script",
       "description": "从婴幼儿自身出发：任意需求低于 20% 自动指派家长/家庭成员照顾（优先级高于日程表）；拉臭臭先换尿布，换完卫生仍低于 50% 自动改洗澡；喂食时若场内有可用婴儿餐椅，有 50% 概率引导尝试宝宝食物。",
@@ -93,8 +93,8 @@
         "SimKit_BabyCare.ts4script"
       ],
       "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/module_baby_care.zip",
-      "sha256": "1798eb86f48cae692d93de738e0189c782706ec5af1ca81c91c7e29d6b7478c7",
-      "size": 12593
+      "sha256": "2bea89aa47101906e1814140dd8b2c452cf877b82dd256b3ea8d2e43cd8d50ec",
+      "size": 13922
     },
     {
       "id": "schedules",
@@ -111,7 +111,7 @@
         "SimKit_Schedules.ts4script"
       ],
       "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.0/module_schedules.zip",
-      "sha256": "878d6855064cfd12490af72920e26e21a7e41558cbb50817999b5e808cb5937e",
+      "sha256": "ca00f9e21a84362c9fa62489e22091b579d0826e03467db7908c818a981300ed",
       "size": 75226
     }
   ]
