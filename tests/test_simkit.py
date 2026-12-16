@@ -906,6 +906,88 @@ def run_tests():
         game.instanced_sims, game.in_active_household, game.is_infant, game.is_toddler, game.is_teen_or_older = o_inst, o_hh, o_inf, o_tod, o_teen
         game.lot_objects, game.motive_percent, game.push, game.in_use, baby_care.random.random = o_lot, o_motive, o_push, o_inuse, o_rand
 
+    # 22. Universal live in-game Mod menu scanner (mod_bridge) tests:
+    from simkit_core import mod_bridge
+    import services as srv_mod
+    if 'sims4' not in sys.modules:
+        m_s4 = types.ModuleType('sims4')
+        m_s4r = types.ModuleType('sims4.resources')
+        m_s4r.Types = types.SimpleNamespace(INTERACTION=2, STATISTIC=1)
+        m_s4.resources = m_s4r
+        sys.modules['sims4'] = m_s4
+        sys.modules['sims4.resources'] = m_s4r
+    import sims4.resources as res_mod
+    res_mod.Types.INTERACTION = 2
+
+    from interactions.base.super_interaction import SuperInteraction
+
+    class ImmediateSuperInteraction(SuperInteraction):
+        pass
+
+    cat_root = types.SimpleNamespace(
+        guid64=0x9000000000000001,
+        display_name=types.SimpleNamespace(hash=0x11223344),
+        parent=None,
+        __name__='CustomMod_RootCategory',
+    )
+    aff_custom_menu = type('CustomMod_SettingsMenu', (ImmediateSuperInteraction,), {
+        'guid64': 0x9000000000000002,
+        'display_name': types.SimpleNamespace(hash=0x55667788),
+        'pie_menu_category': cat_root,
+        'allow_user_directed': True,
+        'debug': False,
+    })
+    aff_vanilla_ignore = type('Vanilla_Chat', (SuperInteraction,), {
+        'guid64': 12345,
+        'display_name': types.SimpleNamespace(hash=0x99AABBCC),
+        'pie_menu_category': None,
+        'allow_user_directed': True,
+        'debug': False,
+    })
+    aff_debug_ignore = type('CustomMod_DebugOnly', (ImmediateSuperInteraction,), {
+        'guid64': 0x9000000000000003,
+        'display_name': types.SimpleNamespace(hash=0xAABBCCDD),
+        'pie_menu_category': cat_root,
+        'allow_user_directed': True,
+        'debug': True,
+    })
+
+    orig_get_im = getattr(srv_mod, 'get_instance_manager', None)
+    orig_mm_path = paths.mod_menus_path
+    orig_act_sim = game.active_sim
+    orig_push2 = game.push
+    import tempfile
+    tmp_mm = os.path.join(tempfile.gettempdir(), 'SimKit_mod_menus_test.json')
+    invoked_calls = []
+    try:
+        fake_imgr = types.SimpleNamespace(
+            types={1: aff_custom_menu, 2: aff_vanilla_ignore, 3: aff_debug_ignore},
+            get=lambda g: aff_custom_menu if g == 0x9000000000000002 else None,
+        )
+        srv_mod.get_instance_manager = lambda t: fake_imgr if t == res_mod.Types.INTERACTION else (orig_get_im(t) if orig_get_im else None)
+        paths.mod_menus_path = lambda: tmp_mm
+        game.active_sim = lambda: fake_sim
+        game.push = lambda s, a, tgt: (invoked_calls.append((s.sim_id, a.__name__)), True)[1]
+
+        res_scan = mod_bridge.scan_loaded_mod_menus(scan_id='test123')
+        assert res_scan['scan_id'] == 'test123'
+        assert res_scan['count'] == 1, res_scan
+        item0 = res_scan['interactions'][0]
+        assert item0['guid64'] == 0x9000000000000002
+        assert item0['name_hash'] == 0x55667788
+        assert len(item0['cat_chain']) == 1 and item0['cat_chain'][0]['hash'] == 0x11223344
+        assert os.path.exists(tmp_mm)
+
+        ok_inv = mod_bridge.invoke_interaction(0x9000000000000002, 'sim')
+        assert ok_inv is True and invoked_calls == [(101, 'CustomMod_SettingsMenu')], invoked_calls
+    finally:
+        if os.path.exists(tmp_mm):
+            os.remove(tmp_mm)
+        srv_mod.get_instance_manager = orig_get_im
+        paths.mod_menus_path = orig_mm_path
+        game.active_sim = orig_act_sim
+        game.push = orig_push2
+
     print('ALL SIMKIT TESTS PASSED!')
 
 

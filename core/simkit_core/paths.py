@@ -30,6 +30,14 @@ def live_path():
     return os.path.join(mod_dir(), 'SimKit_live.json')
 
 
+def cmd_path():
+    return os.path.join(mod_dir(), 'SimKit_cmd.json')
+
+
+def mod_menus_path():
+    return os.path.join(mod_dir(), 'SimKit_mod_menus.json')
+
+
 def log_path():
     return os.path.join(mod_dir(), 'SimKit_log.txt')
 

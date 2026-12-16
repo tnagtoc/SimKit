@@ -520,6 +520,14 @@ namespace SimKitPanel
                 livePath.Stroke = AppMeta.Brush(liveAct ? Theme.NavActiveFg : Theme.NavIdleFg);
         }
 
+        private bool IsGameLiveConnected()
+        {
+            if (_live == null || _live.Count == 0) return false;
+            double updatedAt = JsonHelper.GetDouble(_live, "updated_at", 0);
+            double unixNow = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+            return (unixNow - updatedAt) < 25;
+        }
+
         private void NavigateTo(string key)
         {
             _activePageKey = key;
@@ -542,7 +550,7 @@ namespace SimKitPanel
                 if (extMeta == null) { NavigateTo("store"); return; }
                 string ename = JsonHelper.GetStr(extMeta, "name", eid);
                 string epath = JsonHelper.GetStr(extMeta, "path");
-                _pageHost.Content = new ExternalModSettingsView(this, eid, ename, epath, () =>
+                _pageHost.Content = new ExternalModMenuView(this, _modDir, eid, ename, epath, IsGameLiveConnected, () =>
                 {
                     _mgr.RemoveLocalModFromPanel(eid);
                     ShowToast("已将「" + ename + "」移出 SimKit 面板");
@@ -665,6 +673,8 @@ namespace SimKitPanel
                     _schedulesView.UpdateLive(_live);
                     _babyCareView.UpdateLive(_live);
                     _storeView.SetLive(_live);
+                    var extView = _pageHost.Content as ExternalModMenuView;
+                    if (extView != null) extView.RefreshLiveStatus();
                     if (_activePageKey == "live") RenderLiveCards();
                 }
             }

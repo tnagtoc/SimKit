@@ -645,7 +645,7 @@ class BabyCareRunner:
                     if need == 'bath':
                         st.needs_bath_followup = False
 
-    def live_sim_state(self, sim_info):
+    def live_sim_state(self, sim_info, sim=None):
         """Expose live status in SimKit_live.json for the panel's Live Monitor."""
         sid = getattr(sim_info, 'sim_id', None)
         if sid is None:

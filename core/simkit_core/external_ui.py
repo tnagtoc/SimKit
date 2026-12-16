@@ -168,11 +168,19 @@ def write_live_state(force=False):
 
         sims_out.sort(key=lambda x: (0 if x['in_household'] else 1, x['name']))
 
+        game_locale = ''
+        try:
+            from simkit_core import mod_bridge
+            game_locale = mod_bridge.get_game_locale()
+        except Exception:
+            pass
+
         payload = {
             'updated_at': time.time(),
             'core_version': registry.CORE_VERSION,
             'sim_time': sim_time,
             'sim_day': sim_day,
+            'game_locale': game_locale,
             'loaded_modules': registry.loaded_modules_summary(),
             'sims': sims_out,
         }

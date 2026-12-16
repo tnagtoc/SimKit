@@ -6,38 +6,19 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace SimKitPanel
 {
-    public enum ExternalConfigFormat
+    public class ModMenuItem
     {
-        Json,
-        Ini
-    }
-
-    public class ExternalSettingItem
-    {
-        public string Section;       // Top-level group / INI section / JSON prefix group
-        public string KeyPath;       // Full dotted path for JSON, or Section::Key for INI
-        public string DisplayName;   // Readable key name
-        public string ValueType;     // "bool", "int", "float", "string", "list"
-        public string RawValue;      // String representation
-        public bool BoolValue;
-        public bool IniNumericBool;  // True when INI stores bool as 1/0 instead of true/false
-        public string Description;   // Extracted comment if available
-        public int IniLineIndex;     // 0-based line index for in-place INI updates
-        public string IniKey;
-    }
-
-    public class ExternalConfigFile
-    {
-        public string FullPath;
-        public string RelativePath;
-        public string FileName;
-        public ExternalConfigFormat Format;
-        public List<ExternalSettingItem> Items = new List<ExternalSettingItem>();
-        public Dictionary<string, object> JsonRoot;
-        public string[] IniLines;
+        public long Guid64;
+        public string Label;
+        public string Category;      // Resolved breadcrumb in game's current language
+        public string RootCategory;  // Top-level in-game menu category
+        public string TargetKind;    // "sim", "computer", "mailbox", "auto"
+        public bool IsImmediate;
+        public string ClassName;
     }
 
     public class LocalModInfo
@@ -49,38 +30,29 @@ namespace SimKitPanel
         public int PackageCount;
         public int ScriptCount;
         public long TotalSizeBytes;
-        public List<ExternalConfigFile> ConfigFiles = new List<ExternalConfigFile>();
+        public List<ModMenuItem> Menus = new List<ModMenuItem>();
 
-        public int TotalSettingCount
-        {
-            get { return ConfigFiles.Sum(c => c.Items.Count); }
-        }
-
-        public bool CanImportToPanel
-        {
-            get { return ConfigFiles.Count > 0 && TotalSettingCount > 0; }
-        }
+        public int MenuCount { get { return Menus.Count; } }
+        public bool CanImportToPanel { get { return Menus.Count > 0; } }
     }
 
+    public class LocalModScanSnapshot
+    {
+        public long ScannedAtUnix;
+        public string ScannedAtText;
+        public string GameLocale;
+        public List<LocalModInfo> Mods = new List<LocalModInfo>();
+    }
+
+    /// <summary>
+    /// Universal, manual-only local Mod manager:
+    /// - NEVER auto-scans on startup or tab switch; first scan requires The Sims 4 open in Live Mode.
+    /// - Triggers SimKit_Core live menu scan via SimKit_cmd.json, resolves every STBL hash directly from
+    ///   each mod's own .package files in ANY language, and attributes menus universally by script/STBL ownership.
+    /// - Supports safe Recycle Bin deletion and one-click invoking any mod menu back inside The Sims 4.
+    /// </summary>
     public static class ExternalModManager
     {
-        private static readonly HashSet<string> ConfigExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ".cfg", ".json", ".ini", ".settings", ".toml"
-        };
-
-        private static readonly HashSet<string> SkipConfigNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "resource.cfg", "package.json", "manifest.json", "module.json", "catalog.json",
-            "simkit_hub.json", "simkit_installed.json", "simkit_live.json"
-        };
-
-        private static readonly HashSet<string> BoolKeyHints = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "enabled", "enable", "disabled", "disable", "active", "debug", "logging", "log",
-            "usedays", "usepreteendays", "allow", "autonomy", "notify", "notifications"
-        };
-
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct SHFILEOPSTRUCT
         {
@@ -103,7 +75,6 @@ namespace SimKitPanel
         private const ushort FOF_ALLOWUNDO = 0x0040;
         private const ushort FOF_NOERRORUI = 0x0400;
 
-        /// <summary>Resolve parent The Sims 4\Mods directory from SimKit's modDir (Mods\SimKit).</summary>
         public static string GetModsRoot(string simKitModDir)
         {
             try
@@ -111,8 +82,7 @@ namespace SimKitPanel
                 if (!string.IsNullOrEmpty(simKitModDir))
                 {
                     string trimmed = simKitModDir.TrimEnd('\\', '/');
-                    string leaf = Path.GetFileName(trimmed);
-                    if (string.Equals(leaf, "SimKit", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(Path.GetFileName(trimmed), "SimKit", StringComparison.OrdinalIgnoreCase))
                     {
                         string parent = Path.GetDirectoryName(trimmed);
                         if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
@@ -126,22 +96,210 @@ namespace SimKitPanel
             return Directory.Exists(def) ? def : simKitModDir;
         }
 
+        public static string CachePath(string simKitModDir)
+        {
+            return Path.Combine(simKitModDir, "SimKit_local_mods_cache.json");
+        }
+
+        public static string CmdPath(string simKitModDir)
+        {
+            return Path.Combine(simKitModDir, "SimKit_cmd.json");
+        }
+
+        public static string RawMenusPath(string simKitModDir)
+        {
+            return Path.Combine(simKitModDir, "SimKit_mod_menus.json");
+        }
+
         public static string MakeModId(string name)
         {
             return "ext:" + (name ?? "").Trim().ToLowerInvariant();
         }
 
-        /// <summary>Scan The Sims 4\Mods for third-party local mods (strictly excluding SimKit & Resource.cfg).</summary>
-        public static List<LocalModInfo> ScanLocalMods(string simKitModDir)
+        /// <summary>Load previously completed manual scan snapshot, or null if the user has never scanned yet.</summary>
+        public static LocalModScanSnapshot LoadSavedScan(string simKitModDir)
         {
-            var result = new List<LocalModInfo>();
-            string modsRoot = GetModsRoot(simKitModDir);
-            if (string.IsNullOrEmpty(modsRoot) || !Directory.Exists(modsRoot))
-                return result;
-
-            // 1. Top-level directories (excluding SimKit and hidden/backup dirs)
+            string p = CachePath(simKitModDir);
+            if (!File.Exists(p)) return null;
             try
             {
+                var d = JsonHelper.LoadDict(p);
+                var snap = new LocalModScanSnapshot
+                {
+                    ScannedAtUnix = JsonHelper.GetLongNullable(d, "scanned_at") ?? 0,
+                    ScannedAtText = JsonHelper.GetStr(d, "scanned_at_text"),
+                    GameLocale = JsonHelper.GetStr(d, "game_locale")
+                };
+                foreach (var o in JsonHelper.EnsureList(d, "mods"))
+                {
+                    var md = o as Dictionary<string, object>;
+                    if (md == null) continue;
+                    string path = JsonHelper.GetStr(md, "path");
+                    // Skip mods that no longer exist on disk (unless virtual grouped menu)
+                    if (!string.IsNullOrEmpty(path) && !Directory.Exists(path) && !File.Exists(path))
+                        continue;
+                    var info = new LocalModInfo
+                    {
+                        Id = JsonHelper.GetStr(md, "id"),
+                        Name = JsonHelper.GetStr(md, "name"),
+                        FullPath = path,
+                        IsDirectory = JsonHelper.GetBool(md, "is_dir"),
+                        PackageCount = JsonHelper.GetInt(md, "pkg_count"),
+                        ScriptCount = JsonHelper.GetInt(md, "script_count"),
+                        TotalSizeBytes = JsonHelper.GetLongNullable(md, "size") ?? 0
+                    };
+                    foreach (var mo in JsonHelper.EnsureList(md, "menus"))
+                    {
+                        var mmd = mo as Dictionary<string, object>;
+                        if (mmd == null) continue;
+                        info.Menus.Add(new ModMenuItem
+                        {
+                            Guid64 = JsonHelper.GetLongNullable(mmd, "guid64") ?? 0,
+                            Label = JsonHelper.GetStr(mmd, "label"),
+                            Category = JsonHelper.GetStr(mmd, "category"),
+                            RootCategory = JsonHelper.GetStr(mmd, "root_category"),
+                            TargetKind = JsonHelper.GetStr(mmd, "target_kind", "auto"),
+                            IsImmediate = JsonHelper.GetBool(mmd, "is_immediate"),
+                            ClassName = JsonHelper.GetStr(mmd, "class_name")
+                        });
+                    }
+                    snap.Mods.Add(info);
+                }
+                return snap;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static void SaveScanSnapshot(string simKitModDir, LocalModScanSnapshot snap)
+        {
+            if (snap == null) return;
+            var modsOut = new List<object>();
+            foreach (var m in snap.Mods)
+            {
+                var menusOut = new List<object>();
+                foreach (var mi in m.Menus)
+                {
+                    menusOut.Add(new Dictionary<string, object>
+                    {
+                        { "guid64", mi.Guid64 },
+                        { "label", mi.Label },
+                        { "category", mi.Category },
+                        { "root_category", mi.RootCategory },
+                        { "target_kind", mi.TargetKind },
+                        { "is_immediate", mi.IsImmediate },
+                        { "class_name", mi.ClassName }
+                    });
+                }
+                modsOut.Add(new Dictionary<string, object>
+                {
+                    { "id", m.Id },
+                    { "name", m.Name },
+                    { "path", m.FullPath },
+                    { "is_dir", m.IsDirectory },
+                    { "pkg_count", m.PackageCount },
+                    { "script_count", m.ScriptCount },
+                    { "size", m.TotalSizeBytes },
+                    { "menus", menusOut }
+                });
+            }
+            var data = new Dictionary<string, object>
+            {
+                { "scanned_at", snap.ScannedAtUnix },
+                { "scanned_at_text", snap.ScannedAtText },
+                { "game_locale", snap.GameLocale },
+                { "mods", modsOut }
+            };
+            JsonHelper.SaveAtomic(CachePath(simKitModDir), data);
+        }
+
+        public static void ClearSavedScan(string simKitModDir)
+        {
+            try
+            {
+                string p = CachePath(simKitModDir);
+                if (File.Exists(p)) File.Delete(p);
+            }
+            catch { }
+        }
+
+        public static void RemoveModFromSavedScan(string simKitModDir, string modId)
+        {
+            var snap = LoadSavedScan(simKitModDir);
+            if (snap == null) return;
+            snap.Mods.RemoveAll(m => string.Equals(m.Id, modId, StringComparison.OrdinalIgnoreCase));
+            SaveScanSnapshot(simKitModDir, snap);
+        }
+
+        /// <summary>
+        /// Execute a user-initiated live scan while The Sims 4 is in Live Mode:
+        /// 1) Sends scan_mods command to SimKit_Core via SimKit_cmd.json
+        /// 2) Waits for SimKit_Core to write SimKit_mod_menus.json
+        /// 3) Scans local Mods\ folders & parses each mod's .package STBLs in the active language
+        /// 4) Matches real in-game menus to their owning local mod folders and saves the snapshot.
+        /// </summary>
+        public static Task<LocalModScanSnapshot> RunLiveManualScanAsync(string simKitModDir, string panelLang)
+        {
+            return Task.Run(async () =>
+            {
+                string scanId = Guid.NewGuid().ToString("N").Substring(0, 12);
+                JsonHelper.SaveAtomic(CmdPath(simKitModDir), new Dictionary<string, object>
+                {
+                    { "id", scanId },
+                    { "action", "scan_mods" }
+                });
+
+                // Poll up to 10 seconds for SimKit_Core to complete live in-game scan
+                string rawPath = RawMenusPath(simKitModDir);
+                Dictionary<string, object> rawMenus = null;
+                for (int i = 0; i < 40; i++)
+                {
+                    await Task.Delay(250);
+                    if (!File.Exists(rawPath)) continue;
+                    try
+                    {
+                        var d = JsonHelper.LoadDict(rawPath);
+                        if (string.Equals(JsonHelper.GetStr(d, "scan_id"), scanId, StringComparison.Ordinal))
+                        {
+                            rawMenus = d;
+                            break;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (rawMenus == null)
+                    throw new TimeoutException("未收到游戏内扫描响应。请确认《模拟人生 4》已进入生活模式，且已重启游戏加载最新版 SimKit_Core。");
+
+                string gameLocale = JsonHelper.GetStr(rawMenus, "game_locale");
+                var langPriority = StblReader.BuildLangPriority(gameLocale, panelLang);
+                var snap = BuildSnapshotFromLiveMenus(simKitModDir, rawMenus, langPriority);
+                SaveScanSnapshot(simKitModDir, snap);
+                return snap;
+            });
+        }
+
+        private class ScannedFolder
+        {
+            public LocalModInfo Info;
+            public HashSet<string> ScriptNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public HashSet<uint> OwnedHashes = new HashSet<uint>();
+        }
+
+        public static LocalModScanSnapshot BuildSnapshotFromLiveMenus(string simKitModDir, Dictionary<string, object> rawMenus, List<byte> langPriority)
+        {
+            string modsRoot = GetModsRoot(simKitModDir);
+            var globalStbl = new Dictionary<uint, string>();
+            var globalRank = new Dictionary<uint, int>();
+            var folders = new List<ScannedFolder>();
+            var byScript = new Dictionary<string, ScannedFolder>(StringComparer.OrdinalIgnoreCase);
+            var byHash = new Dictionary<uint, ScannedFolder>();
+
+            if (!string.IsNullOrEmpty(modsRoot) && Directory.Exists(modsRoot))
+            {
+                // Top-level directories (excluding SimKit)
                 foreach (string dir in Directory.GetDirectories(modsRoot))
                 {
                     string name = Path.GetFileName(dir);
@@ -149,87 +307,191 @@ namespace SimKitPanel
                     if (string.Equals(name, "SimKit", StringComparison.OrdinalIgnoreCase)) continue;
                     if (name.StartsWith(".") || name.StartsWith("_pending")) continue;
 
-                    var info = InspectDirectoryMod(dir, name);
-                    if (info != null) result.Add(info);
+                    var sf = ScanFolderAndStbls(dir, name, langPriority, globalStbl, globalRank);
+                    if (sf == null) continue;
+                    folders.Add(sf);
+                    foreach (string sn in sf.ScriptNames)
+                        if (!byScript.ContainsKey(sn)) byScript[sn] = sf;
+                    foreach (uint h in sf.OwnedHashes)
+                        if (!byHash.ContainsKey(h)) byHash[h] = sf;
                 }
-            }
-            catch { }
 
-            // 2. Loose top-level .package / .ts4script files directly inside Mods\
-            try
-            {
+                // Loose top-level .package / .ts4script files
                 foreach (string file in Directory.GetFiles(modsRoot))
                 {
-                    string name = Path.GetFileName(file);
+                    string fn = Path.GetFileName(file);
                     string ext = Path.GetExtension(file);
-                    if (string.IsNullOrEmpty(name)) continue;
-                    if (string.Equals(name, "Resource.cfg", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!string.Equals(ext, ".package", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(ext, ".ts4script", StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrEmpty(fn) || string.Equals(fn, "Resource.cfg", StringComparison.OrdinalIgnoreCase))
                         continue;
+                    bool isPkg = string.Equals(ext, ".package", StringComparison.OrdinalIgnoreCase);
+                    bool isScr = string.Equals(ext, ".ts4script", StringComparison.OrdinalIgnoreCase);
+                    if (!isPkg && !isScr) continue;
 
                     long sz = 0;
                     try { sz = new FileInfo(file).Length; } catch { }
-                    result.Add(new LocalModInfo
+                    var sf = new ScannedFolder
                     {
-                        Id = MakeModId(name),
-                        Name = Path.GetFileNameWithoutExtension(name),
-                        FullPath = file,
-                        IsDirectory = false,
-                        PackageCount = string.Equals(ext, ".package", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
-                        ScriptCount = string.Equals(ext, ".ts4script", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
-                        TotalSizeBytes = sz
-                    });
+                        Info = new LocalModInfo
+                        {
+                            Id = MakeModId(fn),
+                            Name = Path.GetFileNameWithoutExtension(fn),
+                            FullPath = file,
+                            IsDirectory = false,
+                            PackageCount = isPkg ? 1 : 0,
+                            ScriptCount = isScr ? 1 : 0,
+                            TotalSizeBytes = sz
+                        }
+                    };
+                    if (isScr)
+                    {
+                        sf.ScriptNames.Add(fn);
+                        if (!byScript.ContainsKey(fn)) byScript[fn] = sf;
+                    }
+                    if (isPkg)
+                    {
+                        StblReader.ReadPackageStbls(file, langPriority, globalStbl, globalRank, sf.OwnedHashes);
+                        foreach (uint h in sf.OwnedHashes)
+                            if (!byHash.ContainsKey(h)) byHash[h] = sf;
+                    }
+                    folders.Add(sf);
                 }
             }
-            catch { }
 
-            // Sort: configurable mods first, then script mods, then alphabetical
-            return result
+            // Resolve every live interaction using STBL (in the user's/game's exact language!) and assign to its owning mod
+            var unattributedGroups = new Dictionary<string, LocalModInfo>(StringComparer.OrdinalIgnoreCase);
+            var seenPerMod = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var o in JsonHelper.EnsureList(rawMenus, "interactions"))
+            {
+                var d = o as Dictionary<string, object>;
+                if (d == null) continue;
+
+                long gid = JsonHelper.GetLongNullable(d, "guid64") ?? 0;
+                if (gid <= 0) continue;
+
+                uint nameHash = (uint)(JsonHelper.GetLongNullable(d, "name_hash") ?? 0);
+                string nameRaw = JsonHelper.GetStr(d, "name_raw");
+                string clsName = JsonHelper.GetStr(d, "class_name");
+                string scriptFile = JsonHelper.GetStr(d, "script_file");
+                string targetKind = JsonHelper.GetStr(d, "target_kind", "auto");
+                bool isImm = JsonHelper.GetBool(d, "is_immediate");
+
+                string resolvedLabel = ResolveHash(nameHash, nameRaw, globalStbl);
+                if (string.IsNullOrEmpty(resolvedLabel))
+                    continue; // Skip unreadable entries without localized text
+
+                var catNames = new List<string>();
+                uint firstCatHash = 0;
+                foreach (var co in JsonHelper.EnsureList(d, "cat_chain"))
+                {
+                    var cd = co as Dictionary<string, object>;
+                    if (cd == null) continue;
+                    uint ch = (uint)(JsonHelper.GetLongNullable(cd, "hash") ?? 0);
+                    if (firstCatHash == 0 && ch != 0) firstCatHash = ch;
+                    string craw = JsonHelper.GetStr(cd, "raw");
+                    string cLabel = ResolveHash(ch, craw, globalStbl);
+                    if (!string.IsNullOrEmpty(cLabel))
+                        catNames.Add(CleanMenuText(cLabel));
+                }
+
+                string cleanLabel = CleanMenuText(resolvedLabel);
+                if (string.IsNullOrEmpty(cleanLabel)) continue;
+
+                string rootCat = catNames.Count > 0 ? catNames[0] : "主菜单";
+                string fullCat = catNames.Count > 0 ? string.Join(" › ", catNames) : "主菜单";
+
+                // Attribute to owning local Mod folder (100% dynamic, zero hardcoding!)
+                ScannedFolder owner = null;
+                if (!string.IsNullOrEmpty(scriptFile))
+                    byScript.TryGetValue(scriptFile, out owner);
+                if (owner == null && nameHash != 0)
+                    byHash.TryGetValue(nameHash, out owner);
+                if (owner == null && firstCatHash != 0)
+                    byHash.TryGetValue(firstCatHash, out owner);
+
+                LocalModInfo targetMod;
+                if (owner != null)
+                {
+                    targetMod = owner.Info;
+                }
+                else
+                {
+                    string gk = "virtual:" + rootCat.ToLowerInvariant();
+                    if (!unattributedGroups.TryGetValue(gk, out targetMod))
+                    {
+                        targetMod = new LocalModInfo
+                        {
+                            Id = gk,
+                            Name = rootCat,
+                            FullPath = "",
+                            IsDirectory = false
+                        };
+                        unattributedGroups[gk] = targetMod;
+                    }
+                }
+
+                HashSet<string> dedup;
+                if (!seenPerMod.TryGetValue(targetMod.Id, out dedup))
+                {
+                    dedup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    seenPerMod[targetMod.Id] = dedup;
+                }
+                string dkey = fullCat + "|" + cleanLabel;
+                if (!dedup.Add(dkey)) continue;
+
+                targetMod.Menus.Add(new ModMenuItem
+                {
+                    Guid64 = gid,
+                    Label = cleanLabel,
+                    Category = fullCat,
+                    RootCategory = rootCat,
+                    TargetKind = targetKind,
+                    IsImmediate = isImm,
+                    ClassName = clsName
+                });
+            }
+
+            var allMods = folders.Select(f => f.Info).Concat(unattributedGroups.Values).ToList();
+            foreach (var m in allMods)
+            {
+                m.Menus = m.Menus
+                    .OrderBy(x => x.Category, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(x => x.Label, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList();
+            }
+
+            allMods = allMods
                 .OrderByDescending(m => m.CanImportToPanel)
+                .ThenByDescending(m => m.MenuCount)
                 .ThenByDescending(m => m.ScriptCount > 0)
                 .ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
+
+            return new LocalModScanSnapshot
+            {
+                ScannedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                ScannedAtText = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                GameLocale = JsonHelper.GetStr(rawMenus, "game_locale"),
+                Mods = allMods
+            };
         }
 
-        public static LocalModInfo InspectPath(string fullPath)
+        private static ScannedFolder ScanFolderAndStbls(string dir, string name, List<byte> langPriority,
+            Dictionary<uint, string> globalStbl, Dictionary<uint, int> globalRank)
         {
-            if (string.IsNullOrEmpty(fullPath)) return null;
-            if (Directory.Exists(fullPath))
-                return InspectDirectoryMod(fullPath, Path.GetFileName(fullPath.TrimEnd('\\', '/')));
-            if (File.Exists(fullPath))
+            var sf = new ScannedFolder
             {
-                string name = Path.GetFileName(fullPath);
-                string ext = Path.GetExtension(fullPath);
-                long sz = 0;
-                try { sz = new FileInfo(fullPath).Length; } catch { }
-                return new LocalModInfo
+                Info = new LocalModInfo
                 {
                     Id = MakeModId(name),
-                    Name = Path.GetFileNameWithoutExtension(name),
-                    FullPath = fullPath,
-                    IsDirectory = false,
-                    PackageCount = string.Equals(ext, ".package", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
-                    ScriptCount = string.Equals(ext, ".ts4script", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
-                    TotalSizeBytes = sz
-                };
-            }
-            return null;
-        }
-
-        private static LocalModInfo InspectDirectoryMod(string dir, string name)
-        {
-            var info = new LocalModInfo
-            {
-                Id = MakeModId(name),
-                Name = name,
-                FullPath = dir,
-                IsDirectory = true
+                    Name = name,
+                    FullPath = dir,
+                    IsDirectory = true
+                }
             };
 
             var stack = new Stack<Tuple<string, int>>();
             stack.Push(Tuple.Create(dir, 0));
-
             while (stack.Count > 0)
             {
                 var cur = stack.Pop();
@@ -239,25 +501,17 @@ namespace SimKitPanel
                 {
                     foreach (string f in Directory.GetFiles(d))
                     {
-                        string fn = Path.GetFileName(f);
                         string ext = Path.GetExtension(f);
-                        try { info.TotalSizeBytes += new FileInfo(f).Length; } catch { }
-
+                        try { sf.Info.TotalSizeBytes += new FileInfo(f).Length; } catch { }
                         if (string.Equals(ext, ".package", StringComparison.OrdinalIgnoreCase))
-                            info.PackageCount++;
-                        else if (string.Equals(ext, ".ts4script", StringComparison.OrdinalIgnoreCase))
-                            info.ScriptCount++;
-                        else if (ConfigExts.Contains(ext) && !SkipConfigNames.Contains(fn) && !fn.EndsWith(".simkit_bak", StringComparison.OrdinalIgnoreCase))
                         {
-                            // Limit config file scan size to 4 MB to avoid parsing giant non-config data dumps
-                            long fsz = 0;
-                            try { fsz = new FileInfo(f).Length; } catch { }
-                            if (fsz > 0 && fsz <= 4 * 1024 * 1024)
-                            {
-                                var parsed = ParseConfigFile(f, dir);
-                                if (parsed != null && parsed.Items.Count > 0)
-                                    info.ConfigFiles.Add(parsed);
-                            }
+                            sf.Info.PackageCount++;
+                            StblReader.ReadPackageStbls(f, langPriority, globalStbl, globalRank, sf.OwnedHashes);
+                        }
+                        else if (string.Equals(ext, ".ts4script", StringComparison.OrdinalIgnoreCase))
+                        {
+                            sf.Info.ScriptCount++;
+                            sf.ScriptNames.Add(Path.GetFileName(f));
                         }
                     }
                     if (depth < 4)
@@ -269,420 +523,42 @@ namespace SimKitPanel
                 catch { }
             }
 
-            if (info.PackageCount == 0 && info.ScriptCount == 0 && info.ConfigFiles.Count == 0)
+            if (sf.Info.PackageCount == 0 && sf.Info.ScriptCount == 0)
                 return null;
-            info.ConfigFiles = info.ConfigFiles.OrderBy(c => c.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();
-            return info;
+            return sf;
         }
 
-        public static ExternalConfigFile ParseConfigFile(string filePath, string modRoot)
+        private static string ResolveHash(uint hash, string rawFallback, Dictionary<uint, string> stbl)
         {
-            string raw;
-            try
-            {
-                raw = File.ReadAllText(filePath, Encoding.UTF8);
-            }
-            catch
-            {
-                return null;
-            }
-            if (string.IsNullOrWhiteSpace(raw)) return null;
-
-            string trimmed = raw.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
-            string rel = filePath;
-            if (!string.IsNullOrEmpty(modRoot) && filePath.StartsWith(modRoot, StringComparison.OrdinalIgnoreCase))
-                rel = filePath.Substring(modRoot.Length).TrimStart('\\', '/');
-
-            if (trimmed.StartsWith("{"))
-            {
-                var cf = TryParseJsonConfig(filePath, rel, trimmed);
-                if (cf != null) return cf;
-            }
-            return TryParseIniConfig(filePath, rel, raw);
+            string val;
+            if (hash != 0 && stbl.TryGetValue(hash, out val) && !string.IsNullOrEmpty(val))
+                return val;
+            return rawFallback ?? "";
         }
 
-        private static ExternalConfigFile TryParseJsonConfig(string filePath, string rel, string jsonText)
+        private static string CleanMenuText(string s)
         {
-            Dictionary<string, object> root;
-            try
-            {
-                root = JsonHelper.ParseDict(jsonText);
-            }
-            catch
-            {
-                return null;
-            }
-            if (root == null || root.Count == 0) return null;
-
-            var cf = new ExternalConfigFile
-            {
-                FullPath = filePath,
-                RelativePath = rel,
-                FileName = Path.GetFileName(filePath),
-                Format = ExternalConfigFormat.Json,
-                JsonRoot = root
-            };
-
-            FlattenJson(root, "", "", cf.Items, 0);
-            return cf.Items.Count > 0 ? cf : null;
+            if (string.IsNullOrEmpty(s)) return "";
+            // Strip Sims 4 formatting placeholders like {0.SimFirstName} or HTML tags if present
+            string c = Regex.Replace(s, @"<[^>]+>", "");
+            c = Regex.Replace(c, @"\{[^}]+\}", "").Trim();
+            c = Regex.Replace(c, @"\s+", " ").Trim();
+            return c;
         }
 
-        private static string GuessJsonGroup(string key)
+        public static void SendInvokeCommand(string simKitModDir, ModMenuItem item)
         {
-            if (string.IsNullOrEmpty(key)) return "常规设置";
-            int us = key.IndexOf('_');
-            if (us > 1 && us <= 18)
-                return key.Substring(0, us);
-            // CamelCase prefix (e.g. AgeSpanCatLong -> AgeSpan)
-            var m = Regex.Match(key, @"^([A-Z][a-z]+)");
-            if (m.Success && m.Groups[1].Value.Length >= 3)
-                return m.Groups[1].Value;
-            return "常规设置";
-        }
-
-        private static void FlattenJson(Dictionary<string, object> dict, string prefix, string sectionHint, List<ExternalSettingItem> items, int depth)
-        {
-            if (depth > 3) return;
-            foreach (var kv in dict.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+            if (item == null) return;
+            JsonHelper.SaveAtomic(CmdPath(simKitModDir), new Dictionary<string, object>
             {
-                string key = kv.Key;
-                string path = string.IsNullOrEmpty(prefix) ? key : (prefix + "." + key);
-                object val = kv.Value;
-
-                var subDict = val as Dictionary<string, object>;
-                if (subDict != null)
-                {
-                    if (subDict.Count > 0 && depth < 2)
-                        FlattenJson(subDict, path, string.IsNullOrEmpty(sectionHint) ? key : sectionHint, items, depth + 1);
-                    continue;
-                }
-
-                string sec = !string.IsNullOrEmpty(sectionHint) ? sectionHint : GuessJsonGroup(key);
-                string disp = string.IsNullOrEmpty(prefix) ? key : (prefix.Replace(".", " › ") + " › " + key);
-
-                if (val is bool)
-                {
-                    bool bv = (bool)val;
-                    items.Add(new ExternalSettingItem
-                    {
-                        Section = sec, KeyPath = path, DisplayName = disp,
-                        ValueType = "bool", BoolValue = bv, RawValue = bv ? "true" : "false"
-                    });
-                }
-                else if (val is int || val is long || val is short || val is byte)
-                {
-                    string sv = Convert.ToInt64(val, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
-                    items.Add(new ExternalSettingItem
-                    {
-                        Section = sec, KeyPath = path, DisplayName = disp,
-                        ValueType = "int", RawValue = sv
-                    });
-                }
-                else if (val is double || val is float || val is decimal)
-                {
-                    string sv = Convert.ToDouble(val, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
-                    items.Add(new ExternalSettingItem
-                    {
-                        Section = sec, KeyPath = path, DisplayName = disp,
-                        ValueType = "float", RawValue = sv
-                    });
-                }
-                else if (val is string)
-                {
-                    items.Add(new ExternalSettingItem
-                    {
-                        Section = sec, KeyPath = path, DisplayName = disp,
-                        ValueType = "string", RawValue = (string)val
-                    });
-                }
-                else if (val is object[] || val is System.Collections.IList)
-                {
-                    var lst = new List<string>();
-                    bool simple = true;
-                    foreach (var el in (System.Collections.IEnumerable)val)
-                    {
-                        if (el == null || el is string || el is int || el is long || el is double || el is bool)
-                            lst.Add(el == null ? "" : Convert.ToString(el, CultureInfo.InvariantCulture));
-                        else { simple = false; break; }
-                    }
-                    if (simple)
-                    {
-                        items.Add(new ExternalSettingItem
-                        {
-                            Section = sec, KeyPath = path, DisplayName = disp,
-                            ValueType = "list", RawValue = string.Join(", ", lst)
-                        });
-                    }
-                }
-            }
+                { "id", Guid.NewGuid().ToString("N").Substring(0, 12) },
+                { "action", "invoke_interaction" },
+                { "guid64", item.Guid64 },
+                { "target_kind", item.TargetKind ?? "auto" }
+            });
+            Program.FocusSims4();
         }
 
-        private static ExternalConfigFile TryParseIniConfig(string filePath, string rel, string rawText)
-        {
-            string[] lines = rawText.Replace("\r\n", "\n").Split('\n');
-            var cf = new ExternalConfigFile
-            {
-                FullPath = filePath,
-                RelativePath = rel,
-                FileName = Path.GetFileName(filePath),
-                Format = ExternalConfigFormat.Ini,
-                IniLines = lines
-            };
-
-            // Extract optional comment hints (like "# * enabled: ...")
-            var commentsByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < lines.Length; i++)
-            {
-                string t = lines[i].Trim();
-                if (!t.StartsWith("#") && !t.StartsWith(";")) continue;
-                var cm = Regex.Match(t, @"^[#;\s\*]+([A-Za-z0-9_\-\.]+)\s*:\s*(.+)$");
-                if (cm.Success)
-                {
-                    string ck = cm.Groups[1].Value.Trim();
-                    string desc = cm.Groups[2].Value.Trim();
-                    if (!commentsByKey.ContainsKey(ck) && desc.Length > 0)
-                        commentsByKey[ck] = desc;
-                }
-            }
-
-            string curSec = "常规设置";
-            for (int i = 0; i < lines.Length; i++)
-            {
-                string line = lines[i].Trim();
-                if (string.IsNullOrEmpty(line) || line.StartsWith("#") || line.StartsWith(";") || line.StartsWith("//"))
-                    continue;
-                if (line.StartsWith("[") && line.EndsWith("]") && line.Length > 2)
-                {
-                    curSec = line.Substring(1, line.Length - 2).Trim();
-                    continue;
-                }
-                int eq = line.IndexOf('=');
-                if (eq <= 0) continue;
-                string key = line.Substring(0, eq).Trim();
-                string val = line.Substring(eq + 1).Trim();
-                if (string.IsNullOrEmpty(key) || key.Contains(" ")) continue;
-
-                // Strip inline comment if present outside quotes
-                if (!val.StartsWith("\"") && !val.StartsWith("'"))
-                {
-                    int hashIdx = val.IndexOf(" #", StringComparison.Ordinal);
-                    if (hashIdx > 0) val = val.Substring(0, hashIdx).Trim();
-                }
-
-                string desc;
-                commentsByKey.TryGetValue(key, out desc);
-
-                var item = new ExternalSettingItem
-                {
-                    Section = curSec,
-                    KeyPath = curSec + "::" + key,
-                    DisplayName = key,
-                    RawValue = val,
-                    Description = desc ?? "",
-                    IniLineIndex = i,
-                    IniKey = key
-                };
-
-                string lowVal = val.ToLowerInvariant();
-                if (lowVal == "true" || lowVal == "false")
-                {
-                    item.ValueType = "bool";
-                    item.BoolValue = lowVal == "true";
-                }
-                else if ((val == "0" || val == "1") && LooksLikeBoolKey(key, desc))
-                {
-                    item.ValueType = "bool";
-                    item.BoolValue = val == "1";
-                    item.IniNumericBool = true;
-                }
-                else
-                {
-                    long iv;
-                    double dv;
-                    if (long.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                        item.ValueType = "int";
-                    else if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out dv))
-                        item.ValueType = "float";
-                    else
-                        item.ValueType = "string";
-                }
-                cf.Items.Add(item);
-            }
-
-            return cf.Items.Count > 0 ? cf : null;
-        }
-
-        private static bool LooksLikeBoolKey(string key, string desc)
-        {
-            string k = (key ?? "").ToLowerInvariant();
-            if (BoolKeyHints.Contains(k)) return true;
-            if (k.StartsWith("is_") || k.StartsWith("use") || k.StartsWith("enable") || k.StartsWith("disable") ||
-                k.StartsWith("allow") || k.StartsWith("show") || k.StartsWith("auto") || k.EndsWith("_enabled"))
-                return true;
-            string d = (desc ?? "").ToLowerInvariant();
-            if (d.Contains("0 to disable") || d.Contains("1 to enable") || d.Contains("true") || d.Contains("false"))
-                return true;
-            return false;
-        }
-
-        public static void EnsureBackup(string filePath)
-        {
-            try
-            {
-                string bak = filePath + ".simkit_bak";
-                if (!File.Exists(bak) && File.Exists(filePath))
-                    File.Copy(filePath, bak, false);
-            }
-            catch { }
-        }
-
-        public static bool HasBackup(string filePath)
-        {
-            return !string.IsNullOrEmpty(filePath) && File.Exists(filePath + ".simkit_bak");
-        }
-
-        public static bool RestoreBackup(string filePath)
-        {
-            string bak = filePath + ".simkit_bak";
-            if (!File.Exists(bak)) return false;
-            File.Copy(bak, filePath, true);
-            return true;
-        }
-
-        public static void ApplyAndSave(ExternalConfigFile cf, ExternalSettingItem item, string newRawValue, bool? newBool = null)
-        {
-            EnsureBackup(cf.FullPath);
-
-            if (cf.Format == ExternalConfigFormat.Json)
-            {
-                object parsedVal = newRawValue;
-                if (item.ValueType == "bool")
-                {
-                    bool bv = newBool ?? string.Equals(newRawValue, "true", StringComparison.OrdinalIgnoreCase);
-                    item.BoolValue = bv;
-                    item.RawValue = bv ? "true" : "false";
-                    parsedVal = bv;
-                }
-                else if (item.ValueType == "int")
-                {
-                    long iv;
-                    if (!long.TryParse((newRawValue ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                        throw new ArgumentException("请输入有效的整数");
-                    item.RawValue = iv.ToString(CultureInfo.InvariantCulture);
-                    parsedVal = iv;
-                }
-                else if (item.ValueType == "float")
-                {
-                    double dv;
-                    if (!double.TryParse((newRawValue ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dv))
-                        throw new ArgumentException("请输入有效的数字");
-                    item.RawValue = dv.ToString(CultureInfo.InvariantCulture);
-                    parsedVal = dv;
-                }
-                else if (item.ValueType == "list")
-                {
-                    var parts = (newRawValue ?? "").Split(new[] { ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
-                    var typed = new List<object>();
-                    foreach (string p in parts)
-                    {
-                        long lv;
-                        if (long.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out lv)) typed.Add(lv);
-                        else typed.Add(p);
-                    }
-                    item.RawValue = string.Join(", ", parts);
-                    parsedVal = typed;
-                }
-                else
-                {
-                    item.RawValue = newRawValue ?? "";
-                    parsedVal = item.RawValue;
-                }
-
-                SetJsonPath(cf.JsonRoot, item.KeyPath, parsedVal);
-                JsonHelper.SaveAtomic(cf.FullPath, cf.JsonRoot);
-            }
-            else
-            {
-                string writeVal;
-                if (item.ValueType == "bool")
-                {
-                    bool bv = newBool ?? string.Equals(newRawValue, "true", StringComparison.OrdinalIgnoreCase);
-                    item.BoolValue = bv;
-                    writeVal = item.IniNumericBool ? (bv ? "1" : "0") : (bv ? "true" : "false");
-                    item.RawValue = writeVal;
-                }
-                else if (item.ValueType == "int")
-                {
-                    long iv;
-                    if (!long.TryParse((newRawValue ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                        throw new ArgumentException("请输入有效的整数");
-                    writeVal = iv.ToString(CultureInfo.InvariantCulture);
-                    item.RawValue = writeVal;
-                }
-                else if (item.ValueType == "float")
-                {
-                    double dv;
-                    if (!double.TryParse((newRawValue ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dv))
-                        throw new ArgumentException("请输入有效的数字");
-                    writeVal = dv.ToString(CultureInfo.InvariantCulture);
-                    item.RawValue = writeVal;
-                }
-                else
-                {
-                    writeVal = newRawValue ?? "";
-                    item.RawValue = writeVal;
-                }
-
-                if (cf.IniLines != null && item.IniLineIndex >= 0 && item.IniLineIndex < cf.IniLines.Length)
-                {
-                    string orig = cf.IniLines[item.IniLineIndex];
-                    int eq = orig.IndexOf('=');
-                    if (eq > 0)
-                    {
-                        // Preserve spacing around '=' and any inline trailing comment
-                        string lhs = orig.Substring(0, eq + 1);
-                        string rhs = orig.Substring(eq + 1);
-                        string leadSpace = rhs.Length > 0 && rhs[0] == ' ' ? " " : "";
-                        string trailingComment = "";
-                        int hashIdx = rhs.IndexOf(" #", StringComparison.Ordinal);
-                        if (hashIdx > 0) trailingComment = rhs.Substring(hashIdx);
-                        cf.IniLines[item.IniLineIndex] = lhs + leadSpace + writeVal + trailingComment;
-                    }
-                    else
-                    {
-                        cf.IniLines[item.IniLineIndex] = item.IniKey + "=" + writeVal;
-                    }
-                    string tmp = cf.FullPath + ".tmp";
-                    File.WriteAllText(tmp, string.Join(Environment.NewLine, cf.IniLines), new UTF8Encoding(false));
-                    if (File.Exists(cf.FullPath)) File.Replace(tmp, cf.FullPath, null);
-                    else File.Move(tmp, cf.FullPath);
-                }
-            }
-        }
-
-        private static void SetJsonPath(Dictionary<string, object> root, string keyPath, object val)
-        {
-            string[] segs = keyPath.Split('.');
-            Dictionary<string, object> cur = root;
-            for (int i = 0; i < segs.Length - 1; i++)
-            {
-                object next;
-                if (!cur.TryGetValue(segs[i], out next) || !(next is Dictionary<string, object>))
-                {
-                    var nd = new Dictionary<string, object>();
-                    cur[segs[i]] = nd;
-                    cur = nd;
-                }
-                else
-                {
-                    cur = (Dictionary<string, object>)next;
-                }
-            }
-            cur[segs[segs.Length - 1]] = val;
-        }
-
-        /// <summary>Safely delete a local mod by moving it to the Windows Recycle Bin.</summary>
         public static void DeleteToRecycleBin(string fullPath)
         {
             if (string.IsNullOrEmpty(fullPath)) return;

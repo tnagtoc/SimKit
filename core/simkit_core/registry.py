@@ -231,3 +231,9 @@ def poll_all():
                 m['on_poll']()
             except Exception:
                 log.error('module {} on_poll failed'.format(m['id']))
+
+    try:
+        from simkit_core import mod_bridge
+        mod_bridge.poll_commands()
+    except Exception:
+        log.error('mod_bridge poll_commands failed')

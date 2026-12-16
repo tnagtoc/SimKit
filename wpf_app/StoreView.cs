@@ -28,14 +28,19 @@ namespace SimKitPanel
         private readonly StackPanel _cardsPanel;
         private readonly Button _checkBtn;
 
-        // Tab 1: Local Third-Party Mods
+        // Tab 1: Local Third-Party Mods (Manual Live-Mode Scan ONLY — zero auto-scanning!)
+        private readonly DockPanel _localBar1;
+        private readonly DockPanel _localBar2;
+        private readonly Button _rescanBtn;
+        private readonly Button _clearScanBtn;
         private readonly TextBlock _localSummaryText;
         private readonly TextBox _localSearchBox;
         private readonly Dictionary<string, Button> _localFilterBtns = new Dictionary<string, Button>();
         private string _localFilter = "all";
         private string _localQuery = "";
         private readonly StackPanel _localCardsPanel;
-        private List<LocalModInfo> _localModsCache;
+        private LocalModScanSnapshot _savedScan;
+        private bool _isScanning;
 
         private Dictionary<string, object> _live = new Dictionary<string, object>();
 
@@ -135,25 +140,37 @@ namespace SimKitPanel
             _cardsPanel = new StackPanel();
             officialDock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _cardsPanel });
 
-            // Page 1: Local Third-Party Mods
+            // Page 1: Local Third-Party Mods (Manual Live-Mode Scan ONLY)
             var localDock = new DockPanel();
             var localTop = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
 
-            var localBar1 = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var rescanBtn = UiFactory.MakeButton("重新扫描 Mods", Theme.TonalBg, Theme.TonalFg, true, 12, 5, null, null, 16, 13);
-            rescanBtn.Click += (s, e) => { _localModsCache = null; RenderLocalMods(); if (_onToast != null) _onToast("已重新扫描本地 Mods 目录"); };
-            DockPanel.SetDock(rescanBtn, Dock.Right);
-            localBar1.Children.Add(rescanBtn);
+            _localBar1 = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var scanBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _rescanBtn = UiFactory.MakeButton("重新扫描", Theme.Primary, "#FFFFFF", true, 12, 5, null, null, 16, 13);
+            _rescanBtn.Margin = new Thickness(0, 0, 6, 0);
+            _rescanBtn.Click += async (s, e) => await DoManualLiveScanAsync();
+            _clearScanBtn = UiFactory.MakeButton("清空记录", Theme.GlassGhostBtn, Theme.InkSecondary, false, 10, 5, null, null, 16, 12);
+            _clearScanBtn.Click += (s, e) =>
+            {
+                ExternalModManager.ClearSavedScan(_mgr.ModDir);
+                _savedScan = null;
+                RenderLocalMods();
+                if (_onToast != null) _onToast("已清空本地 Mod 扫描记录");
+            };
+            scanBtns.Children.Add(_rescanBtn);
+            scanBtns.Children.Add(_clearScanBtn);
+            DockPanel.SetDock(scanBtns, Dock.Right);
+            _localBar1.Children.Add(scanBtns);
             _localSummaryText = new TextBlock
             {
-                Text = "正在扫描 Mods 文件夹中的第三方本地 Mod...",
+                Text = "",
                 FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush(Theme.InkSecondary),
                 VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
             };
-            localBar1.Children.Add(_localSummaryText);
-            localTop.Children.Add(localBar1);
+            _localBar1.Children.Add(_localSummaryText);
+            localTop.Children.Add(_localBar1);
 
-            var localBar2 = new DockPanel();
+            _localBar2 = new DockPanel();
             var filterWrap = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
             foreach (var f in new[] { Tuple.Create("all", "全部"), Tuple.Create("configurable", "可移入面板"), Tuple.Create("imported", "已移入面板") })
             {
@@ -167,14 +184,14 @@ namespace SimKitPanel
             }
             UpdateLocalFilterVisuals();
             DockPanel.SetDock(filterWrap, Dock.Left);
-            localBar2.Children.Add(filterWrap);
+            _localBar2.Children.Add(filterWrap);
 
             _localSearchBox = new TextBox { FontFamily = UiFactory.MainFont, FontSize = 12, Padding = new Thickness(10, 5, 10, 5) };
             var sGrid = new Grid();
             sGrid.Children.Add(_localSearchBox);
             var sHint = new TextBlock
             {
-                Text = "搜索本地 Mod 名称...", FontFamily = UiFactory.MainFont, FontSize = 11.5,
+                Text = "搜索本地 Mod 或菜单名称...", FontFamily = UiFactory.MainFont, FontSize = 11.5,
                 Foreground = AppMeta.Brush(Theme.InkMuted), VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false
             };
@@ -185,8 +202,8 @@ namespace SimKitPanel
                 RenderLocalMods();
             };
             sGrid.Children.Add(sHint);
-            localBar2.Children.Add(sGrid);
-            localTop.Children.Add(localBar2);
+            _localBar2.Children.Add(sGrid);
+            localTop.Children.Add(_localBar2);
 
             DockPanel.SetDock(localTop, Dock.Top);
             localDock.Children.Add(localTop);
@@ -232,7 +249,47 @@ namespace SimKitPanel
 
         public void SetLive(Dictionary<string, object> live)
         {
+            bool wasLive = IsGameLive();
             _live = live ?? new Dictionary<string, object>();
+            if (_activeStoreTab == 1 && wasLive != IsGameLive() && !_isScanning)
+                RenderLocalMods();
+        }
+
+        private bool IsGameLive()
+        {
+            if (_live == null || _live.Count == 0) return false;
+            double updatedAt = JsonHelper.GetDouble(_live, "updated_at", 0);
+            double unixNow = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+            return (unixNow - updatedAt) < 25;
+        }
+
+        private async System.Threading.Tasks.Task DoManualLiveScanAsync()
+        {
+            if (_isScanning) return;
+            if (!IsGameLive())
+            {
+                MessageBox.Show(_owner, "请先打开《模拟人生 4》并进入生活模式，再点击扫描游戏内 Mod。", "需要进入游戏生活模式", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            _isScanning = true;
+            RenderLocalMods();
+            try
+            {
+                string lang = JsonHelper.GetStr(_mgr.Hub, "language", "auto");
+                _savedScan = await ExternalModManager.RunLiveManualScanAsync(_mgr.ModDir, lang);
+                if (_onToast != null)
+                    _onToast(string.Format("扫描完成：共 {0} 个本地 Mod，{1} 个可移入面板", _savedScan.Mods.Count, _savedScan.Mods.Count(m => m.CanImportToPanel)));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(_owner, "扫描失败：\n" + ex.Message, "扫描本地 Mod", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                _isScanning = false;
+                RenderLocalMods();
+                _onModulesChanged();
+            }
         }
 
         public async System.Threading.Tasks.Task CheckUpdatesAsync()
@@ -542,16 +599,91 @@ namespace SimKitPanel
             if (_localCardsPanel == null) return;
             _localCardsPanel.Children.Clear();
 
-            if (_localModsCache == null)
-                _localModsCache = ExternalModManager.ScanLocalMods(_mgr.ModDir);
+            bool live = IsGameLive();
+            if (_savedScan == null)
+                _savedScan = ExternalModManager.LoadSavedScan(_mgr.ModDir);
 
-            int totalCount = _localModsCache.Count;
-            int cfgCount = _localModsCache.Count(m => m.CanImportToPanel);
-            int impCount = _localModsCache.Count(m => _mgr.IsLocalModImported(m.Id));
-            _localSummaryText.Text = string.Format("共检测到 {0} 个第三方本地 Mod（已排除 SimKit）· {1} 个含可调配置（可移入面板）· {2} 个已移入面板",
-                totalCount, cfgCount, impCount);
+            // Never show a local mod list before the user has performed a manual Live-Mode scan!
+            if (_savedScan == null)
+            {
+                _localBar1.Visibility = Visibility.Collapsed;
+                _localBar2.Visibility = Visibility.Collapsed;
 
-            IEnumerable<LocalModInfo> list = _localModsCache;
+                var emptyCard = new Border
+                {
+                    Background = AppMeta.Brush(Theme.GlassSubCard),
+                    CornerRadius = new CornerRadius(18),
+                    Padding = new Thickness(28, 32, 28, 32),
+                    Margin = new Thickness(20, 22, 20, 0),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    MaxWidth = 540
+                };
+                var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                sp.Children.Add(new TextBlock
+                {
+                    Text = "尚未扫描本地第三方 Mod", FontFamily = UiFactory.MainFont, FontSize = 15.5,
+                    FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary),
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+                sp.Children.Add(new TextBlock
+                {
+                    Text = "为了准确识别所有第三方 Mod 在游戏里的真实设置菜单（不限语言、不挑电脑），首次扫描必须在《模拟人生 4》打开并进入生活模式后，由你手动点击扫描。",
+                    FontFamily = UiFactory.MainFont, FontSize = 12, Foreground = AppMeta.Brush(Theme.InkSecondary),
+                    TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 10, 0, 16)
+                });
+
+                var statusPill = new Border
+                {
+                    Background = AppMeta.Brush(live ? Theme.SuccessBg : Theme.TonalBg),
+                    CornerRadius = new CornerRadius(12),
+                    Padding = new Thickness(12, 5, 12, 5),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, 16),
+                    Child = new TextBlock
+                    {
+                        Text = _isScanning
+                            ? "⏳ 正在与游戏通信并解析 Mod 多语言字库，请稍候..."
+                            : (live ? "● 已检测到《模拟人生 4》生活模式运行中，可以开始扫描" : "○ 请先打开《模拟人生 4》并进入生活模式"),
+                        FontFamily = UiFactory.MainFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+                        Foreground = AppMeta.Brush(live ? Theme.SuccessFg : Theme.TonalFg)
+                    }
+                };
+                sp.Children.Add(statusPill);
+
+                var scanNowBtn = UiFactory.MakeButton(
+                    _isScanning ? "正在扫描游戏内 Mod..." : (live ? "手动扫描游戏内 Mod" : "请先进入游戏生活模式"),
+                    (live && !_isScanning) ? Theme.Primary : Theme.GlassWell,
+                    (live && !_isScanning) ? "#FFFFFF" : Theme.InkMuted,
+                    true, 22, 9, null, null, 16, 18);
+                scanNowBtn.IsEnabled = live && !_isScanning;
+                scanNowBtn.HorizontalAlignment = HorizontalAlignment.Center;
+                scanNowBtn.Click += async (s, e) => await DoManualLiveScanAsync();
+                sp.Children.Add(scanNowBtn);
+
+                emptyCard.Child = sp;
+                _localCardsPanel.Children.Add(emptyCard);
+                return;
+            }
+
+            // A saved manual scan snapshot exists -> show clean controls + scanned local mods
+            _localBar1.Visibility = Visibility.Visible;
+            _localBar2.Visibility = Visibility.Visible;
+            _rescanBtn.IsEnabled = live && !_isScanning;
+            _rescanBtn.Content = _isScanning ? "正在扫描..." : (live ? "重新扫描游戏内 Mod" : "重新扫描（需进入游戏）");
+            _rescanBtn.Background = AppMeta.Brush((live && !_isScanning) ? Theme.Primary : Theme.GlassWell);
+            _rescanBtn.Foreground = AppMeta.Brush((live && !_isScanning) ? "#FFFFFF" : Theme.InkMuted);
+            _rescanBtn.ToolTip = live ? "向游戏发送实时扫描请求，重新识别全部本地 Mod 菜单" : "请先打开《模拟人生 4》并进入生活模式后再重新扫描";
+
+            var allMods = _savedScan.Mods;
+            int totalCount = allMods.Count;
+            int menuModCount = allMods.Count(m => m.CanImportToPanel);
+            int impCount = allMods.Count(m => _mgr.IsLocalModImported(m.Id));
+            _localSummaryText.Text = string.Format("上次手动扫描：{0} · 共 {1} 个本地 Mod · {2} 个含游戏内菜单（可移入）· {3} 个已移入面板",
+                string.IsNullOrEmpty(_savedScan.ScannedAtText) ? "已完成" : _savedScan.ScannedAtText,
+                totalCount, menuModCount, impCount);
+
+            IEnumerable<LocalModInfo> list = allMods;
             if (_localFilter == "configurable")
                 list = list.Where(m => m.CanImportToPanel);
             else if (_localFilter == "imported")
@@ -560,7 +692,9 @@ namespace SimKitPanel
             if (!string.IsNullOrEmpty(_localQuery))
             {
                 string kw = _localQuery.ToLowerInvariant();
-                list = list.Where(m => (m.Name ?? "").ToLowerInvariant().Contains(kw));
+                list = list.Where(m =>
+                    (m.Name ?? "").ToLowerInvariant().Contains(kw) ||
+                    m.Menus.Any(mi => (mi.Label ?? "").ToLowerInvariant().Contains(kw) || (mi.Category ?? "").ToLowerInvariant().Contains(kw)));
             }
 
             var shown = list.ToList();
@@ -568,9 +702,7 @@ namespace SimKitPanel
             {
                 _localCardsPanel.Children.Add(new TextBlock
                 {
-                    Text = totalCount == 0
-                        ? "未在 Mods 文件夹检测到其他第三方 Mod。"
-                        : "当前筛选条件下没有匹配的本地 Mod。",
+                    Text = "当前筛选条件下没有匹配的本地 Mod。",
                     FontFamily = UiFactory.MainFont, FontSize = 12.5, Foreground = AppMeta.Brush(Theme.InkMuted),
                     HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 28, 0, 0)
                 });
@@ -596,7 +728,7 @@ namespace SimKitPanel
                 {
                     if (imported)
                     {
-                        var openSetBtn = UiFactory.MakeButton("打开设置", Theme.Primary, "#FFFFFF", true, 12, 5.5, null, null, 16, 13);
+                        var openSetBtn = UiFactory.MakeButton("打开菜单", Theme.Primary, "#FFFFFF", true, 12, 5.5, null, null, 16, 13);
                         openSetBtn.Margin = new Thickness(0, 0, 6, 0);
                         openSetBtn.Click += (s, e) => { if (_onOpenExternalMod != null) _onOpenExternalMod(capMod.Id); };
                         actPanel.Children.Add(openSetBtn);
@@ -617,11 +749,11 @@ namespace SimKitPanel
                     {
                         var impBtn = UiFactory.MakeButton("移入 SimKit 面板", Theme.Primary, "#FFFFFF", true, 13, 5.5, null, null, 16, 13);
                         impBtn.Margin = new Thickness(0, 0, 6, 0);
-                        impBtn.ToolTip = "将该 Mod 的配置文件接入 SimKit 图形面板，不移动原文件位置";
+                        impBtn.ToolTip = "将该 Mod 的真实游戏内菜单接入 SimKit 左侧栏（不移动原文件）";
                         impBtn.Click += (s, e) =>
                         {
                             _mgr.ImportLocalModToPanel(capMod);
-                            if (_onToast != null) _onToast("已移入面板，可在左侧栏直接调设置");
+                            if (_onToast != null) _onToast("已移入面板，可在左侧栏查看菜单并一键唤起");
                             RenderLocalMods();
                             _onModulesChanged();
                         };
@@ -629,23 +761,26 @@ namespace SimKitPanel
                     }
                 }
 
-                var locBtn = UiFactory.MakeButton("目录", Theme.GlassGhostBtn, Theme.InkSecondary, false, 9, 5.5, null, null, 16, 12);
-                locBtn.Margin = new Thickness(0, 0, 6, 0);
-                locBtn.Click += (s, e) =>
+                if (!string.IsNullOrEmpty(mod.FullPath))
                 {
-                    try
+                    var locBtn = UiFactory.MakeButton("目录", Theme.GlassGhostBtn, Theme.InkSecondary, false, 9, 5.5, null, null, 16, 12);
+                    locBtn.Margin = new Thickness(0, 0, 6, 0);
+                    locBtn.Click += (s, e) =>
                     {
-                        if (capMod.IsDirectory) Process.Start("explorer.exe", capMod.FullPath);
-                        else Process.Start("explorer.exe", "/select,\"" + capMod.FullPath + "\"");
-                    }
-                    catch { }
-                };
-                actPanel.Children.Add(locBtn);
+                        try
+                        {
+                            if (capMod.IsDirectory) Process.Start("explorer.exe", capMod.FullPath);
+                            else Process.Start("explorer.exe", "/select,\"" + capMod.FullPath + "\"");
+                        }
+                        catch { }
+                    };
+                    actPanel.Children.Add(locBtn);
 
-                var delBtn = UiFactory.MakeButton("删除", Theme.DangerBg, Theme.DangerFg, false, 10, 5.5, null, null, 16, 12);
-                delBtn.ToolTip = "将此本地 Mod 移至 Windows 回收站";
-                delBtn.Click += (s, e) => DeleteLocalMod(capMod);
-                actPanel.Children.Add(delBtn);
+                    var delBtn = UiFactory.MakeButton("删除", Theme.DangerBg, Theme.DangerFg, false, 10, 5.5, null, null, 16, 12);
+                    delBtn.ToolTip = "将此本地 Mod 移至 Windows 回收站";
+                    delBtn.Click += (s, e) => DeleteLocalMod(capMod);
+                    actPanel.Children.Add(delBtn);
+                }
 
                 DockPanel.SetDock(actPanel, Dock.Right);
                 dock.Children.Add(actPanel);
@@ -659,8 +794,8 @@ namespace SimKitPanel
                     Margin = new Thickness(0, 0, 12, 0),
                     Child = new TextBlock
                     {
-                        Text = mod.CanImportToPanel ? "⚙" : (mod.ScriptCount > 0 ? "Py" : "CC"),
-                        FontFamily = UiFactory.MainFont, FontSize = mod.CanImportToPanel ? 17 : 12,
+                        Text = mod.CanImportToPanel ? "☰" : (mod.ScriptCount > 0 ? "Py" : "CC"),
+                        FontFamily = UiFactory.MainFont, FontSize = mod.CanImportToPanel ? 16 : 12,
                         FontWeight = FontWeights.Bold,
                         Foreground = AppMeta.Brush(mod.CanImportToPanel ? Theme.CarryFg : Theme.InkSecondary),
                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
@@ -678,17 +813,21 @@ namespace SimKitPanel
                 if (imported)
                     r1.Children.Add(MakePill("✓ 已移入面板", Theme.SuccessBg, Theme.SuccessFg));
                 else if (mod.CanImportToPanel)
-                    r1.Children.Add(MakePill(string.Format("可移入 · {0} 项设置", mod.TotalSettingCount), Theme.SuccessBg, Theme.SuccessFg));
+                    r1.Children.Add(MakePill(string.Format("可移入 · {0} 个游戏菜单", mod.MenuCount), Theme.SuccessBg, Theme.SuccessFg));
                 else
-                    r1.Children.Add(MakePill("无可配置项", Theme.GlassWell, Theme.InkMuted));
+                    r1.Children.Add(MakePill("无设置菜单", Theme.GlassWell, Theme.InkMuted));
                 info.Children.Add(r1);
 
                 var details = new List<string>();
                 if (mod.ScriptCount > 0) details.Add(mod.ScriptCount + " 个脚本");
                 if (mod.PackageCount > 0) details.Add(mod.PackageCount + " 个 package");
-                if (mod.ConfigFiles.Count > 0)
-                    details.Add("配置: " + string.Join(", ", mod.ConfigFiles.Select(c => c.FileName).Take(3)));
-                details.Add(ExternalModManager.FormatBytes(mod.TotalSizeBytes));
+                if (mod.Menus.Count > 0)
+                {
+                    var sampleCats = mod.Menus.Select(x => x.RootCategory).Distinct().Take(3).ToList();
+                    details.Add("菜单: " + string.Join(" / ", sampleCats));
+                }
+                if (mod.TotalSizeBytes > 0)
+                    details.Add(ExternalModManager.FormatBytes(mod.TotalSizeBytes));
                 info.Children.Add(new TextBlock
                 {
                     Text = string.Join(" · ", details), FontFamily = UiFactory.MainFont, FontSize = 11,
@@ -718,7 +857,8 @@ namespace SimKitPanel
             {
                 ExternalModManager.DeleteToRecycleBin(mod.FullPath);
                 _mgr.RemoveLocalModFromPanel(mod.Id);
-                _localModsCache = null;
+                ExternalModManager.RemoveModFromSavedScan(_mgr.ModDir, mod.Id);
+                _savedScan = ExternalModManager.LoadSavedScan(_mgr.ModDir);
                 RenderLocalMods();
                 _onModulesChanged();
                 if (_onToast != null) _onToast("已将「" + mod.Name + "」移入回收站");

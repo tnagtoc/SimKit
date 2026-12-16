@@ -710,7 +710,7 @@ namespace SimKitPanel
                 var d = o as Dictionary<string, object>;
                 if (d == null) continue;
                 string p = JsonHelper.GetStr(d, "path");
-                if (!string.IsNullOrEmpty(p) && (Directory.Exists(p) || File.Exists(p)))
+                if (string.IsNullOrEmpty(p) || Directory.Exists(p) || File.Exists(p))
                     outList.Add(d);
             }
             return outList;
@@ -734,9 +734,8 @@ namespace SimKitPanel
             {
                 { "id", mod.Id },
                 { "name", mod.Name },
-                { "path", mod.FullPath },
-                { "config_count", mod.ConfigFiles.Count },
-                { "setting_count", mod.TotalSettingCount }
+                { "path", mod.FullPath ?? "" },
+                { "menu_count", mod.MenuCount }
             });
             SaveHub();
         }
