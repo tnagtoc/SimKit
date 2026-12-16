@@ -273,6 +273,25 @@ def inventory_objects(sim):
     return object_inventory(sim)
 
 
+def carried_objects(sim):
+    """Return objects currently held in the Sim's hands (left/right carry_targets)."""
+    out = []
+    try:
+        ps = getattr(sim, 'posture_state', None)
+        if ps is not None:
+            for attr in ('left', 'right'):
+                ct = getattr(ps, attr, None)
+                tgt = getattr(ct, 'target', None) if ct is not None else None
+                if tgt is not None and tgt not in out:
+                    out.append(tgt)
+            for tgt in (getattr(ps, 'carry_targets', None) or ()):
+                if tgt is not None and tgt not in out:
+                    out.append(tgt)
+    except Exception:
+        pass
+    return out
+
+
 def object_affordances(obj, context):
     try:
         return list(obj.super_affordances(context))

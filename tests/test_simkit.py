@@ -554,6 +554,23 @@ def run_tests():
                     game.lot_objects = lambda: [fr_with_inv]
                     ecands = r._eat_candidates(fake_sim, allow_quick=False)
                     assert ecands and ecands[0][5] is aff_left, [c[5].__name__ for c in ecands]
+
+                    # 18. Chained generic_consume_food right after GrabLeftovers MUST be allowed even after the eat window ends,
+                    # AND food already held in hand (carried_objects) MUST outrank fridge_GrabLeftovers!
+                    r.states.clear()
+                    r.note_eat_grab(101)
+                    assert autonomy_block.block_reason(make_aff('generic_consume_food'), fake_sim) is None
+                    assert autonomy_block.block_reason(make_aff('fridge_GrabSnackAutonomously'), fake_sim) is not None
+
+                    held_plate = FakeObj(903, 'foodSingle_Held', [make_aff('generic_consume_food')])
+                    orig_carried = game.carried_objects
+                    try:
+                        game.carried_objects = lambda s: [held_plate]
+                        ecands_hand = r._eat_candidates(fake_sim, allow_quick=False)
+                        assert ecands_hand[0][0] == -1 and ecands_hand[0][4] is held_plate
+                    finally:
+                        game.carried_objects = orig_carried
+                    r._eat_grab_tick.clear()
                     r.states.clear()
                 finally:
                     game.motive_percent = orig_motive

@@ -63,6 +63,7 @@ class TaskState:
         self.own_meal_done = False
         self.ate_consume = False
         self.eat_grab_ticks = 0
+        self.grab_count = 0
         self.feed_affs = set()
         self.feeding_id = None
         self.feed_attempts = 0
@@ -125,6 +126,7 @@ class Runner:
         self._carry = {}
         self._tick_no = 0
         self._player_cook = {}
+        self._eat_grab_tick = {}
         self._stale_q = {}
         self._sched_by_id = {}
         self.showers = ShowerLine()
@@ -163,6 +165,7 @@ class Runner:
         self._finished = {}
         self._carry = {}
         self._player_cook = {}
+        self._eat_grab_tick = {}
         self._stale_q = {}
         self.showers.clear()
         if from_disk:
@@ -305,6 +308,15 @@ class Runner:
 
     def player_cook_recent(self, sim_id, window=8):
         t = self._player_cook.get(sim_id)
+        if t is None:
+            return False
+        return (getattr(self, '_tick_no', 0) - t) <= window
+
+    def note_eat_grab(self, sim_id):
+        self._eat_grab_tick[sim_id] = getattr(self, '_tick_no', 0)
+
+    def eat_grab_recent(self, sim_id, window=15):
+        t = self._eat_grab_tick.get(sim_id)
         if t is None:
             return False
         return (getattr(self, '_tick_no', 0) - t) <= window
@@ -933,6 +945,13 @@ class Runner:
             spoil = 1 if game.is_spoiled(obj) else 0
             cands.append((tier, spoil, r, game.distance(sim, obj), obj, aff, single_plate))
 
+        # Tier -1: Food ALREADY held in the Sim's own hand (eat it directly, NEVER grab another leftover!)
+        for obj in game.carried_objects(sim):
+            for aff in game.object_affordances(obj, None):
+                r = self._is_valid_eat_aff(sim, aff, allow_quick=False)
+                if r is not None:
+                    add_cand(-1, obj, aff, r, single_plate=False)
+
         # Tier 0: Sim's own inventory
         for obj in game.inventory_objects(sim):
             for aff in game.object_affordances(obj, None):
@@ -1018,8 +1037,12 @@ class Runner:
                 st.last_cand_key = cand_key
                 st.extra_affs.add(aff)
                 st.attempts = 0
+                aff_nm = game.affordance_name(aff)
+                if tier >= 1 and (classify.is_leftovers_name(aff_nm) or self._is_grab_serving_name(aff_nm)):
+                    st.grab_count = getattr(st, 'grab_count', 0) + 1
+                    self.note_eat_grab(sim.sim_id)
                 log.info('pushed eat: {} (tier {}) for {}'.format(
-                    game.affordance_name(aff), tier, game.sim_name(sim.sim_info)))
+                    aff_nm, tier, game.sim_name(sim.sim_info)))
                 return True
             st.failed_cands.add(cand_key)
 
@@ -1579,10 +1602,16 @@ class Runner:
                 st.attempts += 1
                 st.status = 'pending'
                 return
+            # If we already carried over past the eat window and grabbed leftovers twice without being able to eat,
+            # stop grabbing endlessly from the fridge!
+            if self._is_carry_key(st.key) and getattr(st, 'grab_count', 0) >= 2 and not getattr(st, 'ate_consume', False):
+                st.status, st.note = 'gave_up', 'could not eat grabbed leftovers'
+                return
             # If the Sim only finished a 'Grab' step (e.g. GrabServing / GrabLeftovers) and hasn't
-            # actually consumed food yet, keep the eat block active so the chained generic_consume_food
-            # is allowed and (if not chained) Tier 0 immediately pushes eat on the plate in hand/inventory!
-            if not getattr(st, 'ate_consume', False) and getattr(st, 'eat_grab_ticks', 0) < 3:
+            # actually consumed food yet, wait briefly for Sims 4 to chain generic_consume_food,
+            # and keep the eat-grab grace window active so consume_food is NEVER blocked!
+            if not getattr(st, 'ate_consume', False) and getattr(st, 'eat_grab_ticks', 0) < 4:
+                self.note_eat_grab(sim.sim_id)
                 st.eat_grab_ticks = getattr(st, 'eat_grab_ticks', 0) + 1
                 st.status = 'pending'
                 st.note = 'getting ready to eat'
@@ -1801,8 +1830,11 @@ class Runner:
                 st.si = running[0]
                 if st.task == 'eat':
                     cur_eat_nm = game.affordance_name(getattr(running[0], 'affordance', None)).lower()
-                    if any(w in cur_eat_nm for w in ('consume', 'food_eat', 'eat_active', 'eat_passive', 'leftover')):
+                    if any(w in cur_eat_nm for w in ('grab', 'leftover')):
+                        self.note_eat_grab(sim.sim_id)
+                    if any(w in cur_eat_nm for w in ('consume', 'food_eat', 'eat_active', 'eat_passive')):
                         st.ate_consume = True
+                        self.note_eat_grab(sim.sim_id)
                 if st.task == 'sleep':
                     cur_aff = getattr(running[0], 'affordance', None)
                     cur_name = game.affordance_name(cur_aff)

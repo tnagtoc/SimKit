@@ -108,9 +108,19 @@ def _cat_exempt(sim, cat, affordance):
     # 2. Player-directed interaction currently running/queued for THIS exact category
     if cat == 'cook':
         return _player_cooking_handoff_active(sim, affordance)
+    # For 'eat': allow chained generic_consume_food / Food_Eat right after grabbing leftovers/serving
+    # (even if the eat window just ended or the player clicked 'Grab Leftovers'!)
+    if cat == 'eat' and classify.is_pure_consume_name(game.affordance_name(affordance)):
+        try:
+            if runner.eat_grab_recent(sim.sim_id, window=15):
+                return True
+        except Exception:
+            pass
     for si, _running in game.sim_interactions(sim):
         try:
             if not game.is_autonomous(si) and cat in categories(si.affordance, instance=si):
+                if cat == 'eat':
+                    runner.note_eat_grab(sim.sim_id)
                 return True
         except Exception:
             pass

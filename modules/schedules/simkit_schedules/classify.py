@@ -335,6 +335,14 @@ def is_leftovers_name(name):
     return 'leftover' in low
 
 
+def is_pure_consume_name(name):
+    """True for actual food consumption interactions (NOT grabbing snacks/leftovers from fridge)."""
+    low = (name or '').lower()
+    if not low or 'snack' in low or 'quick' in low or 'fridge' in low or 'grab' in low:
+        return False
+    return any(w in low for w in ('generic_consume_food', 'consume_food', 'food_eat', 'eat_active', 'eat_passive', 'eat_lastbite'))
+
+
 class Classifier:
 
     def __init__(self, keywords):
