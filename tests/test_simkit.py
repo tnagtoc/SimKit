@@ -582,15 +582,22 @@ def run_tests():
                     finally:
                         game.carried_objects = orig_carried
 
-                    # 19. Past a FORCED eat window (carry key), NEVER grab new leftovers from the fridge!
+                    # 19. Past a FORCED eat window:
+                    # (a) carry_over=True (carry key): NEVER grab new leftovers from the fridge!
                     pushed.clear()
                     game.lot_objects = lambda: [fr_with_inv]
                     st_eat_past = runner.TaskState((1, ('carry', 1), 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
                     st_eat_past.status = 'running'
                     r._handle_eat_idle(fake_sim, st_eat_past, was_active=True, give_up=6)
                     assert st_eat_past.status == 'done' and pushed == [], (st_eat_past.status, pushed)
-                    r._eat_grab_tick.clear()
+
+                    # (b) carry_over=False: _end_block MUST immediately clear eat_grab grace so consume_food is blocked!
+                    r.note_eat_grab(101)
+                    st_eat_noc = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    r._end_block(fake_sim, st_eat_noc)
                     r.states.clear()
+                    assert autonomy_block.block_reason(make_aff('generic_consume_food'), fake_sim) is not None
+                    r._eat_grab_tick.clear()
                 finally:
                     game.motive_percent = orig_motive
             finally:

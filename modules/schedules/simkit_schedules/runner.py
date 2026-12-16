@@ -1897,6 +1897,9 @@ class Runner:
 
     def _end_block(self, sim, st):
         self.showers.remove(sim.sim_id)
+        if st.task == 'eat':
+            # Block ended without carry-over -> clear eat-grab grace window so eating stops immediately!
+            self._eat_grab_tick.pop(sim.sim_id, None)
         if st.mode != 'require':
             running, queued = self._task_sis(sim, st)
             for si in queued:
