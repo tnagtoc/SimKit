@@ -190,13 +190,20 @@ def block_reason(affordance, sim, instance=None, target=None):
             eff_target = target if target is not None else (getattr(instance, 'target', None) if instance is not None else None)
             if runner.in_required_sleep(sim.sim_id):
                 cats_req = categories(affordance, instance=instance)
-                # Allow urgent toilet relief when bladder is below 15% (< 0.15);
-                # runner immediately resumes forced sleep once they finish using the toilet (if still in window).
+                # Allow urgent toilet relief when bladder is below 15% (< 0.15), AND NEVER cancel an already-started
+                # toilet trip (e.g. Toilet_Use_Action) as bladder rises above 15% while the Sim is peeing!
+                # Runner immediately resumes forced sleep once they finish using the toilet (if still in window).
                 urgent_toilet = False
                 if classify.is_toilet_interaction(aff_name):
                     bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
                     if bl is not None and bl < 0.15:
                         urgent_toilet = True
+                        if instance is not None:
+                            runner.note_toilet_trip(sim.sim_id)
+                    elif runner.in_toilet_trip(sim.sim_id) or (instance is not None and (bl is None or bl < 0.90)):
+                        urgent_toilet = True
+                        if instance is not None:
+                            runner.note_toilet_trip(sim.sim_id)
                 # Allow feeding a critically hungry (< 15%) infant/toddler even during required sleep.
                 urgent_baby = (classify.is_baby_care_interaction(aff_name)
                                and runner.has_critical_hungry_baby(sim, target=eff_target))
@@ -207,7 +214,10 @@ def block_reason(affordance, sim, instance=None, target=None):
                     return 'SimSchedules: required sleep - staying in bed'
             elif runner.in_active_suggest_sleep(sim.sim_id) and classify.is_toilet_interaction(aff_name):
                 bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
-                if bl is None or bl >= 0.15:
+                if bl is not None and bl < 0.15:
+                    if instance is not None:
+                        runner.note_toilet_trip(sim.sim_id)
+                elif not runner.in_toilet_trip(sim.sim_id) and not (instance is not None and (bl is None or bl < 0.90)):
                     return 'SimSchedules: suggest sleep - staying in bed until bladder < 15%'
             # During ANY forced ('require') block (eat/sleep/shower/homework/work):
             # Sims prioritize their forced activity first and do NOT autonomously preempt it for baby care,

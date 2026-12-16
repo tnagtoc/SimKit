@@ -131,6 +131,7 @@ class Runner:
         self._tick_no = 0
         self._player_cook = {}
         self._eat_grab_tick = {}
+        self._toilet_trip = {}
         self._stale_q = {}
         self._emergency_feed = {}
         self._sched_by_id = {}
@@ -171,6 +172,7 @@ class Runner:
         self._carry = {}
         self._player_cook = {}
         self._eat_grab_tick = {}
+        self._toilet_trip = {}
         self._stale_q = {}
         self._emergency_feed = {}
         self.showers.clear()
@@ -366,6 +368,57 @@ class Runner:
         if t is None:
             return False
         return (getattr(self, '_tick_no', 0) - t) <= window
+
+    def note_toilet_trip(self, sim_id):
+        self._toilet_trip[sim_id] = getattr(self, '_tick_no', 0)
+
+    def clear_toilet_trip(self, sim_id):
+        self._toilet_trip.pop(sim_id, None)
+
+    def in_toilet_trip(self, sim_id, window=20):
+        t = self._toilet_trip.get(sim_id)
+        if t is None:
+            return False
+        return (getattr(self, '_tick_no', 0) - t) <= window
+
+    def _push_toilet(self, sim):
+        """Find the nearest free toilet and push a use-toilet interaction when a sleeping Sim wakes with bladder < 15%."""
+        is_tod = game.is_toddler(sim.sim_info)
+        cands = []
+        seen = set()
+        for obj in game.lot_objects():
+            if game.in_use(obj):
+                continue
+            for aff in game.object_affordances(obj, None):
+                if classify.is_picker_affordance(aff):
+                    continue
+                name = game.affordance_name(aff)
+                if not classify.is_toilet_interaction(name):
+                    continue
+                low = name.lower()
+                if any(bad in low for bad in (
+                    'clean', 'repair', 'upgrade', 'unclog', 'prank', 'sabotage', 'pet', 'dog', 'cat',
+                    'vomit', 'throwup', 'throw_up', 'pregnancy', 'play', 'splash', 'drink', 'flush',
+                    'scavenge', 'compost', 'talking', 'chat', 'social', 'browse', 'read',
+                )):
+                    continue
+                if ('potty' in low or 'toddler' in low) and not is_tod:
+                    continue
+                if is_tod and 'potty' not in low and 'toddler' not in low:
+                    continue
+                prio = 0 if ('use' in low or 'urinal' in low or 'potty' in low) else 1
+                key = (getattr(obj, 'id', id(obj)), aff)
+                if key in seen:
+                    continue
+                seen.add(key)
+                cands.append((prio, game.distance(sim, obj), obj, aff))
+        cands.sort(key=lambda x: (x[0], x[1]))
+        for _prio, _dist, obj, aff in cands[:6]:
+            if self._push(sim, aff, obj):
+                log.info('pushed urgent toilet: {} for {}'.format(
+                    game.affordance_name(aff), game.sim_name(sim.sim_info)))
+                return True
+        return False
 
     def tick(self):
         # Hot-reload config immediately if edited in the external desktop UI
@@ -1212,12 +1265,25 @@ class Runner:
                 st.status, st.note = 'waiting', 'following your order'
                 return
             if self._toilet_others(others):
+                self.note_toilet_trip(sim.sim_id)
                 st.status, st.note = 'waiting', 'using toilet'
                 return
             if st.mode == 'suggest' and not st.bed_blocked:
                 st.status, st.note = 'waiting', 'finishing what they are doing'
                 return
             game.cancel_others(sim, [], 'SimSchedules: time to sleep')
+        # If the Sim woke up during sleep because Bladder < 15% (and hasn't queued a toilet yet),
+        # actively send them to a free toilet instead of forcing them straight back into another bed!
+        if not game.is_infant(sim.sim_info):
+            bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
+            if bl is not None and bl < BLADDER_SLEEP_WAKE:
+                self.note_toilet_trip(sim.sim_id)
+                if self._push_toilet(sim):
+                    st.status, st.note = 'waiting', 'using toilet'
+                    return
+                st.status, st.note = 'waiting', 'waiting for toilet'
+                return
+        self.clear_toilet_trip(sim.sim_id)
         if game.is_toddler(sim.sim_info):
             if was_active:
                 st.status, st.note = 'done', 'put to bed'
@@ -2047,6 +2113,7 @@ class Runner:
                     is_sleep_si = self.classifier.matches(cur_name, 'sleep') and cur_aff not in st.feed_affs
                     if is_sleep_si:
                         st.has_slept = True
+                        self.clear_toilet_trip(sim.sim_id)
                         if st.mode == 'require':
                             # Only hold energy below full INSIDE the sleep window; once carried over past wake-up time,
                             # let energy fill naturally so the Sim chooses when to wake up on their own!

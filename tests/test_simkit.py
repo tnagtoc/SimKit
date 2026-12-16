@@ -1107,6 +1107,98 @@ def run_tests():
         autonomy_block._runner = old_runner_fn
         autonomy_block.clear_cache()
 
+    # 25. Required sleep + urgent bladder < 15%:
+    #     - Bladder 50% cannot wake up for toilet
+    #     - Bladder 10% wakes up and starts toilet trip (actively pushed if autonomy hasn't queued yet)
+    #     - Once on the toilet (Toilet_Use_Action), rising bladder (45%, 95%) is NEVER cancelled mid-pee
+    #     - After finishing toilet (100%), immediately resumes sleep
+    r25 = sched_runner.Runner()
+    r25.schedules, _ = sched_mod.parse_schedules([{
+        'id': 88,
+        'name': '常用',
+        'enabled': True,
+        'members': [{'id': 902, 'name': 'Sleep Sim'}],
+        'autonomy': {'sleeping': False},
+        'blocks': [{'task': 'sleep', 'start': '00:00', 'end': '06:30', 'mode': 'require', 'carry_over': False}],
+    }])
+    r25._sched_by_id = {s.id: s for s in r25.schedules}
+    r25.any_autonomy_limits = True
+    st25 = sched_runner.TaskState((88, 0, 5, 'sleep', 'require'), 'sleep', 1, '常用', 'require')
+    st25.status = 'running'
+    st25.has_slept = True
+    r25.states[902] = st25
+    sim25 = types.SimpleNamespace(
+        sim_id=902,
+        sim_info=types.SimpleNamespace(sim_id=902, first_name='Sleep', last_name='Sim', household_id=1, age=types.SimpleNamespace(name='CHILD')),
+        si_state=[],
+        queue=[],
+    )
+    aff_toilet_sit = type('toilet-use-sitting', (), {})
+    aff_toilet_act = type('Toilet_Use_Action', (), {})
+    fake_toilet = types.SimpleNamespace(id=5555)
+    old_r25 = autonomy_block._runner
+    o_motive25 = game.motive_percent
+    o_need25 = game.need_percent
+    o_lot25 = game.lot_objects
+    o_affs25 = game.object_affordances
+    o_inuse25 = game.in_use
+    o_dist25 = game.distance
+    o_push25 = r25._push
+    o_start_sleep25 = r25._start_sleep
+    bladder_val = [0.50]
+    pushed_25 = []
+    slept_25 = []
+    try:
+        autonomy_block._runner = lambda: r25
+        autonomy_block.clear_cache()
+        game.motive_percent = lambda si, m: bladder_val[0] if m == 'motive_Bladder' else 0.40
+        game.need_percent = lambda s, task: 0.40
+        game.lot_objects = lambda: [fake_toilet]
+        game.object_affordances = lambda obj, ctx: [aff_toilet_sit] if obj is fake_toilet else []
+        game.in_use = lambda obj: False
+        game.distance = lambda a, b: 1.0
+        r25._push = lambda s, a, o: (pushed_25.append(a.__name__), True)[1]
+        r25._start_sleep = lambda s, st: slept_25.append(s.sim_id)
+
+        # Bladder 50%: blocked from starting toilet during required sleep
+        assert autonomy_block.block_reason(aff_toilet_sit, sim25) is not None
+
+        # Bladder drops to 10%: allowed; waking up pushes toilet and marks toilet_trip
+        bladder_val[0] = 0.10
+        assert autonomy_block.block_reason(aff_toilet_sit, sim25) is None
+
+        # Sim wakes up before autonomy queued toilet -> _handle_sleep_idle pushes toilet, NOT another bed!
+        r25._handle_sleep_idle(sim25, st25, was_active=True)
+        assert r25.in_toilet_trip(902) is True
+        assert pushed_25 == ['toilet-use-sitting'], pushed_25
+        assert slept_25 == [], slept_25
+        assert st25.note == 'using toilet'
+
+        # While sitting on Toilet_Use_Action, bladder rises to 45% and 95% -> NEVER cancelled by backstop!
+        si_toilet = types.SimpleNamespace(affordance=aff_toilet_act, context=types.SimpleNamespace(source=InteractionContext.SOURCE_AUTONOMY), visible=True)
+        bladder_val[0] = 0.45
+        assert autonomy_block.block_reason(aff_toilet_act, sim25, instance=si_toilet) is None
+        bladder_val[0] = 0.95
+        assert autonomy_block.block_reason(aff_toilet_act, sim25, instance=si_toilet) is None
+
+        # Finished peeing (bladder 100%, no toilet SI) -> clears toilet_trip and goes back to sleep!
+        bladder_val[0] = 1.0
+        sim25.si_state = []
+        r25._handle_sleep_idle(sim25, st25, was_active=False)
+        assert r25.in_toilet_trip(902) is False
+        assert slept_25 == [902], slept_25
+    finally:
+        autonomy_block._runner = old_r25
+        autonomy_block.clear_cache()
+        game.motive_percent = o_motive25
+        game.need_percent = o_need25
+        game.lot_objects = o_lot25
+        game.object_affordances = o_affs25
+        game.in_use = o_inuse25
+        game.distance = o_dist25
+        r25._push = o_push25
+        r25._start_sleep = o_start_sleep25
+
     print('ALL SIMKIT TESTS PASSED!')
 
 
