@@ -260,9 +260,18 @@ def build_catalog_and_deploy():
     print('  built SimKit_Release.zip: {:,} bytes ({:.1f} KB)'.format(
         os.path.getsize(release_zip), os.path.getsize(release_zip) / 1024.0))
 
-    # Deploy cleanly to Mods\SimKit (handle locked running exe via rename-and-swap)
+    # Deploy cleanly to Mods\SimKit: NEVER overwrite live .ts4script/.package while Sims 4 is running!
     os.makedirs(MODS_TARGET, exist_ok=True)
+    game_running = _is_sims4_running()
+    pending_dir = os.path.join(MODS_TARGET, '_pending_updates')
+    if game_running:
+        os.makedirs(pending_dir, exist_ok=True)
+        print('  NOTE: The Sims 4 is running -> staging .ts4script/.package into _pending_updates (applied automatically once game closes)')
     for src, dst_name in starter_files:
+        is_game_asset = dst_name.lower().endswith(('.ts4script', '.package'))
+        if game_running and is_game_asset:
+            shutil.copy2(src, os.path.join(pending_dir, dst_name))
+            continue
         dst = os.path.join(MODS_TARGET, dst_name)
         try:
             shutil.copy2(src, dst)
@@ -278,7 +287,9 @@ def build_catalog_and_deploy():
                 except Exception as exc:
                     print('  NOTE: {} is currently open; close it and re-run build_and_deploy.py ({})'.format(dst_name, exc))
             else:
-                print('  NOTE: {} is locked by The Sims 4; close the game and re-run build_and_deploy.py'.format(dst_name))
+                os.makedirs(pending_dir, exist_ok=True)
+                shutil.copy2(src, os.path.join(pending_dir, dst_name))
+                print('  NOTE: {} is locked by The Sims 4; staged into _pending_updates'.format(dst_name))
 
     # Safely migrate user's existing SimSchedules_config.json & move old Mods\SimSchedules out of Mods to prevent duplicate execution!
     if os.path.isdir(OLD_MODS_SCHED):
@@ -297,6 +308,14 @@ def build_catalog_and_deploy():
             print('  NOTE: Mods\\SimSchedules is currently locked by The Sims 4; close the game and remove Mods\\SimSchedules so old & new schedules do not both run.')
 
     print('  deployed cleanly to:', MODS_TARGET)
+
+
+def _is_sims4_running():
+    try:
+        out = subprocess.check_output(['tasklist', '/FI', 'IMAGENAME eq TS4_x64.exe'], text=True, stderr=subprocess.DEVNULL)
+        return 'TS4_x64.exe' in out
+    except Exception:
+        return False
 
 
 def main():
