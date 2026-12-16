@@ -276,7 +276,7 @@ namespace SimKitPanel
 
             var tlBorder = new Border
             {
-                Background = AppMeta.Brush(Theme.GlassWell), BorderBrush = AppMeta.Brush(Theme.BorderSubCard), BorderThickness = new Thickness(1),
+                Background = AppMeta.Brush("#66FFFFFF"), BorderBrush = AppMeta.Brush("#88E6BDD0"), BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(14), Height = 82, ClipToBounds = true
             };
             _timelineCanvas = new Canvas { Background = Brushes.Transparent };
@@ -491,10 +491,11 @@ namespace SimKitPanel
                     {
                         if (seg.Item2 <= seg.Item1) continue;
                         double x1 = padL + (seg.Item1 / 1440.0) * usable, x2 = padL + (seg.Item2 / 1440.0) * usable;
+                        var barBg = Color.FromArgb(0x66, meta.Bg.R, meta.Bg.G, meta.Bg.B);
                         var bar = new Border
                         {
-                            Width = Math.Max(6, x2 - x1), Height = h - 38, Background = AppMeta.Brush(meta.Bg),
-                            CornerRadius = new CornerRadius(10), Cursor = Cursors.Hand,
+                            Width = Math.Max(6, x2 - x1), Height = h - 38, Background = AppMeta.Brush(barBg),
+                            BorderBrush = AppMeta.Brush(meta.Accent), BorderThickness = new Thickness(1.4), CornerRadius = new CornerRadius(10), Cursor = Cursors.Hand,
                             ToolTip = string.Format("{0} [{1}] {2}-{3} ({4})", meta.Label, isReq ? "强制" : "建议", JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end"), TimeDaysHelper.FmtDaysCn(rb.ContainsKey("days") ? rb["days"] : null))
                         };
                         if (x2 - x1 >= 22)
