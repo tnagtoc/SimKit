@@ -492,23 +492,23 @@ namespace SimKitPanel
                 var r1 = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 r1.Children.Add(new TextBlock { Text = meta.Label, FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush(meta.Accent) });
                 r1.Children.Add(new TextBlock { Text = string.Format("  {0} — {1}", JsonHelper.GetStr(rb, "start"), JsonHelper.GetStr(rb, "end")), FontFamily = UiFactory.MonoFont, FontSize = 12.5, FontWeight = FontWeights.Bold, Foreground = AppMeta.Brush("#1E2433") });
+                bool isCarry = rb.ContainsKey("carry_over")
+                    ? JsonHelper.GetBool(rb, "carry_over", false)
+                    : (isReq ? JsonHelper.GetBool(auto, "required_carry", false) : JsonHelper.GetBool(auto, "carry_over", true));
                 var modeBtn = UiFactory.MakeButton(isReq ? "强制执行" : "建议执行", isReq ? "#FDECEC" : "#E8F5E9", isReq ? "#D94352" : "#1F9D68", true, 7, 1.5);
                 modeBtn.FontSize = 10.5;
                 modeBtn.Margin = new Thickness(8, 0, 0, 0);
                 modeBtn.ToolTip = "点击切换此活动时段的自主性（强制 / 建议，仅对本时段独立生效）";
                 var capRb = rb;
                 bool capReq = isReq;
-                modeBtn.Click += (s, e) => { capRb["mode"] = capReq ? "suggest" : "require"; SaveConfig("本时段自主性已切换"); RenderSelectedSchedule(); };
+                bool capCarry = isCarry;
+                modeBtn.Click += (s, e) => { capRb["mode"] = capReq ? "suggest" : "require"; if (!capRb.ContainsKey("carry_over")) capRb["carry_over"] = capCarry; SaveConfig("本时段自主性已切换"); RenderSelectedSchedule(); };
                 r1.Children.Add(modeBtn);
 
-                bool isCarry = rb.ContainsKey("carry_over")
-                    ? JsonHelper.GetBool(rb, "carry_over", false)
-                    : (isReq ? JsonHelper.GetBool(auto, "required_carry", false) : JsonHelper.GetBool(auto, "carry_over", true));
                 var carryBtn = UiFactory.MakeButton(isCarry ? "可延续" : "仅时段内", isCarry ? "#EAF2FF" : "#F1F4F9", isCarry ? "#2B62D9" : "#6E7B91", true, 7, 1.5);
                 carryBtn.FontSize = 10.5;
                 carryBtn.Margin = new Thickness(6, 0, 0, 0);
                 carryBtn.ToolTip = "点击切换此活动是否允许延续到时段外（仅对本时段独立生效）";
-                bool capCarry = isCarry;
                 carryBtn.Click += (s, e) => { capRb["carry_over"] = !capCarry; SaveConfig("本时段延续规则已切换"); RenderSelectedSchedule(); };
                 r1.Children.Add(carryBtn);
                 info.Children.Add(r1);

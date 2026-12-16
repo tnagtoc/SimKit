@@ -566,10 +566,10 @@ def run_tests():
                     ecands = r._eat_candidates(fake_sim, allow_quick=False)
                     assert ecands and ecands[0][5] is aff_left, [c[5].__name__ for c in ecands]
 
-                    # 18. Chained generic_consume_food right after GrabLeftovers MUST be allowed even after the eat window ends,
+                    # 18. Chained generic_consume_food right after a PLAYER-DIRECTED GrabLeftovers is allowed,
                     # AND food already held in hand (carried_objects) MUST outrank fridge_GrabLeftovers!
                     r.states.clear()
-                    r.note_eat_grab(101)
+                    r.note_player_eat_grab(101)
                     assert autonomy_block.block_reason(make_aff('generic_consume_food'), fake_sim) is None
                     assert autonomy_block.block_reason(make_aff('fridge_GrabSnackAutonomously'), fake_sim) is not None
 
@@ -592,12 +592,48 @@ def run_tests():
                     assert st_eat_past.status == 'done' and pushed == [], (st_eat_past.status, pushed)
 
                     # (b) carry_over=False: _end_block MUST immediately clear eat_grab grace so consume_food is blocked!
-                    r.note_eat_grab(101)
+                    r.note_player_eat_grab(101)
                     st_eat_noc = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
                     r._end_block(fake_sim, st_eat_noc)
                     r.states.clear()
                     assert autonomy_block.block_reason(make_aff('generic_consume_food'), fake_sim) is not None
                     r._eat_grab_tick.clear()
+
+                    # 20. Audit regressions:
+                    # (a) Saturday overnight require block must NOT inject a fake Sunday 00:00 start when Sunday has suggest
+                    sat_raw = [{
+                        'id': 6, 'name': 'Sat Overnight', 'enabled': True,
+                        'members': [{'id': 101, 'name': 'Test Sim'}],
+                        'autonomy': {'sleeping': True},
+                        'blocks': [
+                            {'task': 'sleep', 'start': '22:00', 'end': '06:00', 'days': ['sat'], 'mode': 'require'},
+                            {'task': 'sleep', 'start': '07:00', 'end': '08:00', 'days': ['sun'], 'mode': 'suggest'},
+                        ],
+                    }]
+                    sat_s, sat_e = schedule.parse_schedules(sat_raw)
+                    assert not sat_e
+                    assert sat_s[0].autonomy_on('sleeping', dow=0, minute=9 * 60) is True  # Sun 09:00 after Sun 07:00 suggest
+                    assert sat_s[0].autonomy_on('sleeping', dow=0, minute=6 * 60 + 30) is False  # Sun 06:30 still after Sat 22:00 require
+
+                    # (b) Natural meal finish at 65% hunger (not canceled) MUST mark done (NOT force a 2nd meal!)
+                    st_nat = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    st_nat.status = 'running'
+                    st_nat.ate_consume = True
+                    st_nat.si = types.SimpleNamespace(has_been_canceled=False)
+                    game.motive_percent = lambda info, m: 0.65
+                    r._handle_eat_idle(fake_sim, st_nat, was_active=True, give_up=6)
+                    assert st_nat.status == 'done', st_nat.status
+
+                    # (c) 'sit'/'carry' substring bug: visit/babysit/carry_PickUpSim must NOT be posture_or_routing!
+                    assert not classify.is_posture_or_routing('social_Visit_Neighbor')
+                    assert not classify.is_posture_or_routing('carry_PickUpSim_Infant')
+                    assert classify.is_posture_or_routing('seating_Sit')
+
+                    # (d) Carried-over forced shower marks done once running stops (never starts a brand-new shower)
+                    st_sh_carry = runner.TaskState((1, ('carry', 3), 10, 'shower', 'require'), 'shower', 0, 'Schedule 1', 'require')
+                    st_sh_carry.status = 'running'
+                    r._handle_shower(fake_sim, st_sh_carry, running=[], queued=[], give_up=6)
+                    assert st_sh_carry.status == 'done', st_sh_carry.status
                 finally:
                     game.motive_percent = orig_motive
             finally:

@@ -312,10 +312,10 @@ class Runner:
             return False
         return (getattr(self, '_tick_no', 0) - t) <= window
 
-    def note_eat_grab(self, sim_id):
+    def note_player_eat_grab(self, sim_id):
         self._eat_grab_tick[sim_id] = getattr(self, '_tick_no', 0)
 
-    def eat_grab_recent(self, sim_id, window=15):
+    def player_eat_grab_recent(self, sim_id, window=10):
         t = self._eat_grab_tick.get(sim_id)
         if t is None:
             return False
@@ -573,17 +573,27 @@ class Runner:
             st.status, st.note = 'queued', 'on the way'
             return
         if st.status == 'running':
-            # If a FORCED shower was interrupted mid-way (hygiene still < 80% or interaction was canceled early),
+            # Past a FORCED shower window (carry-over): once the running shower ends, finish immediately
+            # (NEVER start a brand-new shower outside the window!)
+            if self._is_carry_key(st.key) and st.mode == 'require':
+                st.status, st.note = 'done', ''
+                self.showers.remove(sid)
+                return
+            # Inside a FORCED shower window: if actually interrupted mid-shower (canceled early or still < 45% dirty),
             # resume showering instead of falsely marking it done!
             pct_now = game.need_percent(sim, 'shower')
             interrupted = bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
-            if st.mode == 'require' and ((pct_now is not None and pct_now < NEED_FULL) or (interrupted and (pct_now is None or pct_now < NEED_MAX))):
+            if st.mode == 'require' and ((interrupted and (pct_now is None or pct_now < NEED_FULL)) or (pct_now is not None and pct_now < 0.45)):
                 st.status, st.note = 'pending', 'resuming interrupted shower'
                 st.si = None
             else:
                 st.status, st.note = 'done', ''
                 self.showers.remove(sid)
                 return
+        if self._is_carry_key(st.key) and st.mode == 'require':
+            st.status, st.note = 'done', ''
+            self.showers.remove(sid)
+            return
         if st.status == 'queued':
             st.attempts += 1
             st.status = 'pending'
@@ -787,13 +797,9 @@ class Runner:
         if blk is None or not sch.block_carry_over(blk):
             return False
         # Forced ('require') carry-over means "don't interrupt an ongoing forced activity at block end":
-        # - sleep / eat: ONLY continue if ALREADY running (already asleep or already eating/holding food;
-        #   NEVER walk to the fridge to grab new leftovers after the forced eat window ends!)
-        # - other tasks: ONLY continue if actively running/queued (never let a stuck 'waiting' task hijack next block)
+        # ONLY continue if ALREADY running when the window ends (NEVER carry over queued/waiting or start new outside window!)
         if st.mode == 'require':
-            if st.task in ('sleep', 'eat'):
-                return st.status == 'running'
-            return st.status in ('running', 'queued')
+            return st.status == 'running'
         # Autonomous ('suggest') carry-over: if the Sim missed a need-based activity (sleep/shower/eat)
         # and their Energy/Hygiene/Hunger is already >= 80%, skip carrying it over!
         if sim is not None and st.task in ('sleep', 'shower', 'eat') and st.status not in ('running', 'queued'):
@@ -1041,7 +1047,6 @@ class Runner:
                 aff_nm = game.affordance_name(aff)
                 if tier >= 1 and (classify.is_leftovers_name(aff_nm) or self._is_grab_serving_name(aff_nm)):
                     st.grab_count = getattr(st, 'grab_count', 0) + 1
-                    self.note_eat_grab(sim.sim_id)
                 log.info('pushed eat: {} (tier {}) for {}'.format(
                     aff_nm, tier, game.sim_name(sim.sim_info)))
                 return True
@@ -1612,7 +1617,6 @@ class Runner:
             ]
             if held and getattr(st, 'eat_grab_ticks', 0) < 2:
                 st.eat_grab_ticks = getattr(st, 'eat_grab_ticks', 0) + 1
-                self.note_eat_grab(sim.sim_id)
                 obj, aff = held[0]
                 if self._push(sim, aff, obj):
                     st.status, st.note = 'queued', 'finishing held meal'
@@ -1631,10 +1635,8 @@ class Runner:
                 st.status, st.note = 'gave_up', 'could not eat grabbed leftovers'
                 return
             # If the Sim only finished a 'Grab' step (e.g. GrabServing / GrabLeftovers) and hasn't
-            # actually consumed food yet, wait briefly for Sims 4 to chain generic_consume_food,
-            # and keep the eat-grab grace window active so consume_food is NEVER blocked!
+            # actually consumed food yet, wait briefly for Sims 4 to chain generic_consume_food.
             if not getattr(st, 'ate_consume', False) and getattr(st, 'eat_grab_ticks', 0) < 4:
-                self.note_eat_grab(sim.sim_id)
                 st.eat_grab_ticks = getattr(st, 'eat_grab_ticks', 0) + 1
                 st.status = 'pending'
                 st.note = 'getting ready to eat'
@@ -1648,11 +1650,11 @@ class Runner:
                     return self._feed_toddler_idle(sim, st, give_up)
                 st.status = 'done'
                 return
-            # If a FORCED meal was interrupted before the Sim was actually fed (still < 70% full or canceled early),
-            # resume eating instead of falsely marking it done!
+            # Inside a FORCED eat window: ONLY resume if actually interrupted (canceled early) or severely unfed (< 45%);
+            # if they finished a full plate naturally, mark done instead of forcing a 2nd meal!
             pct_now = game.motive_percent(sim.sim_info, 'motive_Hunger')
             interrupted = bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
-            if st.mode == 'require' and ((pct_now is not None and pct_now < 0.70) or (interrupted and (pct_now is None or pct_now < NEED_FULL))):
+            if st.mode == 'require' and ((interrupted and (pct_now is None or pct_now < NEED_FULL)) or (pct_now is not None and pct_now < 0.45)):
                 st.status, st.note = 'pending', 'resuming interrupted meal'
                 st.si = None
                 st.ate_consume = False
@@ -1704,6 +1706,9 @@ class Runner:
         st.status, st.note = 'waiting', 'no way to feed the toddler'
 
     def _handle_homework_idle(self, sim, st, was_active, give_up):
+        if self._is_carry_key(st.key) and st.mode == 'require':
+            st.status, st.note = 'done', ''
+            return
         if was_active:
             if st.status != 'running':
                 st.attempts += 1
@@ -1769,6 +1774,9 @@ class Runner:
                 st.si = running[0]
             return
         if st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
+            return
+        if self._is_carry_key(st.key) and st.mode == 'require':
+            st.status, st.note = 'done', ''
             return
         was_active = st.status in ('running', 'queued')
         info = sim.sim_info
@@ -1853,11 +1861,8 @@ class Runner:
                 st.si = running[0]
                 if st.task == 'eat':
                     cur_eat_nm = game.affordance_name(getattr(running[0], 'affordance', None)).lower()
-                    if any(w in cur_eat_nm for w in ('grab', 'leftover')):
-                        self.note_eat_grab(sim.sim_id)
                     if any(w in cur_eat_nm for w in ('consume', 'food_eat', 'eat_active', 'eat_passive')):
                         st.ate_consume = True
-                        self.note_eat_grab(sim.sim_id)
                 if st.task == 'sleep':
                     cur_aff = getattr(running[0], 'affordance', None)
                     cur_name = game.affordance_name(cur_aff)
@@ -1868,10 +1873,10 @@ class Runner:
                             # let energy fill naturally so the Sim chooses when to wake up on their own!
                             if not self._is_carry_key(st.key):
                                 game.keep_energy_below_full(sim)
-                        else:
+                        elif not self._is_carry_key(st.key):
                             self._maybe_sleep_hunger_running(sim, st, running)
             return
-        if st.task == 'sleep' and st.mode == 'suggest':
+        if st.task == 'sleep' and st.mode == 'suggest' and not self._is_carry_key(st.key):
             if self._maybe_sleep_hunger_idle(sim, st):
                 return
         was_active = st.status in ('running', 'queued')

@@ -319,15 +319,18 @@ def is_non_bed_nap(name):
 
 
 def is_posture_or_routing(name):
-    """True for internal Sims 4 posture/routing/stand/carry/sleep transitions that must stay allowed during required sleep."""
+    """True for internal Sims 4 posture/routing/stand/putdown/sleep transitions that must stay allowed during required sleep."""
     low = (name or '').lower()
     if not low:
         return True
-    return any(w in low for w in (
-        'stand', 'posture', 'gohere', 'go_here', 'terrain-go', 'route', 'carry',
-        'putdown', 'put_down', 'idle', 'wakeup', 'wake_up', 'getout', 'get_out',
-        'sleep', 'bed', 'crib', 'sit', 'elevator', 'stair', 'portal', 'door', 'ladder',
-    ))
+    if any(w in low for w in (
+        'stand', 'posture', 'gohere', 'go_here', 'terrain-go', 'route',
+        'carry_hold', 'putdown', 'put_down', 'idle', 'wakeup', 'wake_up', 'getout', 'get_out',
+        'sleep', 'bed', 'seating_sit', 'sim_sit', 'sit_passive', 'sit_active', 'posture_sit',
+        'elevator', 'stair', 'portal', 'door', 'ladder',
+    )):
+        return True
+    return False
 
 
 def is_leftovers_name(name):

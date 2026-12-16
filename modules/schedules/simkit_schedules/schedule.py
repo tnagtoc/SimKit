@@ -252,12 +252,15 @@ class Schedule:
                     if active_modes:
                         return 'require' not in active_modes
                     # 2) Otherwise follow the most recently started block of this task in the circular week
+                    # Use true start times (d * 1440 + b.start) rather than split week_intervals() so
+                    # Saturday overnight blocks do not inject a fake Sunday 00:00 start!
                     now_wm = (int(dow) % 7) * 1440 + int(minute)
                     best_dist = None
                     best_mode = None
                     for b in task_blocks:
                         bmode = self.block_mode(b)
-                        for s, _e in b.week_intervals():
+                        for d in b.days:
+                            s = int(d) * 1440 + int(b.start)
                             dist = (now_wm - s) % 10080
                             if best_dist is None or dist < best_dist or (dist == best_dist and bmode == 'require'):
                                 best_dist = dist
