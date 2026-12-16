@@ -55,8 +55,7 @@ def _extract_loc_info(loc_obj):
     return 0, ''
 
 
-def _script_file_of(cls):
-    """Return basename of the .ts4script archive if cls was loaded from a script inside Mods, else ''."""
+def _script_file_of_single(cls):
     try:
         mod_name = getattr(cls, '__module__', '') or ''
         if not mod_name or any(mod_name.startswith(p) for p in _SIMKIT_MODULES):
@@ -72,6 +71,28 @@ def _script_file_of(cls):
     except Exception:
         pass
     return ''
+
+
+def _script_file_of(cls):
+    """Return basename of the .ts4script archive that implements cls (walking the MRO, because XML-tuned
+    instances live in 'sims4.tuning.instances' while their behaviour comes from a scripted base class)."""
+    try:
+        for base in getattr(cls, '__mro__', None) or (cls,):
+            sf = _script_file_of_single(base)
+            if sf:
+                return sf
+    except Exception:
+        pass
+    return ''
+
+
+_SETTINGS_WORDS = ('setting', 'config', 'option', 'menu', 'preference', 'cheat', 'control')
+
+
+def _is_settings_like(cls_name):
+    """Internal tuning names are not localized, so this is language independent (only used for ordering)."""
+    low = (cls_name or '').lower()
+    return any(w in low for w in _SETTINGS_WORDS)
 
 
 def _is_simkit_aff(aff):
@@ -199,12 +220,97 @@ def _collect_target_sets():
     return sim_affs, comp_affs, mail_affs
 
 
+def _lookup_affordance(mgr, guid64):
+    aff = None
+    try:
+        aff = mgr.get(int(guid64))
+    except Exception:
+        aff = None
+    if aff is None:
+        try:
+            for t in mgr.types.values():
+                if int(getattr(t, 'guid64', 0) or 0) == int(guid64):
+                    return t
+        except Exception:
+            pass
+    return aff
+
+
+def _target_candidates(preferred='auto'):
+    asim = game.active_sim()
+    found = {'sim': asim}
+    for kind in ('computer', 'mailbox'):
+        try:
+            found[kind] = _find_lot_target(kind)
+        except Exception:
+            found[kind] = None
+    order = [preferred] if preferred in found else []
+    order += [k for k in ('sim', 'computer', 'mailbox') if k not in order]
+    return asim, [(k, found[k]) for k in order if found.get(k) is not None]
+
+
+def _available_on(aff, asim, targets):
+    """Return the target kind on which this interaction currently passes its tests ('' if none, None if unknown)."""
+    if asim is None:
+        return None
+    pot = getattr(aff, 'potential_interactions', None)
+    if not callable(pot):
+        return None
+    try:
+        ctx = game.make_context(asim)
+    except Exception:
+        return None
+    for kind, tgt in targets:
+        try:
+            for aop in pot(tgt, ctx):
+                if bool(aop.test(ctx)):
+                    return kind
+        except Exception:
+            continue
+    return ''
+
+
+def check_menus(check_id, guids, preferred=None):
+    """Live availability check of menu entries (so the panel only offers entries the game would accept now)."""
+    import services
+    import sims4.resources
+
+    mgr = services.get_instance_manager(sims4.resources.Types.INTERACTION)
+    out = {}
+    for g in guids or []:
+        try:
+            gid = int(g)
+        except Exception:
+            continue
+        aff = _lookup_affordance(mgr, gid) if mgr is not None else None
+        if aff is None:
+            out[str(gid)] = ''
+            continue
+        pref = (preferred or {}).get(str(gid), 'auto')
+        asim, targets = _target_candidates(pref)
+        res = _available_on(aff, asim, targets)
+        out[str(gid)] = 'unknown' if res is None else res
+    payload = {'id': str(check_id), 'updated_at': time.time(), 'available': out}
+    p = paths.menu_state_path()
+    tmp = p + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(payload, f, ensure_ascii=False)
+    os.replace(tmp, p)
+    return payload
+
+
 def scan_loaded_mod_menus(scan_id=''):
     """Dynamically scan all loaded third-party mod menus in the live Sims 4 process."""
     import services
     import sims4.resources
 
     sim_affs, comp_affs, mail_affs = _collect_target_sets()
+    try:
+        scan_sim, scan_targets = _target_candidates('auto')
+    except Exception:
+        scan_sim, scan_targets = None, []
+    present_kinds = set(k for k, _ in scan_targets)
+    have_target_sets = bool(sim_affs or comp_affs or mail_affs)
     mgr = services.get_instance_manager(sims4.resources.Types.INTERACTION)
     all_types = list(mgr.types.values()) if mgr is not None else []
 
@@ -232,8 +338,8 @@ def scan_loaded_mod_menus(scan_id=''):
                 continue
 
             is_imm = _is_immediate_si(aff)
-            # Keep real UI/menu interactions: ImmediateSuperInteraction OR belonging to a custom PieMenuCategory
-            if not is_imm and not has_custom_cat:
+            # Real settings/menu actions are ImmediateSuperInteractions (never Sim routing/gameplay animations)
+            if not is_imm:
                 continue
 
             # Exclude non-menu ambient/autonomous-only interactions without a display name
@@ -243,10 +349,12 @@ def scan_loaded_mod_menus(scan_id=''):
 
             cls_name = getattr(aff, '__name__', '') or ''
             low_nm = cls_name.lower()
-            # Filter out obvious internal/picker/pose-animation entries that are not settings/menu actions
-            if any(bad in low_nm for bad in ('_mixer', 'passive', 'continuation', 'placeholder', 'poseplayer_pose')):
+            # Filter out obvious internal/picker-continuation/debug entries that are not top-level menu actions
+            if any(bad in low_nm for bad in ('_mixer', 'passive', 'continuation', 'placeholder',
+                                             'poseplayer_pose', 'frompicker', '_debug_', 'debug_')):
                 continue
 
+            on_menu_target = (gid in sim_affs) or (gid in comp_affs) or (gid in mail_affs)
             if gid in comp_affs and gid not in sim_affs:
                 tgt_kind = 'computer'
             elif gid in mail_affs and gid not in sim_affs:
@@ -260,8 +368,26 @@ def scan_loaded_mod_menus(scan_id=''):
             else:
                 tgt_kind = 'auto'
 
+            settings_like = _is_settings_like(cls_name)
+            # Drop unattached internal/object/ground interactions when live target sets are available
+            if have_target_sets and not on_menu_target:
+                missing_lot_obj = (tgt_kind in ('computer', 'mailbox') and tgt_kind not in present_kinds)
+                if not (missing_lot_obj and settings_like):
+                    continue
+
+            avail = _available_on(aff, scan_sim, scan_targets)
+            if avail == '':
+                # Explicitly failed aop.test(ctx) on every available target -> conditional/internal action, skip!
+                missing_lot_obj = (tgt_kind in ('computer', 'mailbox') and tgt_kind not in present_kinds)
+                if not (missing_lot_obj and settings_like):
+                    continue
+            elif avail:
+                tgt_kind = avail
+
             seen_gids.add(gid)
             out.append({
+                'available': 'unknown' if avail is None else avail,
+                'settings_like': settings_like,
                 'guid64': gid,
                 'class_name': cls_name,
                 'module': getattr(aff, '__module__', '') or '',
@@ -316,16 +442,7 @@ def invoke_interaction(guid64, target_kind='auto'):
     if mgr is None:
         return False
 
-    aff = None
-    try:
-        aff = mgr.get(int(guid64))
-    except Exception:
-        aff = None
-    if aff is None:
-        for t in mgr.types.values():
-            if int(getattr(t, 'guid64', 0) or 0) == int(guid64):
-                aff = t
-                break
+    aff = _lookup_affordance(mgr, guid64)
     if aff is None:
         log.info('[mod_bridge] interaction guid64={} not found'.format(guid64))
         return False
@@ -360,8 +477,44 @@ def invoke_interaction(guid64, target_kind='auto'):
     return False
 
 
+def open_menu(session_id, guid64, target_kind='auto'):
+    """Open an imported Mod's menu entry with its dialogs mirrored into SimKit_Panel."""
+    from simkit_core import dialog_mirror
+    dialog_mirror.install()
+    dialog_mirror.begin_session(session_id, guid64)
+    ok = False
+    try:
+        ok = invoke_interaction(guid64, target_kind)
+    except Exception:
+        log.error('[mod_bridge] open_menu invoke raised')
+        ok = False
+    if not ok and dialog_mirror.session_active() and dialog_mirror._session.get('dialog') is None:
+        dialog_mirror.finish_session('error', 'invoke_failed')
+    return ok
+
+
+_last_fast_poll = 0.0
+
+
+def poll_fast():
+    """Called every Zone.update: while a mirrored dialog session is open, react to panel answers within ~0.1s."""
+    global _last_fast_poll
+    try:
+        from simkit_core import dialog_mirror
+    except Exception:
+        return
+    if not dialog_mirror.session_active():
+        return
+    now = time.monotonic()
+    if now - _last_fast_poll < 0.1:
+        return
+    _last_fast_poll = now
+    poll_commands()
+    dialog_mirror.tick()
+
+
 def poll_commands():
-    """Poll SimKit_cmd.json once per second (even while paused) to execute scan/invoke commands."""
+    """Poll SimKit_cmd.json (even while paused) to execute scan/invoke/dialog commands."""
     global _last_cmd_id
     p = paths.cmd_path()
     if not os.path.exists(p):
@@ -395,5 +548,23 @@ def poll_commands():
             gid = cmd.get('guid64')
             if gid is not None:
                 invoke_interaction(gid, cmd.get('target_kind', 'auto'))
+        elif action == 'menu_open':
+            gid = cmd.get('guid64')
+            if gid is not None:
+                open_menu(cmd.get('session') or cid, gid, cmd.get('target_kind', 'auto'))
+        elif action == 'dialog_respond':
+            from simkit_core import dialog_mirror
+            dialog_mirror.respond(cmd.get('session'), cmd.get('seq'), cmd.get('button'),
+                                  cmd.get('picks'), cmd.get('inputs'))
+        elif action == 'dialog_close':
+            from simkit_core import dialog_mirror
+            dialog_mirror.close(cmd.get('session'))
+        elif action == 'check_menus':
+            check_menus(cid, cmd.get('guids') or [], cmd.get('preferred') or {})
+        try:
+            from simkit_core import dialog_mirror
+            dialog_mirror.tick()
+        except Exception:
+            pass
     except Exception:
         log.error('[mod_bridge] command {} failed'.format(action))

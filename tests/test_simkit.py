@@ -1199,6 +1199,192 @@ def run_tests():
         r25._push = o_push25
         r25._start_sleep = o_start_sleep25
 
+    # 26. Live UiDialog / UiObjectPicker Mirroring (dialog_mirror) tests:
+    from simkit_core import dialog_mirror
+
+    orig_dlg_path = paths.dialog_path
+    tmp_dlg = os.path.join(tempfile.gettempdir(), 'SimKit_dialog_test.json')
+
+    class _FakePbField:
+        def __init__(self, name):
+            self.name = name
+
+    class _FakePbMsg:
+        def __init__(self, items):
+            self._items = items
+        def ListFields(self):
+            return [(_FakePbField(k), v) for k, v in self._items.items()]
+
+    class _FakeLoc:
+        def __init__(self, h, tokens=()):
+            self.hash = h
+            self.tokens = tokens
+
+    class _FakeRow:
+        def __init__(self, oid, nh, dh, selected=False, enabled=True):
+            self.option_id = oid
+            self.name = _FakeLoc(nh)
+            self.row_description = _FakeLoc(dh)
+            self.is_selected = selected
+            self.is_enable = enabled
+
+    class _FakeNotificationDialog:
+        def build_msg(self):
+            return _FakePbMsg({'text': _FakeLoc(0x99990001)})
+
+    class _FakeTextInputDialog:
+        def __init__(self, on_done):
+            self._on_done = on_done
+            self.inputs_received = {}
+            self.responded_with = None
+            self.text_inputs = {'val': True}
+        def build_msg(self):
+            return _FakePbMsg({
+                'title': _FakeLoc(0x22220001),
+                'text_input': [_FakePbMsg({'text_input_name': 'val', 'title': _FakeLoc(0x22220002), 'max_value': 100})],
+                'choice_responses': [
+                    _FakePbMsg({'choice_id': 1, 'text': _FakeLoc(0x22220003)}),
+                    _FakePbMsg({'choice_id': 2, 'text': _FakeLoc(0x22220004)}),
+                ],
+            })
+        def on_text_input(self, name, val):
+            self.inputs_received[name] = val
+        def respond(self, rid):
+            self.responded_with = rid
+            if self._on_done:
+                self._on_done(rid, self.inputs_received)
+
+    class _FakePickerDialog:
+        def __init__(self, rows, on_done):
+            self.picker_rows = rows
+            self.max_selectable = 1
+            self.min_selectable = 1
+            self.picked = None
+            self._on_done = on_done
+        def build_msg(self):
+            return _FakePbMsg({'title': _FakeLoc(0x11110001), 'text': _FakeLoc(0x11110002)})
+        def pick_results(self, picked_results):
+            self.picked = list(picked_results)
+        def respond(self, rid):
+            if self._on_done:
+                self._on_done(rid, self.picked)
+
+    try:
+        paths.dialog_path = lambda: tmp_dlg
+        # Outside a session, nothing is captured
+        assert dialog_mirror.capture(_FakePickerDialog([], None)) is False
+
+        # Start a session -> picker captured -> user selects row 1 -> opens sub-menu text_input -> user submits '42'
+        sub_done = []
+        sub_dlg = _FakeTextInputDialog(lambda rid, inps: sub_done.append((rid, dict(inps))))
+        picker_done = []
+
+        def _on_picker(rid, picked):
+            picker_done.append((rid, picked))
+            dialog_mirror.capture(sub_dlg)
+
+        p_dlg = _FakePickerDialog([
+            _FakeRow(10, 0xAAAA0001, 0xBBBB0001, selected=False),
+            _FakeRow(20, 0xAAAA0002, 0xBBBB0002, selected=True),
+        ], _on_picker)
+
+        dialog_mirror.begin_session('sess1', 0x9000000000000002)
+        assert dialog_mirror.capture(p_dlg) is True
+        # Notifications are NOT swallowed, but recorded in notes
+        assert dialog_mirror.capture(_FakeNotificationDialog()) is False
+
+        with open(tmp_dlg, 'r', encoding='utf-8') as f:
+            snap_d = json.load(f)
+        assert snap_d['state'] == 'dialog' and snap_d['dialog']['kind'] == 'picker', snap_d
+        assert len(snap_d['dialog']['rows']) == 2 and snap_d['dialog']['rows'][1]['selected'] is True
+        assert len(snap_d['notes']) == 1 and snap_d['notes'][0]['h'] == 0x99990001
+
+        seq1 = snap_d['seq']
+        assert dialog_mirror.respond('sess1', seq1, picks=[1]) is True
+        assert picker_done == [(dialog_mirror.ok_id(), [20])], picker_done
+
+        # Sub-dialog (text_input) should now be active!
+        with open(tmp_dlg, 'r', encoding='utf-8') as f:
+            snap_d2 = json.load(f)
+        assert snap_d2['state'] == 'dialog' and snap_d2['dialog']['kind'] == 'text_input', snap_d2
+        seq2 = snap_d2['seq']
+        assert dialog_mirror.respond('sess1', seq2, button=1, inputs={'val': '42'}) is True
+        assert sub_done == [(1, {'val': '42'})], sub_done
+
+        # Close session cleanly
+        dialog_mirror.close('sess1')
+        assert dialog_mirror.session_active() is False
+    finally:
+        dialog_mirror._session = None
+        paths.dialog_path = orig_dlg_path
+        if os.path.exists(tmp_dlg):
+            os.remove(tmp_dlg)
+
+    # 27. Scanner filtering: drops conditional failing interactions & unattached internal picker actions:
+    class _FakeAop:
+        def __init__(self, ok):
+            self._ok = ok
+        def test(self, ctx):
+            return self._ok
+
+    aff_good_settings = type('MyMod_Main_Settings_Menu', (ImmediateSuperInteraction,), {
+        'guid64': 0x9000000000000010,
+        'display_name': types.SimpleNamespace(hash=0x10101010),
+        'pie_menu_category': cat_root,
+        'allow_user_directed': True,
+        'debug': False,
+        'potential_interactions': classmethod(lambda cls, tgt, ctx: [_FakeAop(True)]),
+    })
+    aff_cond_fail = type('MyMod_Conditional_Burglar', (ImmediateSuperInteraction,), {
+        'guid64': 0x9000000000000011,
+        'display_name': types.SimpleNamespace(hash=0x10101011),
+        'pie_menu_category': cat_root,
+        'allow_user_directed': True,
+        'debug': False,
+        'potential_interactions': classmethod(lambda cls, tgt, ctx: [_FakeAop(False)]),
+    })
+    aff_internal_picker = type('MyMod_Settings_FromPicker_Internal', (ImmediateSuperInteraction,), {
+        'guid64': 0x9000000000000012,
+        'display_name': types.SimpleNamespace(hash=0x10101012),
+        'pie_menu_category': cat_root,
+        'allow_user_directed': True,
+        'debug': False,
+        'potential_interactions': classmethod(lambda cls, tgt, ctx: [_FakeAop(True)]),
+    })
+    aff_unattached = type('MyMod_Unattached_Ground_Action', (ImmediateSuperInteraction,), {
+        'guid64': 0x9000000000000013,
+        'display_name': types.SimpleNamespace(hash=0x10101013),
+        'pie_menu_category': cat_root,
+        'allow_user_directed': True,
+        'debug': False,
+        'potential_interactions': classmethod(lambda cls, tgt, ctx: [_FakeAop(True)]),
+    })
+
+    orig_obj_affs27 = game.object_affordances
+    orig_lot27 = game.lot_objects
+    try:
+        fake_imgr27 = types.SimpleNamespace(
+            types={1: aff_good_settings, 2: aff_cond_fail, 3: aff_internal_picker, 4: aff_unattached},
+        )
+        srv_mod.get_instance_manager = lambda t: fake_imgr27 if t == res_mod.Types.INTERACTION else (orig_get_im(t) if orig_get_im else None)
+        paths.mod_menus_path = lambda: tmp_mm
+        game.active_sim = lambda: fake_sim
+        game.lot_objects = lambda: []
+        game.object_affordances = lambda obj, ctx: [aff_good_settings, aff_cond_fail, aff_internal_picker]
+
+        res27 = mod_bridge.scan_loaded_mod_menus(scan_id='filt27')
+        assert res27['count'] == 1, res27
+        assert res27['interactions'][0]['guid64'] == 0x9000000000000010
+        assert res27['interactions'][0]['settings_like'] is True
+    finally:
+        if os.path.exists(tmp_mm):
+            os.remove(tmp_mm)
+        srv_mod.get_instance_manager = orig_get_im
+        paths.mod_menus_path = orig_mm_path
+        game.active_sim = orig_act_sim
+        game.object_affordances = orig_obj_affs27
+        game.lot_objects = orig_lot27
+
     print('ALL SIMKIT TESTS PASSED!')
 
 

@@ -83,6 +83,11 @@ def on_game_update():
     if HOTKEY.poll():
         external_ui.open_panel()
     external_ui.poll_background()
+    try:
+        from simkit_core import mod_bridge
+        mod_bridge.poll_fast()
+    except Exception:
+        game.warn_once('mod_bridge_fast', 'mod_bridge fast poll failed')
 
 
 def install():

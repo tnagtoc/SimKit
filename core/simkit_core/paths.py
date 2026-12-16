@@ -38,6 +38,16 @@ def mod_menus_path():
     return os.path.join(mod_dir(), 'SimKit_mod_menus.json')
 
 
+def dialog_path():
+    """Live mirrored third-party Mod dialog (written by SimKit_Core, rendered by SimKit_Panel)."""
+    return os.path.join(mod_dir(), 'SimKit_dialog.json')
+
+
+def menu_state_path():
+    """Live availability of imported third-party Mod menu entries."""
+    return os.path.join(mod_dir(), 'SimKit_menu_state.json')
+
+
 def log_path():
     return os.path.join(mod_dir(), 'SimKit_log.txt')
 

@@ -16,6 +16,186 @@ namespace SimKitPanel
         private const uint STBL_TYPE = 0x220557DA;
         private const ushort COMP_NONE = 0x0000;
         private const ushort COMP_ZLIB = 0x5A42;
+        private const ushort COMP_REFPACK = 0xFFFF;
+
+        /// <summary>EA RefPack ("internal" 0xFFFF) decompression, used by the game's own Strings_*.package.</summary>
+        public static byte[] RefPackDecompress(byte[] src)
+        {
+            try
+            {
+                if (src == null || src.Length < 5 || src[1] != 0xFB) return null;
+                int flags = src[0];
+                bool big = (flags & 0x80) != 0;
+                int pos = 2;
+                int sizeLen = big ? 4 : 3;
+                if ((flags & 0x01) != 0) pos += sizeLen; // optional compressed size
+                long outSize = 0;
+                for (int i = 0; i < sizeLen; i++) outSize = (outSize << 8) | src[pos++];
+                if (outSize <= 0 || outSize > 256L * 1024 * 1024) return null;
+                var dst = new byte[outSize];
+                int o = 0;
+                while (pos < src.Length)
+                {
+                    int b0 = src[pos++];
+                    int plain, copy = 0, offset = 0;
+                    bool stop = false;
+                    if (b0 < 0x80)
+                    {
+                        int b1 = src[pos++];
+                        plain = b0 & 0x03;
+                        copy = ((b0 & 0x1C) >> 2) + 3;
+                        offset = ((b0 & 0x60) << 3) + b1 + 1;
+                    }
+                    else if (b0 < 0xC0)
+                    {
+                        int b1 = src[pos++], b2 = src[pos++];
+                        plain = (b1 & 0xC0) >> 6;
+                        copy = (b0 & 0x3F) + 4;
+                        offset = ((b1 & 0x3F) << 8) + b2 + 1;
+                    }
+                    else if (b0 < 0xE0)
+                    {
+                        int b1 = src[pos++], b2 = src[pos++], b3 = src[pos++];
+                        plain = b0 & 0x03;
+                        copy = ((b0 & 0x0C) << 6) + b3 + 5;
+                        offset = ((b0 & 0x10) << 12) + (b1 << 8) + b2 + 1;
+                    }
+                    else if (b0 < 0xFC)
+                    {
+                        plain = ((b0 & 0x1F) << 2) + 4;
+                    }
+                    else
+                    {
+                        plain = b0 & 0x03;
+                        stop = true;
+                    }
+                    if (o + plain > dst.Length || pos + plain > src.Length) return null;
+                    Buffer.BlockCopy(src, pos, dst, o, plain);
+                    pos += plain;
+                    o += plain;
+                    if (copy > 0)
+                    {
+                        int from = o - offset;
+                        if (from < 0 || o + copy > dst.Length) return null;
+                        for (int i = 0; i < copy; i++) dst[o++] = dst[from + i];
+                    }
+                    if (stop) break;
+                }
+                return dst;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Read the decompressed STBL bytes of the given language from a package (used for the game's own
+        /// Strings_XXX.package, which is far too large to turn into a full dictionary eagerly).
+        /// </summary>
+        public static byte[] ReadRawStbl(string pkgPath, byte wantLang)
+        {
+            try
+            {
+                using (var fs = new FileStream(pkgPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var br = new BinaryReader(fs))
+                {
+                    if (fs.Length < 96) return null;
+                    byte[] magic = br.ReadBytes(4);
+                    if (magic[0] != 'D' || magic[1] != 'B' || magic[2] != 'P' || magic[3] != 'F') return null;
+                    fs.Position = 36;
+                    uint indexCount = br.ReadUInt32();
+                    uint idxOff32 = br.ReadUInt32();
+                    fs.Position = 64;
+                    ulong idxOff64 = br.ReadUInt64();
+                    long idxOff = idxOff32 != 0 ? (long)idxOff32 : (long)idxOff64;
+                    if (idxOff <= 0 || idxOff >= fs.Length || indexCount == 0 || indexCount > 200000) return null;
+                    fs.Position = idxOff;
+                    uint flags = br.ReadUInt32();
+                    bool hasConstType = (flags & 1) != 0, hasConstGroup = (flags & 2) != 0, hasConstInstHi = (flags & 4) != 0;
+                    uint constType = hasConstType ? br.ReadUInt32() : 0;
+                    if (hasConstGroup) br.ReadUInt32();
+                    uint constInstHi = hasConstInstHi ? br.ReadUInt32() : 0;
+                    for (uint i = 0; i < indexCount; i++)
+                    {
+                        uint rType = hasConstType ? constType : br.ReadUInt32();
+                        if (!hasConstGroup) br.ReadUInt32();
+                        uint instHi = hasConstInstHi ? constInstHi : br.ReadUInt32();
+                        br.ReadUInt32();
+                        uint resOff = br.ReadUInt32();
+                        uint fsizeRaw = br.ReadUInt32();
+                        br.ReadUInt32();
+                        ushort compType = br.ReadUInt16();
+                        br.ReadUInt16();
+                        if (rType != STBL_TYPE) continue;
+                        if ((byte)((instHi >> 24) & 0xFF) != wantLang) continue;
+                        int fsize = (int)(fsizeRaw & 0x7FFFFFFF);
+                        if (fsize <= 0 || resOff + fsize > fs.Length) continue;
+                        long keep = fs.Position;
+                        fs.Position = resOff;
+                        byte[] raw = br.ReadBytes(fsize);
+                        fs.Position = keep;
+                        byte[] data = DecompressIfNeeded(raw, compType);
+                        if (data != null && data.Length > 21 && data[0] == 'S' && data[1] == 'T' && data[2] == 'B' && data[3] == 'L')
+                            return data;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>Index an STBL blob: hash -> byte offset of the length field.</summary>
+        public static Dictionary<uint, int> IndexStbl(byte[] data)
+        {
+            var idx = new Dictionary<uint, int>();
+            if (data == null || data.Length < 21) return idx;
+            ulong count = BitConverter.ToUInt64(data, 7);
+            int pos = 21;
+            for (ulong i = 0; i < count; i++)
+            {
+                if (pos + 7 > data.Length) break;
+                uint hash = BitConverter.ToUInt32(data, pos);
+                int lenPos = pos + 5;
+                ushort slen = BitConverter.ToUInt16(data, lenPos);
+                if (lenPos + 2 + slen > data.Length) break;
+                if (slen > 0) idx[hash] = lenPos;
+                pos = lenPos + 2 + slen;
+            }
+            return idx;
+        }
+
+        public static string ReadIndexed(byte[] data, int lenPos)
+        {
+            ushort slen = BitConverter.ToUInt16(data, lenPos);
+            return Encoding.UTF8.GetString(data, lenPos + 2, slen);
+        }
+
+        public static string LangFileCode(byte lang)
+        {
+            switch (lang)
+            {
+                case 0x00: return "ENG_US";
+                case 0x01: return "CHS_CN";
+                case 0x02: return "CHT_CN";
+                case 0x03: return "CZE_CZ";
+                case 0x04: return "DAN_DK";
+                case 0x05: return "DUT_NL";
+                case 0x06: return "FIN_FI";
+                case 0x07: return "FRE_FR";
+                case 0x08: return "GER_DE";
+                case 0x0B: return "ITA_IT";
+                case 0x0C: return "JPN_JP";
+                case 0x0D: return "KOR_KR";
+                case 0x0E: return "NOR_NO";
+                case 0x0F: return "POL_PL";
+                case 0x11: return "POR_BR";
+                case 0x12: return "RUS_RU";
+                case 0x13: return "SPA_ES";
+                case 0x15: return "SWE_SE";
+            }
+            return null;
+        }
 
         /// <summary>Map a locale code (e.g. "zh_cn", "zh_tw", "en_us", "ja_jp", "ko_kr") to Sims 4 STBL language byte.</summary>
         public static byte LocaleToStblByte(string locale)
@@ -149,6 +329,7 @@ namespace SimKitPanel
         private static byte[] DecompressIfNeeded(byte[] raw, ushort compType)
         {
             if (compType == COMP_NONE) return raw;
+            if (compType == COMP_REFPACK) return RefPackDecompress(raw);
             if (compType == COMP_ZLIB)
             {
                 if (raw.Length <= 2) return null;

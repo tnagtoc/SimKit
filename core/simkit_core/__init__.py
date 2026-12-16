@@ -7,6 +7,11 @@ try:
     from simkit_core.injector import inject_method
 
     pie_hook.install_hook()
+    try:
+        from simkit_core import dialog_mirror
+        dialog_mirror.install()
+    except Exception:
+        log.error('SimKit dialog mirror hook failed')
 
     @inject_method(Zone, 'on_loading_screen_animation_finished')
     def _on_zone_loaded(original, self, *args, **kwargs):

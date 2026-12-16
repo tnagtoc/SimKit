@@ -550,13 +550,14 @@ namespace SimKitPanel
                 if (extMeta == null) { NavigateTo("store"); return; }
                 string ename = JsonHelper.GetStr(extMeta, "name", eid);
                 string epath = JsonHelper.GetStr(extMeta, "path");
+                string plang = JsonHelper.GetStr(_mgr.Hub, "language", "auto");
                 _pageHost.Content = new ExternalModMenuView(this, _modDir, eid, ename, epath, IsGameLiveConnected, () =>
                 {
                     _mgr.RemoveLocalModFromPanel(eid);
                     ShowToast("已将「" + ename + "」移出 SimKit 面板");
                     RebuildRail();
                     NavigateTo("store");
-                }, ShowToast);
+                }, ShowToast, plang);
             }
             else if (key.StartsWith("mod:"))
             {

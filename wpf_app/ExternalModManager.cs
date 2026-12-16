@@ -18,6 +18,8 @@ namespace SimKitPanel
         public string RootCategory;  // Top-level in-game menu category
         public string TargetKind;    // "sim", "computer", "mailbox", "auto"
         public bool IsImmediate;
+        public bool SettingsLike;
+        public string Available;
         public string ClassName;
     }
 
@@ -160,6 +162,8 @@ namespace SimKitPanel
                             RootCategory = JsonHelper.GetStr(mmd, "root_category"),
                             TargetKind = JsonHelper.GetStr(mmd, "target_kind", "auto"),
                             IsImmediate = JsonHelper.GetBool(mmd, "is_immediate"),
+                            SettingsLike = JsonHelper.GetBool(mmd, "settings_like"),
+                            Available = JsonHelper.GetStr(mmd, "available", "unknown"),
                             ClassName = JsonHelper.GetStr(mmd, "class_name")
                         });
                     }
@@ -190,6 +194,8 @@ namespace SimKitPanel
                         { "root_category", mi.RootCategory },
                         { "target_kind", mi.TargetKind },
                         { "is_immediate", mi.IsImmediate },
+                        { "settings_like", mi.SettingsLike },
+                        { "available", mi.Available ?? "unknown" },
                         { "class_name", mi.ClassName }
                     });
                 }
@@ -313,7 +319,11 @@ namespace SimKitPanel
                     foreach (string sn in sf.ScriptNames)
                         if (!byScript.ContainsKey(sn)) byScript[sn] = sf;
                     foreach (uint h in sf.OwnedHashes)
-                        if (!byHash.ContainsKey(h)) byHash[h] = sf;
+                    {
+                        ScannedFolder prev;
+                        if (!byHash.TryGetValue(h, out prev) || (sf.Info.ScriptCount > 0 && prev.Info.ScriptCount == 0))
+                            byHash[h] = sf;
+                    }
                 }
 
                 // Loose top-level .package / .ts4script files
@@ -351,7 +361,11 @@ namespace SimKitPanel
                     {
                         StblReader.ReadPackageStbls(file, langPriority, globalStbl, globalRank, sf.OwnedHashes);
                         foreach (uint h in sf.OwnedHashes)
-                            if (!byHash.ContainsKey(h)) byHash[h] = sf;
+                        {
+                            ScannedFolder prev;
+                            if (!byHash.TryGetValue(h, out prev) || (sf.Info.ScriptCount > 0 && prev.Info.ScriptCount == 0))
+                                byHash[h] = sf;
+                        }
                     }
                     folders.Add(sf);
                 }
@@ -375,19 +389,21 @@ namespace SimKitPanel
                 string scriptFile = JsonHelper.GetStr(d, "script_file");
                 string targetKind = JsonHelper.GetStr(d, "target_kind", "auto");
                 bool isImm = JsonHelper.GetBool(d, "is_immediate");
+                bool settingsLike = JsonHelper.GetBool(d, "settings_like");
+                string available = JsonHelper.GetStr(d, "available", "unknown");
 
                 string resolvedLabel = ResolveHash(nameHash, nameRaw, globalStbl);
                 if (string.IsNullOrEmpty(resolvedLabel))
                     continue; // Skip unreadable entries without localized text
 
                 var catNames = new List<string>();
-                uint firstCatHash = 0;
+                var catHashes = new List<uint>();
                 foreach (var co in JsonHelper.EnsureList(d, "cat_chain"))
                 {
                     var cd = co as Dictionary<string, object>;
                     if (cd == null) continue;
                     uint ch = (uint)(JsonHelper.GetLongNullable(cd, "hash") ?? 0);
-                    if (firstCatHash == 0 && ch != 0) firstCatHash = ch;
+                    if (ch != 0) catHashes.Add(ch);
                     string craw = JsonHelper.GetStr(cd, "raw");
                     string cLabel = ResolveHash(ch, craw, globalStbl);
                     if (!string.IsNullOrEmpty(cLabel))
@@ -406,8 +422,29 @@ namespace SimKitPanel
                     byScript.TryGetValue(scriptFile, out owner);
                 if (owner == null && nameHash != 0)
                     byHash.TryGetValue(nameHash, out owner);
-                if (owner == null && firstCatHash != 0)
-                    byHash.TryGetValue(firstCatHash, out owner);
+                if (owner == null)
+                {
+                    foreach (uint ch in catHashes)
+                    {
+                        if (byHash.TryGetValue(ch, out owner)) break;
+                    }
+                }
+                if (owner == null && !string.IsNullOrEmpty(clsName))
+                {
+                    string normCls = Regex.Replace(clsName.ToLowerInvariant(), @"[^a-z0-9]", "");
+                    if (normCls.Length >= 5)
+                    {
+                        foreach (var kv in byScript)
+                        {
+                            string stem = Regex.Replace(Path.GetFileNameWithoutExtension(kv.Key).ToLowerInvariant(), @"[^a-z0-9]", "");
+                            if (stem.Length >= 5 && normCls.Contains(stem))
+                            {
+                                owner = kv.Value;
+                                break;
+                            }
+                        }
+                    }
+                }
 
                 LocalModInfo targetMod;
                 if (owner != null)
@@ -447,6 +484,8 @@ namespace SimKitPanel
                     RootCategory = rootCat,
                     TargetKind = targetKind,
                     IsImmediate = isImm,
+                    SettingsLike = settingsLike,
+                    Available = available,
                     ClassName = clsName
                 });
             }
@@ -455,7 +494,8 @@ namespace SimKitPanel
             foreach (var m in allMods)
             {
                 m.Menus = m.Menus
-                    .OrderBy(x => x.Category, StringComparer.CurrentCultureIgnoreCase)
+                    .OrderByDescending(x => x.SettingsLike)
+                    .ThenBy(x => x.Category, StringComparer.CurrentCultureIgnoreCase)
                     .ThenBy(x => x.Label, StringComparer.CurrentCultureIgnoreCase)
                     .ToList();
             }
