@@ -197,7 +197,7 @@ def build_catalog_and_deploy():
         inst_entry = dict(meta)
         inst_entry['files'] = files_in_mod
         installed_modules[mid] = inst_entry
-        built_module_files.append((script_path, script_name))
+        built_module_files.append((mid, script_path, script_name))
 
     catalog = {
         'suite_version': SUITE_VERSION,
@@ -234,6 +234,21 @@ def build_catalog_and_deploy():
             json.dump(catalog, f, indent=2, ensure_ascii=False)
     print('  generated catalog.json with SHA-256 hashes')
 
+    # Basic release edition: only Core + Panel + Schedules preinstalled; other modules (e.g. baby_care)
+    # stay in the online Module Center for users to install on demand.
+    starter_module_ids = {'schedules'}
+    release_installed_modules = {
+        mid: entry for mid, entry in installed_modules.items() if mid in starter_module_ids
+    }
+    release_installed_manifest = {
+        'core_version': SUITE_VERSION,
+        'panel_version': SUITE_VERSION,
+        'modules': release_installed_modules,
+    }
+    release_inst_tmp = os.path.join(DIST_DIR, 'SimKit_installed_release.json')
+    with open(release_inst_tmp, 'w', encoding='utf-8') as f:
+        json.dump(release_installed_manifest, f, indent=2, ensure_ascii=False)
+
     installed_manifest = {
         'core_version': SUITE_VERSION,
         'panel_version': SUITE_VERSION,
@@ -243,22 +258,31 @@ def build_catalog_and_deploy():
     with open(inst_tmp, 'w', encoding='utf-8') as f:
         json.dump(installed_manifest, f, indent=2, ensure_ascii=False)
 
-    # Starter pack zip (users unzip straight into Mods\)
+    # Starter pack zip (Basic Edition: users unzip straight into Mods\)
     release_zip = os.path.join(DIST_DIR, 'SimKit_Release.zip')
+    release_files = [
+        (core_ts4, 'SimKit_Core.ts4script'),
+        (core_pkg_dst, 'SimKit_Core.package'),
+        (panel_exe, 'SimKit_Panel.exe'),
+        (release_inst_tmp, 'SimKit_installed.json'),
+        (os.path.join(PROJ, 'README.md'), 'README.txt'),
+    ] + [(src, name) for mid, src, name in built_module_files if mid in starter_module_ids]
+
+    with zipfile.ZipFile(release_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for src, dst_name in release_files:
+            zf.write(src, 'SimKit/' + dst_name)
+    shutil.copy2(release_zip, os.path.join(REPO_DIST, 'SimKit_Release.zip'))
+    print('  built SimKit_Release.zip (Basic Edition): {:,} bytes ({:.1f} KB)'.format(
+        os.path.getsize(release_zip), os.path.getsize(release_zip) / 1024.0))
+
+    # Local dev deploy keeps all built modules in Mods\SimKit
     starter_files = [
         (core_ts4, 'SimKit_Core.ts4script'),
         (core_pkg_dst, 'SimKit_Core.package'),
         (panel_exe, 'SimKit_Panel.exe'),
         (inst_tmp, 'SimKit_installed.json'),
         (os.path.join(PROJ, 'README.md'), 'README.txt'),
-    ] + built_module_files
-
-    with zipfile.ZipFile(release_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
-        for src, dst_name in starter_files:
-            zf.write(src, 'SimKit/' + dst_name)
-    shutil.copy2(release_zip, os.path.join(REPO_DIST, 'SimKit_Release.zip'))
-    print('  built SimKit_Release.zip: {:,} bytes ({:.1f} KB)'.format(
-        os.path.getsize(release_zip), os.path.getsize(release_zip) / 1024.0))
+    ] + [(src, name) for _, src, name in built_module_files]
 
     # Deploy cleanly to Mods\SimKit: NEVER overwrite live .ts4script/.package while Sims 4 is running!
     os.makedirs(MODS_TARGET, exist_ok=True)
