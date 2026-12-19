@@ -24,6 +24,8 @@ namespace SimKitPanel
         public Dictionary<string, object> RemoteCatalog { get; private set; }
         public string LastCatalogError { get; private set; }
         public string LastCatalogSource { get; private set; }
+        // module id -> total downloads of module_<id>.zip across all GitHub Releases (null until fetched)
+        public Dictionary<string, long> ModuleDownloadCounts { get; private set; }
 
         public ModuleManager(string modDir)
         {
@@ -386,6 +388,47 @@ namespace SimKitPanel
                 }
                 LastCatalogError = string.Join("\n", errs);
                 return false;
+            });
+        }
+
+        // Sums the GitHub download_count of each module_<id>.zip asset over all releases.
+        // Failure (offline, rate limit, API blocked) is silent: previous counts are kept and cards just show no count.
+        public Task FetchDownloadCountsAsync()
+        {
+            return Task.Run(() =>
+            {
+                try
+                {
+                    string apiUrl = AppMeta.RepoUrl.Replace("https://github.com/", "https://api.github.com/repos/") + "/releases?per_page=100";
+                    string txt = Encoding.UTF8.GetString(DownloadBytes(apiUrl));
+                    var releases = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 10485760 }
+                        .DeserializeObject(txt) as object[];
+                    if (releases == null) return;
+
+                    var counts = new Dictionary<string, long>();
+                    foreach (var r in releases)
+                    {
+                        var rel = r as Dictionary<string, object>;
+                        if (rel == null || !rel.ContainsKey("assets")) continue;
+                        var assets = rel["assets"] as object[];
+                        if (assets == null) continue;
+                        foreach (var a in assets)
+                        {
+                            var asset = a as Dictionary<string, object>;
+                            if (asset == null) continue;
+                            string name = JsonHelper.GetStr(asset, "name");
+                            if (!name.StartsWith("module_", StringComparison.OrdinalIgnoreCase) ||
+                                !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+                            string id = name.Substring(7, name.Length - 11);
+                            long n = JsonHelper.GetLongNullable(asset, "download_count") ?? 0;
+                            counts[id] = (counts.ContainsKey(id) ? counts[id] : 0) + n;
+                        }
+                    }
+                    ModuleDownloadCounts = counts;
+                }
+                catch
+                {
+                }
             });
         }
 

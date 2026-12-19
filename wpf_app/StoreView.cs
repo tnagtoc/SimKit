@@ -297,6 +297,7 @@ namespace SimKitPanel
             _checkBtn.IsEnabled = false;
             _checkBtn.Content = "正在连接更新源...";
             _statusLine.Text = "正在从 GitHub / 镜像源拉取 catalog.json ...";
+            var countsTask = _mgr.FetchDownloadCountsAsync();
             bool ok = await _mgr.FetchCatalogAsync();
             _checkBtn.IsEnabled = true;
             _checkBtn.Content = "检查在线更新";
@@ -315,6 +316,11 @@ namespace SimKitPanel
             }
             Render();
             _onModulesChanged();
+
+            // Download counts come from a separate GitHub API request; a slow or blocked API never delays the update check.
+            await countsTask;
+            if (_mgr.ModuleDownloadCounts != null)
+                Render();
         }
 
         private void ImportOfflineZip()
@@ -565,6 +571,8 @@ namespace SimKitPanel
                     r1.Children.Add(MakePill("● 游戏中运行", Theme.SuccessBg, Theme.SuccessFg));
                 if (hasUpdate)
                     r1.Children.Add(MakePill("NEW v" + remoteVer, Theme.ForcedBg, Theme.ForcedFg));
+                if (_mgr.ModuleDownloadCounts != null && _mgr.ModuleDownloadCounts.ContainsKey(id))
+                    r1.Children.Add(MakePill("下载 " + _mgr.ModuleDownloadCounts[id].ToString("N0") + " 次", Theme.GlassWell, Theme.InkSecondary));
                 info.Children.Add(r1);
 
                 string desc = JsonHelper.GetStr(remote ?? local, "description", "");
