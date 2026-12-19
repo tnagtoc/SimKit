@@ -103,6 +103,14 @@ namespace SimKitPanel
                     ut.Tick += async (s3, e3) => { ut.Stop(); await RunAutoUpdateAsync(); };
                     ut.Start();
                 }
+
+                // Load module download counts on startup so they show without clicking "检查在线更新"
+                if (!smokeTest)
+                {
+                    var dt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+                    dt.Tick += async (s4, e4) => { dt.Stop(); await RefreshDownloadCountsAsync(); };
+                    dt.Start();
+                }
             };
 
             KeyDown += (s, e) => { if (e.Key == Key.Escape) Close(); };
@@ -617,6 +625,16 @@ namespace SimKitPanel
                     RebuildRail();
                     if (_activePageKey == "store") _storeView.Render();
                 }
+            }
+            catch { }
+        }
+
+        private async System.Threading.Tasks.Task RefreshDownloadCountsAsync()
+        {
+            try
+            {
+                await _mgr.FetchDownloadCountsAsync();
+                if (_mgr.ModuleDownloadCounts != null && _activePageKey == "store") _storeView.Render();
             }
             catch { }
         }
