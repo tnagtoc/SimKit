@@ -7,7 +7,7 @@
   - `schedules`（模拟人日程表）：24 小时可视化日程时间轴、强制吃饭（分层找现成食物/冰箱剩菜）、关闭自主做饭时彻底禁止偷吃优格等一切速食。
 
 ## 玩家安装方法（开箱即用，无需 Python）
-1. 前往 [Releases](https://github.com/tnagtoc/SimKit/releases) 下载 `SimKit_Release.zip`。
+1. 前往 [Releases](https://github.com/tnagtoc/SimKit/releases) 下载 `SimKit_Release.zip`（含日程表模块）；想要不预装任何模块的纯净版，下载 `SimKit_Clean.zip`（只有核心引擎和面板，模块之后在面板的「模块中心」里按需安装）。
 2. 将压缩包内的 `SimKit` 文件夹解压到：
    `文档\Electronic Arts\The Sims 4\Mods\`
 3. 在游戏「游戏选项 → 其他」中勾选「启用自定义内容和模组」与「允许脚本模组」，重启游戏。

@@ -267,6 +267,23 @@ def build_catalog():
     print('  built SimKit_Release.zip (Basic Edition): {:,} bytes ({:.1f} KB)'.format(
         os.path.getsize(release_zip), os.path.getsize(release_zip) / 1024.0))
 
+    # Clean edition: Core + Panel only, no modules preinstalled (install them from the panel's Module Center).
+    clean_inst_tmp = os.path.join(DIST_DIR, 'SimKit_installed_clean.json')
+    with open(clean_inst_tmp, 'w', encoding='utf-8') as f:
+        json.dump({'core_version': SUITE_VERSION, 'panel_version': SUITE_VERSION, 'modules': {}},
+                  f, indent=2, ensure_ascii=False)
+    clean_zip = os.path.join(REPO_DIST, 'SimKit_Clean.zip')
+    with zipfile.ZipFile(clean_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for src, dst_name in [
+            (core_ts4, 'SimKit_Core.ts4script'),
+            (core_pkg_dst, 'SimKit_Core.package'),
+            (panel_exe, 'SimKit_Panel.exe'),
+            (clean_inst_tmp, 'SimKit_installed.json'),
+            (os.path.join(PROJ, 'README.md'), 'README.txt'),
+        ]:
+            zf.write(src, 'SimKit/' + dst_name)
+    print('  built SimKit_Clean.zip (Core + Panel, no modules): {:,} bytes'.format(os.path.getsize(clean_zip)))
+
 
 def check_versions():
     """Stop the build when the version numbers disagree (they must all match the release tag)."""
