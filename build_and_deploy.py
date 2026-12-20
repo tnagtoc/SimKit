@@ -17,8 +17,8 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.3.0'
-PANEL_CHANGELOG = 'v1.3.0：新增通用的模拟人选择器（模块设置可直接选人）；新增「挚爱」模块页面；新增可置顶的迷你面板（标题栏「迷你面板」按钮），以进度条显示挚爱值，仅在操控挚爱者时出现。'
+SUITE_VERSION = '1.3.1'
+PANEL_CHANGELOG = 'v1.3.1：忠诚伴侣（原挚爱）设置页上的文字改由模组自带，以后改名或改说明只需更新模组。'
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 

@@ -203,7 +203,7 @@ namespace SimKitPanel
             _miniBtn = UiFactory.MakeButton("迷你面板", Theme.GlassGhostBtn, Theme.InkSecondary, false, 11, 5, Theme.BorderSoft, null, 16, 14);
             _miniBtn.FontSize = 11.5;
             _miniBtn.Margin = new Thickness(0, 0, 6, 0);
-            _miniBtn.ToolTip = "在屏幕最上层显示一个小窗口（如挚爱值）；没有可显示的内容时自动隐藏";
+            _miniBtn.ToolTip = "在屏幕最上层显示一个小窗口，显示模块提供的实时数值；没有可显示的内容时自动隐藏";
             _miniBtn.Click += (s, e) => ToggleMiniPanel();
             var minBtn = UiFactory.MakeButton("─", Theme.GlassGhostBtn, Theme.InkSecondary, true, 10, 5, Theme.BorderSoft, null, 16, 12);
             minBtn.FontSize = 11; minBtn.Margin = new Thickness(0, 0, 5, 0); minBtn.Click += (s, e) => WindowState = WindowState.Minimized;
@@ -611,6 +611,7 @@ namespace SimKitPanel
                 }
                 else if (uiType == "builtin_devoted" || id == "devoted")
                 {
+                    _devotedView.SetMeta(modMeta);
                     _devotedView.RefreshAll();
                     _pageHost.Content = _devotedView;
                 }
