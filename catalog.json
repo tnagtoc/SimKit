@@ -1,25 +1,25 @@
 {
-  "suite_version": "1.0.1",
+  "suite_version": "1.0.2",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
-    "version": "1.0.1",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.1/SimKit_Panel.exe",
-    "sha256": "dd932a75db7a8baad649fe3105d98b4fae89011eb720558e61c554acc047dcf7",
-    "size": 748544,
-    "changelog": "v1.0.1：模块中心显示每个模块的下载次数。"
+    "version": "1.0.2",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.2/SimKit_Panel.exe",
+    "sha256": "2fc8c55793c5cc3c3dfe4d9ebb72015529df4aa105d01bdbfc78b915fbcd0ac6",
+    "size": 749568,
+    "changelog": "v1.0.2：添加/编辑活动时段弹窗中，开始和结束时间选择框现在会显示所选时间。"
   },
   "core": {
-    "version": "1.0.1",
-    "changelog": "v1.0.1：防止把模拟人塞进有人正在睡的床；睡眠时段结束后可靠地叫醒模拟人。",
+    "version": "1.0.2",
+    "changelog": "v1.0.2：无功能变化，随套件版本号更新。",
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.1/SimKit_Core.ts4script",
-        "sha256": "0ac65cda3c78305960be94bc2ee849965c01ea9bc4e41697ae7769afdd7aad02"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.2/SimKit_Core.ts4script",
+        "sha256": "2f583846fa27ae48c83f312551958c1537ba2193bef4d51d5225f108ac3a8802"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.1/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.2/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -92,9 +92,9 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.1/module_baby_care.zip",
-      "sha256": "b73a0b9089da3625fb64eeba9d3c5618da91098ed042e87ddf9aeb0fe1cac89c",
-      "size": 13920
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.2/module_baby_care.zip",
+      "sha256": "a3eaa4fdb918a4751ca2b79bb5115d0276118d568ddaebf6cd660566fd04bde0",
+      "size": 13921
     },
     {
       "id": "schedules",
@@ -110,9 +110,9 @@
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.1/module_schedules.zip",
-      "sha256": "3fbdb2f0bec24a459e65b87f25d8271c61a11a4276ea1803aa71c03b99637686",
-      "size": 80982
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.0.2/module_schedules.zip",
+      "sha256": "060057763cdc8795a1244ce9d2716a7f942d8320ff1960d04e58df1eb2d11e8f",
+      "size": 80987
     }
   ]
 }
