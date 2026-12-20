@@ -279,6 +279,16 @@ def is_autonomous_or_quick_cook_name(name):
     ))
 
 
+def is_autonomous_cook_start(affordance):
+    """True for the game's own "decide to cook by myself" interactions (StartCraftingAutonomously and its
+    subclasses), whatever their tuning name is (e.g. a hot pot / oden / pizza start without 'autonomously')."""
+    try:
+        from crafting.crafting_interactions import StartCraftingAutonomouslySuperInteraction
+        return isinstance(affordance, type) and issubclass(affordance, StartCraftingAutonomouslySuperInteraction)
+    except Exception:
+        return False
+
+
 def is_cooking_continuation(affordance, name=None):
     """True for mid-process cooking steps (chopping, stirring, frying, baking, resuming) rather than autonomous starts."""
     nm = (name if name is not None else getattr(affordance, '__name__', '')) or ''

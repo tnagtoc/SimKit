@@ -79,6 +79,8 @@ def _player_cooking_handoff_active(sim, affordance, instance=None):
     name = game.affordance_name(affordance)
     if classify.is_autonomous_or_quick_cook_name(name) or classify.is_quick_meal(affordance, name):
         return False
+    if classify.is_autonomous_cook_start(affordance):
+        return False
     has_cp = instance is not None and getattr(instance, 'crafting_process', None) is not None
     is_cont = has_cp or classify.is_cooking_continuation(affordance, name)
     is_trig = is_cont or classify.is_manual_cook_trigger(affordance, name)

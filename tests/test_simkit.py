@@ -1550,6 +1550,44 @@ def run_tests():
         assert 'cook' in ab28.categories(make_aff('Oden_Make'))
         assert 'cook' not in ab28.categories(make_aff('hotpot_GrabServing'))
 
+        # Cooking autonomy off: regular meals, pancakes, pizza, hot pot and oden started by the Sim are all cooking,
+        # and an autonomous start is never let through as "the player is cooking" (whatever its tuning name)
+        m_craft = types.ModuleType('crafting')
+        m_ci = types.ModuleType('crafting.crafting_interactions')
+
+        class StartCraftingMixin:
+            pass
+
+        class StartCraftingAutonomouslySuperInteraction(StartCraftingMixin):
+            pass
+        m_ci.StartCraftingMixin = StartCraftingMixin
+        m_ci.StartCraftingAutonomouslySuperInteraction = StartCraftingAutonomouslySuperInteraction
+        saved_mods = {k: sys.modules.get(k) for k in ('crafting', 'crafting.crafting_interactions')}
+        sys.modules['crafting'] = m_craft
+        sys.modules['crafting.crafting_interactions'] = m_ci
+        try:
+            def auto_cook(name, recipe):
+                rec = types.SimpleNamespace(__name__=recipe, recipe_tags=())
+                return type(name, (StartCraftingAutonomouslySuperInteraction,), {'recipes': (rec,)})
+            starts = [auto_cook('fridge_Cook_Group', 'recipe_Food_MacAndCheese'),
+                      auto_cook('fridge_Cook_Pancakes', 'recipe_Food_Pancakes'),
+                      auto_cook('pizzaOven_Start', 'recipe_Food_Pizza_Cheese'),
+                      auto_cook('hotPotTable_Start', 'recipe_HotPot_Spicy'),
+                      auto_cook('odenPot_Start', 'recipe_Oden_Classic')]
+            sim_c = mk_sim(1009)
+            for aff_c in starts:
+                assert 'cook' in ab28.categories(aff_c), aff_c.__name__
+                r28.note_player_cook(1009)          # the player just cooked something
+                assert not ab28._player_cooking_handoff_active(sim_c, aff_c), aff_c.__name__
+            # a player's own cooking step right after picking a recipe is still allowed
+            assert ab28._player_cooking_handoff_active(sim_c, make_aff('stove_Cook_Pancakes'))
+        finally:
+            for k, v in saved_mods.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+
         # University: homework of the class that meets soonest comes first
         aff_hw = make_aff('homework_DoHomework')
         hw_art = FakeObj(3001, 'univHomework_ArtHistory', [aff_hw])
