@@ -112,6 +112,8 @@ def _compile_tree_to_ts4script(src_dir, out_ts4, bundle_ctypes=False):
     if bundle_ctypes:
         # The game's Python has no ctypes; bundle the standard library one, compiled by this Python 3.7.
         ctypes_src = os.path.join(sys.prefix, 'Lib', 'ctypes')
+        if not os.path.isfile(os.path.join(ctypes_src, '__init__.py')):
+            raise RuntimeError('ctypes not found at ' + ctypes_src)
         for root, dirs, files in os.walk(ctypes_src):
             dirs[:] = [d for d in dirs if d not in ('test', 'macholib', '__pycache__')]
             for fn in sorted(files):
