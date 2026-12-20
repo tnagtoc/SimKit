@@ -9,6 +9,7 @@ PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PROJ, 'core'))
 sys.path.insert(0, os.path.join(PROJ, 'modules', 'schedules'))
 sys.path.insert(0, os.path.join(PROJ, 'modules', 'baby_care'))
+sys.path.insert(0, os.path.join(PROJ, 'modules', 'homework_faster'))
 
 
 def _install_game_stubs():
@@ -1563,6 +1564,82 @@ def run_tests():
         for k, v in saved28.items():
             setattr(game, k, v)
         ab28._runner = o_ab_runner
+
+    # 29. Finish Homework Faster: extra progress = (speed - 1) x the game's own progress, only while doing homework
+    from simkit_homework_faster import speed as hwf, config as hwf_cfg
+    assert hwf_cfg.clamp_speed(0) == 1.0 and hwf_cfg.clamp_speed(9) == 5.0
+    assert hwf_cfg.clamp_speed('2.3') == 2.5 and hwf_cfg.clamp_speed(2.2) == 2.0 and hwf_cfg.clamp_speed('x') == 1.0
+
+    class HwStat:
+        def __init__(self, tname, v):
+            self.stat_type = type(tname, (), {})
+            self.v = v
+
+        def get_value(self):
+            return self.v
+
+    class HwTracker:
+        def __init__(self, stats):
+            self.stats = stats
+
+        def __iter__(self):
+            return iter(self.stats)
+
+        def add_value(self, stype, amt):
+            for st in self.stats:
+                if st.stat_type is stype:
+                    st.v = min(100.0, st.v + amt)
+
+    prog = HwStat('statistic_Homework_Progress', 10.0)
+    other = HwStat('commodity_Dirtiness', 5.0)
+    HwObj = type('object_Homework_Child', (), {})
+    hw_obj = HwObj()
+    hw_obj.id = 4001
+    hw_obj.statistic_tracker = HwTracker([prog, other])
+    hw_obj.commodity_tracker = None
+    hw_sim = types.SimpleNamespace(sim_id=77, sim_info=types.SimpleNamespace(first_name='K', last_name='Id'))
+    hw_si = types.SimpleNamespace(affordance=make_aff('homework_DoHomework'), target=hw_obj)
+    saved29 = {k: getattr(game, k) for k in ('instanced_sims', 'sim_interactions', 'carried_objects', 'inventory_objects')}
+    try:
+        doing = {'on': True}
+        game.instanced_sims = lambda: [hw_sim]
+        game.sim_interactions = lambda sim: [(hw_si, True)] if doing['on'] else []
+        game.carried_objects = lambda sim: []
+        game.inventory_objects = lambda sim: []
+        r29 = hwf.HomeworkFasterRunner()
+        hwf_cfg._cfg = {'speed': 3.0}
+        r29.tick()                      # first look: baseline only
+        assert prog.v == 10.0
+        prog.v += 2.0; other.v += 1.0   # the game adds 2 progress in one minute
+        r29.tick()
+        assert abs(prog.v - 16.0) < 1e-9, prog.v   # +2 from the game, +4 extra at 3x
+        assert other.v == 6.0           # unrelated statistics are never touched
+        prog.v += 2.0
+        r29.tick()
+        assert abs(prog.v - 22.0) < 1e-9, prog.v   # our own extra is not boosted again
+        # Not doing homework -> no extra progress, and a fresh baseline when they start again
+        doing['on'] = False
+        prog.v += 5.0
+        r29.tick()
+        assert prog.v == 27.0
+        doing['on'] = True
+        r29.tick()
+        assert prog.v == 27.0
+        # 1x changes nothing
+        hwf_cfg._cfg = {'speed': 1.0}
+        prog.v += 2.0
+        r29.tick()
+        assert prog.v == 29.0
+        # Never past the maximum
+        hwf_cfg._cfg = {'speed': 5.0}
+        prog.v = 95.0
+        r29.tick()
+        prog.v += 3.0
+        r29.tick()
+        assert prog.v == 100.0
+    finally:
+        for k, v in saved29.items():
+            setattr(game, k, v)
 
     print('ALL SIMKIT TESTS PASSED!')
 

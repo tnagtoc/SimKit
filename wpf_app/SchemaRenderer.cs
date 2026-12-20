@@ -172,6 +172,54 @@ namespace SimKitPanel
                 };
                 return cb;
             }
+            if (type == "slider")
+            {
+                double min = JsonHelper.GetDouble(item, "min", 0);
+                double max = JsonHelper.GetDouble(item, "max", 10);
+                double step = JsonHelper.GetDouble(item, "step", 1);
+                if (step <= 0) step = 1;
+                if (max < min) max = min;
+                string suffix = JsonHelper.GetStr(item, "suffix");
+                double def = JsonHelper.GetDouble(item, "default", min);
+                double cur = _cfg.ContainsKey(key) ? JsonHelper.GetDouble(_cfg, key, def) : def;
+                cur = Math.Max(min, Math.Min(max, min + Math.Round((cur - min) / step) * step));
+                Func<double, string> fmt = v => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + suffix;
+
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var slider = new Slider
+                {
+                    Minimum = min, Maximum = max, Value = cur, Width = 180,
+                    TickFrequency = step, SmallChange = step, LargeChange = step * 2,
+                    IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center
+                };
+                var valText = new TextBlock
+                {
+                    Text = fmt(cur), FontFamily = UiFactory.MonoFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                    Foreground = AppMeta.Brush(Theme.PrimaryDark)
+                };
+                var valPill = new Border
+                {
+                    Background = AppMeta.Brush(Theme.TonalBg), CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(10, 2.5, 10, 2.5), Margin = new Thickness(10, 0, 0, 0),
+                    MinWidth = 52, VerticalAlignment = VerticalAlignment.Center, Child = valText
+                };
+                double saved = cur;
+                Action commit = () =>
+                {
+                    double v = Math.Round(slider.Value / step) * step;
+                    if (Math.Abs(v - saved) < 1e-9) return;
+                    saved = v;
+                    _cfg[key] = v;
+                    Save();
+                };
+                slider.ValueChanged += (s, e) => valText.Text = fmt(Math.Round(slider.Value / step) * step);
+                slider.PreviewMouseLeftButtonUp += (s, e) => commit();
+                slider.LostMouseCapture += (s, e) => commit();
+                slider.KeyUp += (s, e) => commit();
+                sp.Children.Add(slider);
+                sp.Children.Add(valPill);
+                return sp;
+            }
             if (type == "int" || type == "text")
             {
                 string def = item.ContainsKey("default") && item["default"] != null ? item["default"].ToString() : "";

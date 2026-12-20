@@ -1,0 +1,15 @@
+{
+  "id": "homework_faster",
+  "name": "更快地完成作业",
+  "version": "1.0.0",
+  "author": "tnagtoc",
+  "icon": "homework.png",
+  "ui_type": "schema",
+  "config_file": "SimKit_homework_faster_config.json",
+  "script_file": "SimKit_HomeworkFaster.ts4script",
+  "description": "模拟市民写作业的进度加快，可用滑块调节速度：1x 为游戏原速，最高 5x。中小学作业和大学作业都适用。",
+  "changelog": "v1.0.0：初始发布，作业速度 1x–5x 可调（每档 0.5x）。",
+  "schema": [
+    { "type": "slider", "key": "speed", "label": "作业速度", "default": 1, "min": 1, "max": 5, "step": 0.5, "suffix": "x", "desc": "1x 为游戏原速；例如 2x 表示作业进度涨得是原来的 2 倍，用一半时间完成。" }
+  ]
+}
