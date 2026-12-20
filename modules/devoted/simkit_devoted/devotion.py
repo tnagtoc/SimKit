@@ -94,7 +94,13 @@ class DevotedRunner:
             config.save_mini({'title': '忠诚伴侣', 'updated_at': time.time(), 'rows': []})
 
     def on_config_changed(self):
-        pass
+        """New or removed pairs take effect at once (also while the game is paused)."""
+        if self.alarm is None:
+            return
+        try:
+            self.tick()
+        except Exception:
+            log.error('[devoted] apply after settings change failed')
 
     def _on_alarm(self, _handle):
         try:

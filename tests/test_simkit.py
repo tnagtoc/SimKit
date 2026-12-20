@@ -1780,6 +1780,22 @@ def run_tests():
     finally:
         dv_cfg.save_mini, game.active_sim = saved_mini, saved_active
 
+    # 30b2. Settings saved by the panel are picked up even if the file did not exist when the game loaded
+    import tempfile as _tf
+    _d30 = _tf.mkdtemp()
+    _saved_cp = dv_cfg.config_path
+    try:
+        dv_cfg.config_path = lambda: os.path.join(_d30, 'SimKit_devoted_config.json')
+        dv_cfg.load()
+        assert dv_cfg.pairs() == [] and not dv_cfg.has_disk_changed()
+        with open(dv_cfg.config_path(), 'w', encoding='utf-8') as _f:
+            json.dump({'pairs': [{'devoted': {'id': 1, 'name': 'A'}, 'object': {'id': 2, 'name': 'B'}}]}, _f)
+        assert dv_cfg.has_disk_changed()
+        dv_cfg.load()
+        assert [(d['id'], o['id']) for d, o in dv_cfg.pairs()] == [(1, 2)] and not dv_cfg.has_disk_changed()
+    finally:
+        dv_cfg.config_path = _saved_cp
+
     # 30c. Settings-page rows under each pair: the loyalty meter (a bar) and the shared relationship
     vr = dv.view_rows({'devotion': 45.44, 'fri': 12.2, 'rom': 30.6}, 'A', 'B')
     assert vr[0]['percent'] == 45.4 and vr[0]['value'] == '45 / 100' and 'A 对 B' in vr[0]['label']

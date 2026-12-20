@@ -91,8 +91,9 @@ def pairs():
 
 
 def has_disk_changed():
+    """True when the settings file was written since the last load, including when it did not exist then."""
     mt = _disk_mtime()
-    return mt is not None and _mtime is not None and mt != _mtime
+    return mt is not None and mt != _mtime
 
 
 def load_state():

@@ -1,14 +1,14 @@
 {
   "id": "devoted",
   "name": "忠诚伴侣",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "tnagtoc",
   "icon": "devoted.png",
   "ui_type": "schema",
   "config_file": "SimKit_devoted_config.json",
   "script_file": "SimKit_Devoted.ts4script",
   "description": "可以指定一个模拟人对另一个模拟人忠诚，ta将单方面的永不背叛。",
-  "changelog": "v1.0.1：改名为「忠诚伴侣」，更新说明；设置页和图标改由模组自带，以后修改只需更新模组（需要面板 1.3.1）。\nv1.0.0：初始发布。",
+  "changelog": "v1.0.2：修复第一次在面板里添加忠诚后，要重新进入游戏才生效的问题；现在添加或取消忠诚会立即生效（暂停时也一样）。\nv1.0.1：改名为「忠诚伴侣」，更新说明；设置页和图标改由模组自带，以后修改只需更新模组（需要面板 1.3.1）。\nv1.0.0：初始发布。",
   "schema": [
     {
       "type": "note",
