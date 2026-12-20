@@ -292,6 +292,7 @@ namespace SimKitPanel
                               ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}'
                               Margin='10,5,28,5' VerticalAlignment='Center' HorizontalAlignment='Left'/>
             <TextBox x:Name='PART_EditableTextBox' Visibility='Hidden' IsReadOnly='{TemplateBinding IsReadOnly}'
+                     Foreground='{TemplateBinding Foreground}' FontFamily='{TemplateBinding FontFamily}' FontSize='{TemplateBinding FontSize}'
                      Background='Transparent' BorderThickness='0' Padding='9,5,26,5' VerticalContentAlignment='Center'/>
             <Popup x:Name='Popup' Placement='Bottom' IsOpen='{TemplateBinding IsDropDownOpen}'
                    AllowsTransparency='True' Focusable='False' PopupAnimation='Fade' VerticalOffset='4'>
@@ -304,6 +305,12 @@ namespace SimKitPanel
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
+            <!-- Editable combo boxes (e.g. start/end time) show their text in the text box; WPF never fills
+                 SelectionBoxItem for them, so without this the chosen value is invisible. -->
+            <Trigger Property='IsEditable' Value='True'>
+              <Setter TargetName='PART_EditableTextBox' Property='Visibility' Value='Visible'/>
+              <Setter TargetName='ContentSite' Property='Visibility' Value='Collapsed'/>
+            </Trigger>
             <Trigger Property='IsMouseOver' Value='True'>
               <Setter TargetName='bd' Property='Background' Value='#D8FFFFFF'/>
             </Trigger>
