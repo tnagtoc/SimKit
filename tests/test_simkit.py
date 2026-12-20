@@ -1834,6 +1834,29 @@ def run_tests():
     finally:
         dv_cfg.config_path = _saved_cp
 
+    # 30c2. Romance with anyone but the object of devotion goes to zero (no more romantic interests), friendship stays
+    class RomTracker:
+        def __init__(self, vals):
+            self.vals = vals
+
+        def target_sim_gen(self):
+            return iter(sorted({k[0] for k in self.vals}))
+
+        def get_relationship_score(self, other, track):
+            return self.vals.get((other, track))
+
+        def set_relationship_score(self, other, value, track):
+            self.vals[(other, track)] = value
+    saved_tracks = dv_rel._tracks
+    try:
+        dv_rel._tracks = lambda: ('fri', 'rom')
+        rt = RomTracker({(2, 'rom'): 40, (2, 'fri'): 30, (3, 'rom'): 25, (3, 'fri'): 50, (4, 'rom'): -10})
+        cleared = dv_rel.clear_romance_with_others(types.SimpleNamespace(relationship_tracker=rt), 2)
+        assert cleared == [3]
+        assert rt.vals == {(2, 'rom'): 40, (2, 'fri'): 30, (3, 'rom'): 0, (3, 'fri'): 50, (4, 'rom'): -10}
+    finally:
+        dv_rel._tracks = saved_tracks
+
     # 30d. Attraction (Lovestruck): a devoted Sim's attraction to others is kept at most neutral
     m_rel = sys.modules.get('relationships') or types.ModuleType('relationships')
     m_at = types.ModuleType('relationships.attraction_tuning')

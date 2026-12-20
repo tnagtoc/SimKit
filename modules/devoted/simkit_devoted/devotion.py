@@ -5,7 +5,9 @@
 - The devoted Sim's own feelings are a separate 忠诚值 (devotion, 0-100) kept here: it rises whenever the shared
   values between the two rise (romance fully, friendship by half) and never falls.
 - When a pair is set up, the devoted Sim ends every other romance (marriage, engagement, dating): those
-  relationships are reset to zero; leaving a spouse also brings guilt and sadness.
+  relationships are reset to zero; leaving a spouse also brings guilt and sadness. Romance with anyone but the
+  object of devotion is kept at zero, so nobody else stays a romantic interest, and Lovestruck attraction to others
+  is kept at most neutral.
 - When the object of devotion gets a new partner, is intimate with someone else or expects a child with someone
   else, the devoted Sim gets jealous and, a while later, urges them to end it. The player decides for a Sim in
   the active household; anyone else decides by chance, weighted by their own feelings.
@@ -139,6 +141,8 @@ class DevotedRunner:
                     self._keep_faithful(di, oi)
                 self._update_devotion(st, di, oi)
                 attraction.sweep(di.sim_id, oi.sim_id)
+                for other_id in rel.clear_romance_with_others(di, oi.sim_id):
+                    log.info('[devoted] romance between {} and {} reset to zero'.format(game.sim_name(di), other_id))
                 self._watch_object(st, di, oi, now)
                 self._run_urges(st, di, oi, now)
             st['devoted_name'] = d['name']

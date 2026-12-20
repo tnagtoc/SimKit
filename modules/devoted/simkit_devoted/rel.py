@@ -85,6 +85,25 @@ def romantic_partner_ids(info):
     return out
 
 
+def clear_romance_with_others(info, keep_id):
+    """Romance between this Sim and anyone but keep_id back to zero (friendship untouched), so nobody else stays a
+    romantic interest. Returns the ids that were cleared."""
+    cleared = []
+    try:
+        _fri, rom = _tracks()
+        tr = info.relationship_tracker
+        for other_id in list(tr.target_sim_gen()):
+            if other_id == keep_id:
+                continue
+            v = tr.get_relationship_score(other_id, rom)
+            if v is not None and float(v) > 0:
+                tr.set_relationship_score(other_id, 0, rom)
+                cleared.append(other_id)
+    except Exception:
+        game.warn_once('dv_clear_rom', '[devoted] could not clear romance with others')
+    return cleared
+
+
 def _find_bit(words):
     key = ('bit',) + tuple(words)
     if key in _bit_cache:
