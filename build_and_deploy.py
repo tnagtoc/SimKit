@@ -17,9 +17,9 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.0.1'
-PANEL_CHANGELOG = 'v1.0.1：模块中心显示每个模块的下载次数。'
-CORE_CHANGELOG = 'v1.0.1：防止把模拟人塞进有人正在睡的床；睡眠时段结束后可靠地叫醒模拟人。'
+SUITE_VERSION = '1.0.2'
+PANEL_CHANGELOG = 'v1.0.2：添加/编辑活动时段弹窗中，开始和结束时间选择框现在会显示所选时间。'
+CORE_CHANGELOG = 'v1.0.2：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 
 PROJ = os.path.dirname(os.path.abspath(__file__))
