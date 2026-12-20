@@ -17,8 +17,8 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.1.2'
-PANEL_CHANGELOG = 'v1.0.3：修复活动时段的时间下拉框，选中的时间会显示出来。'
+SUITE_VERSION = '1.2.0'
+PANEL_CHANGELOG = 'v1.2.0：运行日志不再在鼠标悬停或点击时变白；所有提示弹窗改为面板统一样式；模块设置页新增滑块、多选、时间选择和说明文字。'
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 

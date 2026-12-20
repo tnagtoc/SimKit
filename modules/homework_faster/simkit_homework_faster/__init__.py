@@ -3,7 +3,7 @@ from simkit_core import log, registry
 
 MODULE_ID = 'homework_faster'
 MODULE_NAME = '更快地完成作业'
-MODULE_VERSION = '1.0.1'
+MODULE_VERSION = '1.0.2'
 
 try:
     from simkit_homework_faster import config

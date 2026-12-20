@@ -806,7 +806,7 @@ namespace SimKitPanel
         private void DeleteSchedule()
         {
             var sch = SelectedSchedule(); if (sch == null) return;
-            if (MessageBox.Show(_owner, "确定删除「" + JsonHelper.GetStr(sch, "name") + "」？", "确认删除", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (SimKitMessage.Show(_owner, "确定删除「" + JsonHelper.GetStr(sch, "name") + "」？", "确认删除", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var list = JsonHelper.EnsureList(Cfg, "schedules"); list.Remove(sch);
             _selectedSid = list.Count > 0 && list[0] is Dictionary<string, object> ? (int?)JsonHelper.GetInt((Dictionary<string, object>)list[0], "id", 1) : null;
             SaveConfig("已删除"); RefreshAll();

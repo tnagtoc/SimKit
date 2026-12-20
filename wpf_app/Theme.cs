@@ -220,13 +220,22 @@ namespace SimKitPanel
             <ScrollViewer x:Name='PART_ContentHost' Margin='0' VerticalAlignment='Center'/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsKeyboardFocused' Value='True'>
+            <!-- Only editable boxes light up; read-only ones (e.g. the dark log) keep their own background. -->
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property='IsKeyboardFocused' Value='True'/>
+                <Condition Property='IsReadOnly' Value='False'/>
+              </MultiTrigger.Conditions>
               <Setter TargetName='bd' Property='Background' Value='#E6FFFFFF'/>
               <Setter TargetName='bd' Property='BorderBrush' Value='#F28CB6'/>
-            </Trigger>
-            <Trigger Property='IsMouseOver' Value='True'>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property='IsMouseOver' Value='True'/>
+                <Condition Property='IsReadOnly' Value='False'/>
+              </MultiTrigger.Conditions>
               <Setter TargetName='bd' Property='Background' Value='#D8FFFFFF'/>
-            </Trigger>
+            </MultiTrigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

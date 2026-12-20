@@ -130,6 +130,87 @@ namespace SimKitPanel
         }
     }
 
+    /// <summary>
+    /// Message pop-up in the panel's own frosted style. Same call shape and results as MessageBox.Show.
+    /// </summary>
+    public class SimKitMessage : Window
+    {
+        private MessageBoxResult _result;
+
+        public static MessageBoxResult Show(Window owner, string text, string caption,
+            MessageBoxButton buttons = MessageBoxButton.OK, MessageBoxImage image = MessageBoxImage.None)
+        {
+            var dlg = new SimKitMessage(owner, text, caption, buttons, image);
+            dlg.ShowDialog();
+            return dlg._result;
+        }
+
+        private SimKitMessage(Window owner, string text, string caption, MessageBoxButton buttons, MessageBoxImage image)
+        {
+            if (owner != null && owner.IsLoaded) Owner = owner;
+            bool yesNo = buttons == MessageBoxButton.YesNo || buttons == MessageBoxButton.YesNoCancel;
+            // Closing with ✕ or Esc counts as "No" / "Cancel", like dismissing the Windows box.
+            _result = buttons == MessageBoxButton.YesNoCancel ? MessageBoxResult.Cancel
+                : yesNo ? MessageBoxResult.No
+                : buttons == MessageBoxButton.OKCancel ? MessageBoxResult.Cancel : MessageBoxResult.OK;
+
+            var stack = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
+            var row = new DockPanel();
+            string glyph = null, bg = null, fg = null;
+            if (image == MessageBoxImage.Error || image == MessageBoxImage.Warning) { glyph = "!"; bg = Theme.DangerBg; fg = Theme.DangerFg; }
+            else if (image == MessageBoxImage.Question) { glyph = "?"; bg = Theme.TonalBg; fg = Theme.TonalFg; }
+            else if (image == MessageBoxImage.Information) { glyph = "i"; bg = Theme.TonalBg; fg = Theme.TonalFg; }
+            if (glyph != null)
+            {
+                var badge = new Border
+                {
+                    Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Background = AppMeta.Brush(bg),
+                    Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top,
+                    Child = new TextBlock
+                    {
+                        Text = glyph, FontFamily = UiFactory.MainFont, FontSize = 15, FontWeight = FontWeights.Bold,
+                        Foreground = AppMeta.Brush(fg), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                DockPanel.SetDock(badge, Dock.Left);
+                row.Children.Add(badge);
+            }
+            row.Children.Add(new TextBlock
+            {
+                Text = text ?? "", FontFamily = UiFactory.MainFont, FontSize = 13, TextWrapping = TextWrapping.Wrap,
+                Foreground = AppMeta.Brush(Theme.InkPrimary), VerticalAlignment = VerticalAlignment.Center, LineHeight = 20
+            });
+            stack.Children.Add(row);
+
+            var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+            Action<string, MessageBoxResult, bool> addBtn = (label, res, primary) =>
+            {
+                var b = primary
+                    ? UiFactory.MakeButton(label, Theme.Primary, "#FFFFFF", true, 20, 7, null, null, 16, 16)
+                    : UiFactory.MakeButton(label, Theme.GlassGhostBtn, Theme.InkSecondary, false, 16, 7, Theme.BorderCard, null, 16, 16);
+                b.Margin = new Thickness(8, 0, 0, 0);
+                if (primary) b.IsDefault = true;
+                b.Click += (s, e) => { _result = res; Close(); };
+                foot.Children.Add(b);
+            };
+            if (yesNo)
+            {
+                addBtn("否", MessageBoxResult.No, false);
+                if (buttons == MessageBoxButton.YesNoCancel) addBtn("取消", MessageBoxResult.Cancel, false);
+                addBtn("是", MessageBoxResult.Yes, true);
+            }
+            else
+            {
+                if (buttons == MessageBoxButton.OKCancel) addBtn("取消", MessageBoxResult.Cancel, false);
+                addBtn("确定", MessageBoxResult.OK, true);
+            }
+            stack.Children.Add(foot);
+
+            UiFactory.MakeModalShell(this, string.IsNullOrEmpty(caption) ? "SimKit" : caption, stack, 420);
+            if (Owner == null) WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+    }
+
     public class PromptDialog : Window
     {
         public string ResultText { get; private set; }
@@ -467,13 +548,13 @@ namespace SimKitPanel
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "时间格式错误", MessageBoxButton.OK, MessageBoxImage.Warning);
+                SimKitMessage.Show(this, ex.Message, "时间格式错误", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             var picked = new HashSet<int>(_dayChecks.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key));
             if (picked.Count == 0)
             {
-                MessageBox.Show(this, "请至少选择一天。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                SimKitMessage.Show(this, "请至少选择一天。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             var block = new Dictionary<string, object>

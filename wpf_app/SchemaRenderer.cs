@@ -96,6 +96,22 @@ namespace SimKitPanel
                         continue;
                     }
 
+                    if (type == "note")
+                    {
+                        string noteText = !string.IsNullOrEmpty(idesc) ? idesc : label;
+                        body.Children.Add(new Border
+                        {
+                            Background = AppMeta.Brush(Theme.TonalBg), CornerRadius = new CornerRadius(12),
+                            Padding = new Thickness(14, 9, 14, 9), Margin = new Thickness(0, 0, 0, 9),
+                            Child = new TextBlock
+                            {
+                                Text = noteText, FontFamily = UiFactory.MainFont, FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                                Foreground = AppMeta.Brush(Theme.TonalFg)
+                            }
+                        });
+                        continue;
+                    }
+
                     var card = new Border
                     {
                         Background = AppMeta.Brush(Theme.GlassSubCard), BorderBrush = AppMeta.Brush(Theme.BorderSubCard),
@@ -105,7 +121,9 @@ namespace SimKitPanel
                     var row = new DockPanel();
 
                     UIElement control = BuildControl(type, key, item);
-                    if (control != null)
+                    // A multi-select list can be wide, so it sits under the description instead of on the right.
+                    bool controlBelow = type == "multiselect";
+                    if (control != null && !controlBelow)
                     {
                         DockPanel.SetDock(control, Dock.Right);
                         row.Children.Add(control);
@@ -120,6 +138,12 @@ namespace SimKitPanel
                             Text = idesc, FontFamily = UiFactory.MainFont, FontSize = 11.5,
                             Foreground = AppMeta.Brush(Theme.InkSecondary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0)
                         });
+                    }
+                    if (control != null && controlBelow)
+                    {
+                        var fe = control as FrameworkElement;
+                        if (fe != null) fe.Margin = new Thickness(0, 8, 0, 0);
+                        info.Children.Add(control);
                     }
                     row.Children.Add(info);
                     card.Child = row;
@@ -171,6 +195,116 @@ namespace SimKitPanel
                     if (ci != null) { _cfg[key] = ci.Tag.ToString(); Save(); }
                 };
                 return cb;
+            }
+            if (type == "slider")
+            {
+                double min = JsonHelper.GetDouble(item, "min", 0);
+                double max = JsonHelper.GetDouble(item, "max", 10);
+                double step = JsonHelper.GetDouble(item, "step", 1);
+                if (step <= 0) step = 1;
+                if (max < min) max = min;
+                string suffix = JsonHelper.GetStr(item, "suffix");
+                double def = JsonHelper.GetDouble(item, "default", min);
+                double cur = _cfg.ContainsKey(key) ? JsonHelper.GetDouble(_cfg, key, def) : def;
+                Func<double, double> snap = v => Math.Max(min, Math.Min(max, min + Math.Round((v - min) / step) * step));
+                cur = snap(cur);
+                Func<double, string> fmt = v => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + suffix;
+
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var slider = new Slider
+                {
+                    Minimum = min, Maximum = max, Value = cur, Width = 180,
+                    TickFrequency = step, SmallChange = step, LargeChange = step * 2,
+                    IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center
+                };
+                var valText = new TextBlock
+                {
+                    Text = fmt(cur), FontFamily = UiFactory.MonoFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                    Foreground = AppMeta.Brush(Theme.PrimaryDark), HorizontalAlignment = HorizontalAlignment.Center
+                };
+                var valPill = new Border
+                {
+                    Background = AppMeta.Brush(Theme.TonalBg), CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(10, 2.5, 10, 2.5), Margin = new Thickness(10, 0, 0, 0),
+                    MinWidth = 52, VerticalAlignment = VerticalAlignment.Center, Child = valText
+                };
+                double saved = cur;
+                Action commit = () =>
+                {
+                    double v = snap(slider.Value);
+                    if (Math.Abs(v - saved) < 1e-9) return;
+                    saved = v;
+                    _cfg[key] = v;
+                    Save();
+                };
+                slider.ValueChanged += (s, e) => valText.Text = fmt(snap(slider.Value));
+                slider.PreviewMouseLeftButtonUp += (s, e) => commit();
+                slider.LostMouseCapture += (s, e) => commit();
+                slider.KeyUp += (s, e) => commit();
+                sp.Children.Add(slider);
+                sp.Children.Add(valPill);
+                return sp;
+            }
+            if (type == "multiselect")
+            {
+                var opts = JsonHelper.EnsureList(item, "options").OfType<Dictionary<string, object>>().ToList();
+                var chosen = new HashSet<string>();
+                if (_cfg.ContainsKey(key))
+                {
+                    var curList = _cfg[key] as System.Collections.IEnumerable;
+                    if (curList != null && !(_cfg[key] is string))
+                        foreach (var o in curList) if (o != null) chosen.Add(o.ToString());
+                }
+                else
+                {
+                    foreach (var o in JsonHelper.EnsureList(item, "default")) if (o != null) chosen.Add(o.ToString());
+                }
+                var wrap = new WrapPanel();
+                var boxes = new List<CheckBox>();
+                foreach (var opt in opts)
+                {
+                    string v = JsonHelper.GetStr(opt, "value");
+                    var cb = new CheckBox
+                    {
+                        Content = JsonHelper.GetStr(opt, "label", v), Tag = v, IsChecked = chosen.Contains(v),
+                        FontFamily = UiFactory.MainFont, FontSize = 12.5, Margin = new Thickness(0, 0, 14, 4)
+                    };
+                    boxes.Add(cb);
+                    wrap.Children.Add(cb);
+                }
+                RoutedEventHandler onChange = (s, e) =>
+                {
+                    _cfg[key] = boxes.Where(b => b.IsChecked == true).Select(b => (object)b.Tag.ToString()).ToList();
+                    Save();
+                };
+                foreach (var cb in boxes) { cb.Checked += onChange; cb.Unchecked += onChange; }
+                return wrap;
+            }
+            if (type == "time")
+            {
+                string def = JsonHelper.GetStr(item, "default", "00:00");
+                string cur = _cfg.ContainsKey(key) ? JsonHelper.GetStr(_cfg, key, def) : def;
+                var times = new List<string>();
+                for (int h = 0; h < 24; h++)
+                    for (int m = 0; m < 60; m += 15)
+                        times.Add(string.Format("{0:D2}:{1:D2}", h, m));
+                var tb = new ComboBox { IsEditable = true, Width = 110, ItemsSource = times, Text = cur, FontFamily = UiFactory.MonoFont, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+                string saved = cur;
+                Action commit = () =>
+                {
+                    string raw = tb.Text;
+                    int minutes;
+                    try { minutes = TimeDaysHelper.ParseTime(raw); }
+                    catch { tb.Text = saved; return; }
+                    string v = string.Format("{0:D2}:{1:D2}", minutes / 60, minutes % 60);
+                    if (v == saved) return;
+                    saved = v;
+                    _cfg[key] = v;
+                    Save();
+                };
+                tb.SelectionChanged += (s, e) => { if (tb.SelectedItem != null) { tb.Text = (string)tb.SelectedItem; commit(); } };
+                tb.LostKeyboardFocus += (s, e) => commit();
+                return tb;
             }
             if (type == "int" || type == "text")
             {

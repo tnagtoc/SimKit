@@ -268,7 +268,7 @@ namespace SimKitPanel
             if (_isScanning) return;
             if (!IsGameLive())
             {
-                MessageBox.Show(_owner, "请先打开《模拟人生 4》并进入生活模式，再点击扫描游戏内 Mod。", "需要进入游戏生活模式", MessageBoxButton.OK, MessageBoxImage.Information);
+                SimKitMessage.Show(_owner, "请先打开《模拟人生 4》并进入生活模式，再点击扫描游戏内 Mod。", "需要进入游戏生活模式", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             _isScanning = true;
@@ -282,7 +282,7 @@ namespace SimKitPanel
             }
             catch (Exception ex)
             {
-                MessageBox.Show(_owner, "扫描失败：\n" + ex.Message, "扫描本地 Mod", MessageBoxButton.OK, MessageBoxImage.Warning);
+                SimKitMessage.Show(_owner, "扫描失败：\n" + ex.Message, "扫描本地 Mod", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally
             {
@@ -334,13 +334,13 @@ namespace SimKitPanel
             try
             {
                 string msg = _mgr.ImportLocalZip(dlg.FileName);
-                MessageBox.Show(_owner, msg, "导入模块", MessageBoxButton.OK, MessageBoxImage.Information);
+                SimKitMessage.Show(_owner, msg, "导入模块", MessageBoxButton.OK, MessageBoxImage.Information);
                 Render();
                 _onModulesChanged();
             }
             catch (Exception ex)
             {
-                MessageBox.Show(_owner, "导入失败：\n" + ex.Message, "导入失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                SimKitMessage.Show(_owner, "导入失败：\n" + ex.Message, "导入失败", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -377,7 +377,7 @@ namespace SimKitPanel
                     applyBtn.Click += (s, e) =>
                     {
                         string msg = _mgr.ApplyPendingUpdatesIfSafe();
-                        if (!string.IsNullOrEmpty(msg)) MessageBox.Show(_owner, msg, "SimKit 更新", MessageBoxButton.OK, MessageBoxImage.Information);
+                        if (!string.IsNullOrEmpty(msg)) SimKitMessage.Show(_owner, msg, "SimKit 更新", MessageBoxButton.OK, MessageBoxImage.Information);
                         Render();
                         _onModulesChanged();
                     };
@@ -419,7 +419,7 @@ namespace SimKitPanel
                             catch (Exception ex)
                             {
                                 btn.IsEnabled = true; btn.Content = "一键更新面板";
-                                MessageBox.Show(_owner, "面板更新失败：\n" + ex.Message, "更新失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                                SimKitMessage.Show(_owner, "面板更新失败：\n" + ex.Message, "更新失败", MessageBoxButton.OK, MessageBoxImage.Error);
                             }
                         });
                     _bannersPanel.Children.Add(pb);
@@ -440,14 +440,14 @@ namespace SimKitPanel
                             try
                             {
                                 string msg = await _mgr.UpdateCoreAsync(coreSpec);
-                                MessageBox.Show(_owner, msg, "核心更新", MessageBoxButton.OK, MessageBoxImage.Information);
+                                SimKitMessage.Show(_owner, msg, "核心更新", MessageBoxButton.OK, MessageBoxImage.Information);
                                 Render();
                                 _onModulesChanged();
                             }
                             catch (Exception ex)
                             {
                                 btn.IsEnabled = true; btn.Content = "更新核心引擎";
-                                MessageBox.Show(_owner, "核心更新失败：\n" + ex.Message, "更新失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                                SimKitMessage.Show(_owner, "核心更新失败：\n" + ex.Message, "更新失败", MessageBoxButton.OK, MessageBoxImage.Error);
                             }
                         });
                     _bannersPanel.Children.Add(cb);
@@ -533,10 +533,10 @@ namespace SimKitPanel
                     var unBtn = UiFactory.MakeButton("卸载", Theme.DangerBg, Theme.DangerFg, false, 11, 6.5, Theme.DangerBorder, null, 16, 14);
                     unBtn.Click += (s, e) =>
                     {
-                        if (MessageBox.Show(_owner, "确定要卸载模块「" + JsonHelper.GetStr(display, "name", capId) + "」吗？（个人配置文件会保留）", "确认卸载", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                        if (SimKitMessage.Show(_owner, "确定要卸载模块「" + JsonHelper.GetStr(display, "name", capId) + "」吗？（个人配置文件会保留）", "确认卸载", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                             return;
                         string msg = _mgr.UninstallModule(capId);
-                        MessageBox.Show(_owner, msg, "卸载模块", MessageBoxButton.OK, MessageBoxImage.Information);
+                        SimKitMessage.Show(_owner, msg, "卸载模块", MessageBoxButton.OK, MessageBoxImage.Information);
                         Render();
                         _onModulesChanged();
                     };
@@ -832,12 +832,12 @@ namespace SimKitPanel
         {
             if (ModuleManager.IsSims4Running())
             {
-                MessageBox.Show(_owner, "检测到《模拟人生 4》正在运行，请先关闭游戏再删除本地 Mod，以免文件被占用或损坏存档。", "请先关闭游戏", MessageBoxButton.OK, MessageBoxImage.Warning);
+                SimKitMessage.Show(_owner, "检测到《模拟人生 4》正在运行，请先关闭游戏再删除本地 Mod，以免文件被占用或损坏存档。", "请先关闭游戏", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             string msg = string.Format("确定要删除本地 Mod「{0}」吗？\n\n路径：{1}\n大小：{2}\n\n（将安全移入 Windows 回收站，误删可在回收站还原）",
                 mod.Name, mod.FullPath, ExternalModManager.FormatBytes(mod.TotalSizeBytes));
-            if (MessageBox.Show(_owner, msg, "确认删除本地 Mod", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            if (SimKitMessage.Show(_owner, msg, "确认删除本地 Mod", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                 return;
 
             try
@@ -852,7 +852,7 @@ namespace SimKitPanel
             }
             catch (Exception ex)
             {
-                MessageBox.Show(_owner, "删除失败：\n" + ex.Message, "删除失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                SimKitMessage.Show(_owner, "删除失败：\n" + ex.Message, "删除失败", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -864,7 +864,7 @@ namespace SimKitPanel
             try
             {
                 string msg = await _mgr.InstallOrUpdateModuleAsync(remote);
-                MessageBox.Show(_owner, msg, "SimKit 模块管理", MessageBoxButton.OK, MessageBoxImage.Information);
+                SimKitMessage.Show(_owner, msg, "SimKit 模块管理", MessageBoxButton.OK, MessageBoxImage.Information);
                 Render();
                 _onModulesChanged();
             }
@@ -872,7 +872,7 @@ namespace SimKitPanel
             {
                 btn.IsEnabled = true;
                 btn.Content = orig;
-                MessageBox.Show(_owner, "操作失败：\n" + ex.Message, "下载或校验失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                SimKitMessage.Show(_owner, "操作失败：\n" + ex.Message, "下载或校验失败", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
