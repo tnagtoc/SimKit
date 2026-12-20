@@ -17,8 +17,8 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.1.0'
-PANEL_CHANGELOG = 'v1.1.0：模块设置页支持滑块；模块中心新增「更快地完成作业」。'
+SUITE_VERSION = '1.1.1'
+PANEL_CHANGELOG = 'v1.0.3：修复活动时段的时间下拉框，选中的时间会显示出来。'
 CORE_CHANGELOG = 'v1.1.0：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 
@@ -204,14 +204,14 @@ def build_catalog():
         'suite_version': SUITE_VERSION,
         'repo': 'https://github.com/tnagtoc/SimKit',
         'panel': {
-            'version': SUITE_VERSION,
+            'version': PANEL_VERSION,
             'url': REPO_RELEASE_BASE + 'SimKit_Panel.exe',
             'sha256': sha256_file(panel_exe),
             'size': os.path.getsize(panel_exe),
             'changelog': PANEL_CHANGELOG,
         },
         'core': {
-            'version': SUITE_VERSION,
+            'version': CORE_VERSION,
             'changelog': CORE_CHANGELOG,
             'files': [
                 {
@@ -242,8 +242,8 @@ def build_catalog():
         mid: entry for mid, entry in installed_modules.items() if mid in starter_module_ids
     }
     release_installed_manifest = {
-        'core_version': SUITE_VERSION,
-        'panel_version': SUITE_VERSION,
+        'core_version': CORE_VERSION,
+        'panel_version': PANEL_VERSION,
         'modules': release_installed_modules,
     }
     release_inst_tmp = os.path.join(DIST_DIR, 'SimKit_installed_release.json')
@@ -270,7 +270,7 @@ def build_catalog():
     # Clean edition: Core + Panel only, no modules preinstalled (install them from the panel's Module Center).
     clean_inst_tmp = os.path.join(DIST_DIR, 'SimKit_installed_clean.json')
     with open(clean_inst_tmp, 'w', encoding='utf-8') as f:
-        json.dump({'core_version': SUITE_VERSION, 'panel_version': SUITE_VERSION, 'modules': {}},
+        json.dump({'core_version': CORE_VERSION, 'panel_version': PANEL_VERSION, 'modules': {}},
                   f, indent=2, ensure_ascii=False)
     clean_zip = os.path.join(REPO_DIST, 'SimKit_Clean.zip')
     with zipfile.ZipFile(clean_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
@@ -285,18 +285,30 @@ def build_catalog():
     print('  built SimKit_Clean.zip (Core + Panel, no modules): {:,} bytes'.format(os.path.getsize(clean_zip)))
 
 
+def _read_version(rel_path, pattern):
+    text = open(os.path.join(PROJ, rel_path), encoding='utf-8').read()
+    m = re.search(pattern, text)
+    return m.group(1) if m else None
+
+
+def _ver_tuple(v):
+    return tuple(int(x) for x in re.findall(r'\d+', v or ''))
+
+
+# The panel and the core keep their own version numbers: a release that only changes modules leaves them
+# as they are, so players are not sent a panel or core update for nothing.
+PANEL_VERSION = _read_version(os.path.join('wpf_app', 'Models.cs'), r'PanelVersion\s*=\s*"([^"]+)"')
+CORE_VERSION = _read_version(os.path.join('core', 'simkit_core', 'registry.py'), r"CORE_VERSION\s*=\s*'([^']+)'")
+
+
 def check_versions():
-    """Stop the build when the version numbers disagree (they must all match the release tag)."""
-    models = open(os.path.join(WPF_SRC, 'Models.cs'), encoding='utf-8').read()
-    m = re.search(r'PanelVersion\s*=\s*"([^"]+)"', models)
-    panel_ver = m.group(1) if m else None
-    if panel_ver != SUITE_VERSION:
-        raise RuntimeError('wpf_app/Models.cs PanelVersion is {} but SUITE_VERSION is {}'.format(panel_ver, SUITE_VERSION))
-    reg = open(os.path.join(CORE_SRC, 'simkit_core', 'registry.py'), encoding='utf-8').read()
-    m = re.search(r"CORE_VERSION\s*=\s*'([^']+)'", reg)
-    core_ver = m.group(1) if m else None
-    if core_ver != SUITE_VERSION:
-        raise RuntimeError('core/simkit_core/registry.py CORE_VERSION is {} but SUITE_VERSION is {}'.format(core_ver, SUITE_VERSION))
+    """Stop the build when the version numbers are missing or newer than the suite (release tag) version."""
+    for label, ver in (('wpf_app/Models.cs PanelVersion', PANEL_VERSION),
+                       ('core/simkit_core/registry.py CORE_VERSION', CORE_VERSION)):
+        if not ver:
+            raise RuntimeError('{} not found'.format(label))
+        if _ver_tuple(ver) > _ver_tuple(SUITE_VERSION):
+            raise RuntimeError('{} is {}, newer than SUITE_VERSION {}'.format(label, ver, SUITE_VERSION))
     tag = os.environ.get('GITHUB_REF_NAME', '')
     if os.environ.get('GITHUB_REF_TYPE') == 'tag' and tag != 'v' + SUITE_VERSION:
         raise RuntimeError('release tag {} does not match SUITE_VERSION {}'.format(tag, SUITE_VERSION))

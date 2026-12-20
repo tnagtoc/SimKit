@@ -1,8 +1,9 @@
 # Builds SimKit on a Windows machine provided by GitHub and publishes the release.
 #
 # How to release a new version:
-#   1. Raise SUITE_VERSION in build_and_deploy.py, PanelVersion in wpf_app/Models.cs and CORE_VERSION in
-#      core/simkit_core/registry.py (all the same, e.g. 1.0.2), and the "version" of every changed module.json.
+#   1. Raise SUITE_VERSION in build_and_deploy.py and the "version" of every changed module.json. Raise
+#      PanelVersion in wpf_app/Models.cs / CORE_VERSION in core/simkit_core/registry.py only when the panel /
+#      core changed (they may stay behind SUITE_VERSION; then players get no panel / core update).
 #   2. Push that commit to the "release" branch (or push a tag named v<version>, e.g. v1.0.2). This workflow
 #      builds everything, runs the tests, creates the GitHub release v<version> with all files, and updates
 #      catalog.json on main. A version that was already released is never overwritten (the run fails instead).
