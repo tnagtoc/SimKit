@@ -203,7 +203,7 @@ namespace SimKitPanel
             _miniBtn = UiFactory.MakeButton("迷你面板", Theme.GlassGhostBtn, Theme.InkSecondary, false, 11, 5, Theme.BorderSoft, null, 16, 14);
             _miniBtn.FontSize = 11.5;
             _miniBtn.Margin = new Thickness(0, 0, 6, 0);
-            _miniBtn.ToolTip = "在屏幕最上层显示一个小窗口（如挚爱值），游戏全屏窗口化时也能看到";
+            _miniBtn.ToolTip = "在屏幕最上层显示一个小窗口（如挚爱值）；没有可显示的内容时自动隐藏";
             _miniBtn.Click += (s, e) => ToggleMiniPanel();
             var minBtn = UiFactory.MakeButton("─", Theme.GlassGhostBtn, Theme.InkSecondary, true, 10, 5, Theme.BorderSoft, null, 16, 12);
             minBtn.FontSize = 11; minBtn.Margin = new Thickness(0, 0, 5, 0); minBtn.Click += (s, e) => WindowState = WindowState.Minimized;
@@ -662,7 +662,7 @@ namespace SimKitPanel
                 RefreshMiniUi();
             };
             _miniPanel = mini;
-            mini.Show();
+            mini.Refresh();   // shows itself only when a module has something to show
         }
 
         private void SaveMiniState(bool on)

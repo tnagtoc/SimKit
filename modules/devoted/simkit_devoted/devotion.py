@@ -56,6 +56,8 @@ class DevotedRunner:
     def __init__(self):
         self.alarm = None
         self.state = None
+        self._mini_last = None
+        self._mini_at = 0.0
 
     # ---- lifecycle ----
     def start(self):
@@ -77,6 +79,8 @@ class DevotedRunner:
             except Exception:
                 pass
             self.alarm = None
+            self._mini_last = []
+            config.save_mini({'title': '挚爱', 'updated_at': time.time(), 'rows': []})
 
     def on_config_changed(self):
         pass
@@ -103,7 +107,6 @@ class DevotedRunner:
     # ---- main loop ----
     def tick(self):
         now = _now_minutes()
-        rows = []
         live_pairs = {}
         for d, o in config.pairs():
             st = self._pair_state(d, o)
@@ -122,15 +125,9 @@ class DevotedRunner:
             st['devoted_name'] = d['name']
             st['object_name'] = o['name']
             live_pairs[pair_key(d['id'], o['id'])] = True
-            devotion = float(st.get('devotion', 0.0))
-            rows.append({'label': '{} → {}'.format(d['name'], o['name']), 'value': '挚爱值 {:.0f}'.format(devotion),
-                         'percent': round(devotion, 1)})
-            rows.append({'label': '{} → {}'.format(o['name'], d['name']),
-                         'value': '友谊 {:.0f} · 浪漫 {:.0f}'.format(st.get('fri', 0.0), st.get('rom', 0.0))})
         self.state['updated_at'] = time.time()
         self.state['active_pairs'] = sorted(live_pairs)
         config.save_state(self.state)
-        config.save_mini({'title': '挚爱', 'updated_at': time.time(), 'rows': rows})
         try:
             self.backstop()
         except Exception:
@@ -266,6 +263,33 @@ class DevotedRunner:
             u.pop('asking', None)
         p = object_accepts_chance(_feel(rel.scores(oi, di.sim_id)), _feel(rel.scores(oi, other.sim_id)))
         answer(random.random() < p)
+
+    # ---- mini-panel: only the devotion meter, only while the player controls the devoted Sim ----
+    def mini_rows(self, active_id):
+        if active_id is None or self.state is None:
+            return []
+        for d, o in config.pairs():
+            if d['id'] != active_id:
+                continue
+            st = self.state.get('pairs', {}).get(pair_key(d['id'], o['id']))
+            if not st or not st.get('setup_done'):
+                return []
+            devotion = round(float(st.get('devotion', 0.0)), 1)
+            return [{'label': '{} 对 {} 的挚爱值'.format(st.get('devoted_name') or d['name'], st.get('object_name') or o['name']),
+                     'value': '{:.0f} / 100'.format(devotion), 'percent': devotion}]
+        return []
+
+    def write_mini(self):
+        """Called every real second (also while paused). Rewrites the file when it changes, else every 3 s."""
+        if self.alarm is None:
+            return
+        sim = game.active_sim()
+        rows = self.mini_rows(getattr(sim, 'sim_id', None) if sim is not None else None)
+        now = time.time()
+        if rows == self._mini_last and now - self._mini_at < 3.0:
+            return
+        self._mini_last, self._mini_at = rows, now
+        config.save_mini({'title': '挚爱', 'updated_at': now, 'rows': rows})
 
     # ---- backstop: cancel romance with others that slipped past the interaction test ----
     def backstop(self):

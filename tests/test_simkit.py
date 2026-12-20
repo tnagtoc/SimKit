@@ -1754,6 +1754,30 @@ def run_tests():
         for k, v in saved_rel.items():
             setattr(dv_rel, k, v)
 
+    # 30b. Mini-panel: only the devotion meter, only while the active Sim is the devoted Sim
+    r30m = dv.DevotedRunner()
+    dv_cfg._cfg = {'pairs_parsed': [({'id': 1, 'name': 'A'}, {'id': 2, 'name': 'B'})]}
+    r30m.state = {'pairs': {'1:2': {'setup_done': True, 'devotion': 45.4, 'devoted_name': 'A', 'object_name': 'B'}}}
+    rows = r30m.mini_rows(1)
+    assert len(rows) == 1 and rows[0]['percent'] == 45.4 and rows[0]['value'] == '45 / 100', rows
+    assert r30m.mini_rows(2) == []          # playing the object of devotion: nothing shown
+    assert r30m.mini_rows(9) == [] and r30m.mini_rows(None) == []
+    written = []
+    saved_mini, saved_active = dv_cfg.save_mini, game.active_sim
+    try:
+        dv_cfg.save_mini = lambda data: written.append(data)
+        r30m.alarm = object()
+        game.active_sim = lambda: types.SimpleNamespace(sim_id=2)
+        r30m.write_mini()
+        assert written[-1]['rows'] == []
+        game.active_sim = lambda: types.SimpleNamespace(sim_id=1)
+        r30m.write_mini()
+        assert len(written) == 2 and written[-1]['rows'][0]['percent'] == 45.4
+        r30m.write_mini()                   # unchanged and recent: not rewritten
+        assert len(written) == 2
+    finally:
+        dv_cfg.save_mini, game.active_sim = saved_mini, saved_active
+
     # 31. WW intimacy raises the relationship once per finished scene, by the configured amounts
     from simkit_ww_relationship import gain as wwg, config as ww_cfg
     assert ww_cfg.clamp_gain(80, 10) == 50.0 and ww_cfg.clamp_gain(-3, 10) == 0.0 and ww_cfg.clamp_gain('x', 10) == 10.0

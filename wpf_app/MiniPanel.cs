@@ -12,7 +12,9 @@ namespace SimKitPanel
     /// <summary>
     /// Small always-on-top window. Any module can show lines in it by writing SimKit_mini_&lt;module&gt;.json in the
     /// Mods folder: {"title": "...", "updated_at": unix seconds, "rows": [{"label": "...", "value": "...", "percent": 0-100}]}.
-    /// "percent" is optional and draws a bar under the row.
+    /// A row with "percent" is drawn as a progress bar with "value" written on it. A module rewrites its file every few
+    /// seconds while it has something to show; files older than StaleSeconds are ignored. When no file has rows the
+    /// window hides itself and comes back on its own.
     /// </summary>
     public class MiniPanelWindow : Window
     {
@@ -79,8 +81,10 @@ namespace SimKitPanel
             _timer.Tick += (s, e) => Refresh();
             _timer.Start();
             Closed += (s, e) => _timer.Stop();
-            Refresh();
         }
+
+        /// <summary>Rows written more than this many seconds ago are ignored (the game is closed or the module stopped).</summary>
+        public const double StaleSeconds = 15;
 
         public void Refresh()
         {
@@ -94,56 +98,54 @@ namespace SimKitPanel
             {
                 Dictionary<string, object> d;
                 try { d = JsonHelper.LoadDict(f); } catch { continue; }
-                double updated = JsonHelper.GetDouble(d, "updated_at", 0);
-                if (unixNow - updated > 86400) continue;
+                if (unixNow - JsonHelper.GetDouble(d, "updated_at", 0) > StaleSeconds) continue;
                 var rows = JsonHelper.EnsureList(d, "rows").OfType<Dictionary<string, object>>().ToList();
                 if (rows.Count == 0) continue;
                 sections++;
-                bool stale = unixNow - updated > 60;
-                _body.Children.Add(new TextBlock
-                {
-                    Text = JsonHelper.GetStr(d, "title", Path.GetFileNameWithoutExtension(f)) + (stale ? "（游戏未在运行）" : ""),
-                    FontFamily = UiFactory.MainFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-                    Foreground = AppMeta.Brush(Theme.PrimaryDark), Margin = new Thickness(0, sections > 1 ? 8 : 0, 0, 4)
-                });
+                if (sections > 1) _body.Children.Add(new Border { Height = 8 });
                 foreach (var r in rows)
                 {
-                    var line = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
-                    var val = new TextBlock
-                    {
-                        Text = JsonHelper.GetStr(r, "value"), FontFamily = UiFactory.MainFont, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-                        Foreground = AppMeta.Brush(stale ? Theme.InkMuted : Theme.InkPrimary), Margin = new Thickness(8, 0, 0, 0)
-                    };
-                    DockPanel.SetDock(val, Dock.Right);
-                    line.Children.Add(val);
-                    line.Children.Add(new TextBlock
+                    _body.Children.Add(new TextBlock
                     {
                         Text = JsonHelper.GetStr(r, "label"), FontFamily = UiFactory.MainFont, FontSize = 11.5,
-                        Foreground = AppMeta.Brush(Theme.InkSecondary), TextTrimming = TextTrimming.CharacterEllipsis
+                        Foreground = AppMeta.Brush(Theme.InkSecondary), TextTrimming = TextTrimming.CharacterEllipsis,
+                        Margin = new Thickness(0, 2, 0, 3)
                     });
-                    _body.Children.Add(line);
                     if (r.ContainsKey("percent") && r["percent"] != null)
-                    {
-                        double pct = Math.Max(0, Math.Min(100, JsonHelper.GetDouble(r, "percent", 0)));
-                        var track = new Grid { Height = 5, Margin = new Thickness(0, 3, 0, 2) };
-                        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pct, GridUnitType.Star) });
-                        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100 - pct, GridUnitType.Star) });
-                        var bg = new Border { CornerRadius = new CornerRadius(3), Background = AppMeta.Brush("#66E8B8CE") };
-                        Grid.SetColumnSpan(bg, 2);
-                        track.Children.Add(bg);
-                        track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = AppMeta.Brush(Theme.Primary) });
-                        _body.Children.Add(track);
-                    }
+                        _body.Children.Add(MakeBar(JsonHelper.GetDouble(r, "percent", 0), JsonHelper.GetStr(r, "value")));
+                    else
+                        _body.Children.Add(new TextBlock
+                        {
+                            Text = JsonHelper.GetStr(r, "value"), FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                            Foreground = AppMeta.Brush(Theme.InkPrimary)
+                        });
                 }
             }
-            if (sections == 0)
+            // Nothing to show right now: the window stays out of the way until a module has something again.
+            if (sections == 0) { if (IsVisible) Hide(); }
+            else if (!IsVisible) Show();
+        }
+
+        /// <summary>Progress bar with its number written on it.</summary>
+        public static UIElement MakeBar(double percent, string text)
+        {
+            double pct = Math.Max(0, Math.Min(100, percent));
+            var g = new Grid { Height = 16, Margin = new Thickness(0, 0, 0, 2) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pct, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100 - pct, GridUnitType.Star) });
+            var bg = new Border { CornerRadius = new CornerRadius(8), Background = AppMeta.Brush("#66E8B8CE") };
+            Grid.SetColumnSpan(bg, 2);
+            g.Children.Add(bg);
+            g.Children.Add(new Border { CornerRadius = new CornerRadius(8), Background = AppMeta.Brush(Theme.Primary) });
+            var tb = new TextBlock
             {
-                _body.Children.Add(new TextBlock
-                {
-                    Text = "暂无内容。安装并启用会显示在这里的模块（例如「挚爱」）后，进入游戏即可看到。",
-                    FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.InkMuted), TextWrapping = TextWrapping.Wrap
-                });
-            }
+                Text = string.IsNullOrEmpty(text) ? Math.Round(pct) + "" : text, FontFamily = UiFactory.MainFont, FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumnSpan(tb, 2);
+            g.Children.Add(tb);
+            return g;
         }
     }
 }

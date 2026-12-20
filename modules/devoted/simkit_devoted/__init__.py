@@ -19,6 +19,7 @@ try:
             log.info('[devoted] config changed on disk; reloading')
             config.load()
             RUNNER.on_config_changed()
+        RUNNER.write_mini()
 
     def _on_set_enabled(enabled):
         if enabled:

@@ -98,7 +98,7 @@ namespace SimKitPanel
             }
             var tInfo = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             tInfo.Children.Add(Txt("挚爱", 15, Theme.InkPrimary, true));
-            var sub = Txt("挚爱者只对挚爱对象动心 · 挚爱值只增不减 · 修改实时同步至游戏", 11.5, Theme.InkSecondary);
+            var sub = Txt("挚爱者只对挚爱对象动心 · 挚爱值只增不减 · 迷你面板仅在操控挚爱者时显示挚爱值", 11.5, Theme.InkSecondary);
             sub.Margin = new Thickness(0, 2, 0, 0);
             tInfo.Children.Add(sub);
             titleStack.Children.Add(tInfo);
@@ -238,22 +238,11 @@ namespace SimKitPanel
                 else
                 {
                     double dv = Math.Max(0, Math.Min(100, JsonHelper.GetDouble(st, "devotion", 0)));
-                    var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
-                    var val = Txt("挚爱值 " + Math.Round(dv) + " / 100", 12, Theme.PrimaryDark, true);
-                    val.Margin = new Thickness(10, 0, 0, 0);
-                    DockPanel.SetDock(val, Dock.Right);
-                    row.Children.Add(val);
-                    row.Children.Add(Txt(dn + " → " + on, 12, Theme.InkSecondary));
-                    info.Children.Add(row);
-                    var bar = new Grid { Height = 7, Margin = new Thickness(0, 4, 0, 4) };
-                    bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(dv, GridUnitType.Star) });
-                    bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100 - dv, GridUnitType.Star) });
-                    var bg = new Border { CornerRadius = new CornerRadius(4), Background = AppMeta.Brush("#66E8B8CE") };
-                    Grid.SetColumnSpan(bg, 2);
-                    bar.Children.Add(bg);
-                    bar.Children.Add(new Border { CornerRadius = new CornerRadius(4), Background = AppMeta.Brush(Theme.Primary) });
-                    info.Children.Add(bar);
-                    var row2 = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
+                    var lbl = Txt(dn + " 对 " + on + " 的挚爱值", 12, Theme.InkSecondary);
+                    lbl.Margin = new Thickness(0, 6, 0, 3);
+                    info.Children.Add(lbl);
+                    info.Children.Add(MiniPanelWindow.MakeBar(dv, Math.Round(dv) + " / 100"));
+                    var row2 = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
                     var val2 = Txt("友谊 " + Math.Round(JsonHelper.GetDouble(st, "fri", 0)) + " · 浪漫 " + Math.Round(JsonHelper.GetDouble(st, "rom", 0)), 12, Theme.InkPrimary, true);
                     val2.Margin = new Thickness(10, 0, 0, 0);
                     DockPanel.SetDock(val2, Dock.Right);
