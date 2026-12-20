@@ -1,4 +1,4 @@
-"""Config for Finish Homework Faster: one setting, the homework speed (1x-5x in 0.5x steps)."""
+"""Config for Finish Homework Faster: the homework speed (1x-5x in 0.5x steps) and whether homework prefers a desk set."""
 import json
 import os
 
@@ -10,6 +10,7 @@ MAX_SPEED = 5.0
 
 DEFAULT_CONFIG = {
     'speed': 1.0,
+    'prefer_desk': True,
 }
 
 _cfg = None
@@ -75,6 +76,10 @@ def get():
 
 def speed():
     return get().get('speed', 1.0)
+
+
+def prefer_desk():
+    return bool(get().get('prefer_desk', True))
 
 
 def has_disk_changed():

@@ -1679,6 +1679,92 @@ def run_tests():
         prog.v += 3.0
         r29.tick()
         assert prog.v == 100.0
+
+        # 29b. The game keeps homework progress on the Sim's school / university course statistic: speed it up too
+        hw_obj.statistic_tracker = HwTracker([])
+        course_stat = HwStat('statistic_GradeSchool_Homework', 20.0)
+        perf_stat = HwStat('statistic_GradeSchool_Grade', 50.0)
+        course_tr = HwTracker([course_stat, perf_stat])
+        metrics = [types.SimpleNamespace(statistic=course_stat.stat_type), types.SimpleNamespace(statistic=perf_stat.stat_type)]
+        school = types.SimpleNamespace(current_level_tuning=types.SimpleNamespace(
+            performance_metrics=types.SimpleNamespace(statistic_metrics=metrics)))
+        stats_by_type = {course_stat.stat_type: course_stat, perf_stat.stat_type: perf_stat}
+        hw_info = types.SimpleNamespace(
+            sim_id=77, first_name='K', last_name='Id',
+            career_tracker=types.SimpleNamespace(careers={1: school}),
+            degree_tracker=types.SimpleNamespace(get_career_course_slots=lambda: [school]),   # same career twice -> once
+            get_statistic=lambda t, add=False: stats_by_type.get(t),
+            get_tracker=lambda t: course_tr)
+        hw_sim.sim_info = hw_info
+        assert [x[2] for x in hwf.sim_homework_stats(hw_info)] == [course_stat.stat_type]
+        r29b = hwf.HomeworkFasterRunner()
+        hwf_cfg._cfg = {'speed': 2.0}
+        r29b.tick()
+        course_stat.v += 3.0; perf_stat.v += 1.0
+        r29b.tick()
+        assert abs(course_stat.v - 26.0) < 1e-9, course_stat.v   # +3 game, +3 extra at 2x
+        assert perf_stat.v == 51.0                                 # grade is not homework: untouched
+        doing['on'] = False
+        course_stat.v += 3.0
+        r29b.tick()
+        assert course_stat.v == 29.0                               # only while doing homework
+
+        # 29c. Prefer a matching desk and chair for plain homework; special-prop homework is left alone
+        from simkit_homework_faster import desk as hwd
+
+        class Pos:
+            def __init__(self, x):
+                self.x = x
+
+            def __sub__(self, o):
+                return types.SimpleNamespace(magnitude=lambda: abs(self.x - o.x))
+
+        def lot_obj(tname, defname, x, level=0):
+            o = type(tname, (), {})()
+            o.definition = types.SimpleNamespace(name=defname)
+            o.position = Pos(x)
+            o.level = level
+            return o
+
+        desk1 = lot_obj('object_Desk', 'deskModern', 0.0)
+        chair1 = lot_obj('object_Chair', 'chairDesk_office', 0.8)
+        chair_far = lot_obj('object_Chair', 'chairDining', 6.0)
+        arm = lot_obj('object_Chair', 'chairLiving_armchair', 0.5)
+        chair_up = lot_obj('object_Chair', 'chairDesk_office', 0.4, level=1)
+        sofa = lot_obj('object_Sofa', 'sofaModern', 0.3)
+        assert hwd.desk_sets([desk1, chair1, chair_far, arm, chair_up, sofa]) == [chair1, desk1]
+        assert hwd.desk_sets([chair1, chair_far]) == []
+
+        class PrefSI:
+            def __init__(self, aff, target):
+                self.affordance = make_aff(aff)
+                self.target = target
+                self.pref = set()
+
+            def add_preferred_objects(self, objs):
+                self.pref |= set(objs)
+
+        saved29c = game.lot_objects
+        game.lot_objects = lambda: [desk1, chair1, chair_far, sofa]
+        try:
+            hwf_cfg._cfg = {'speed': 1.0, 'prefer_desk': True}
+            si_ok = PrefSI('homework_DoHomework', hw_obj)
+            assert hwd.apply(si_ok) and si_ok.pref == {desk1, chair1}
+            project = type('object_SchoolProject_Volcano', (), {})()
+            for si_no in (PrefSI('homework_DoHomework_Project', hw_obj),     # special prop in the name
+                          PrefSI('homework_DoHomework', project),            # target is not the homework item
+                          PrefSI('computer_Homework_TermPaper', object()),   # done on the computer
+                          PrefSI('sit_Sofa', hw_obj)):                       # not homework
+                assert not hwd.apply(si_no) and si_no.pref == set()
+            hwf_cfg._cfg = {'speed': 1.0, 'prefer_desk': False}             # setting off
+            si_off = PrefSI('homework_DoHomework', hw_obj)
+            assert not hwd.apply(si_off) and si_off.pref == set()
+            hwf_cfg._cfg = {'speed': 1.0, 'prefer_desk': True}
+            game.lot_objects = lambda: [chair_far, sofa]                     # no desk set on the lot: game chooses
+            si_none = PrefSI('homework_DoHomework', hw_obj)
+            assert not hwd.apply(si_none) and si_none.pref == set()
+        finally:
+            game.lot_objects = saved29c
     finally:
         for k, v in saved29.items():
             setattr(game, k, v)
