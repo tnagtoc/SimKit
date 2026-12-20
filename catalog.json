@@ -1,10 +1,10 @@
 {
-  "suite_version": "1.3.2",
+  "suite_version": "1.3.3",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
     "version": "1.3.1",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/SimKit_Panel.exe",
-    "sha256": "2a8404b640de07a2f86f343fb6afd6c5b46d61b4f1ed9eedb5e618f101076255",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/SimKit_Panel.exe",
+    "sha256": "e532c0bdfe8428b514e0cb6f85ba22538527be98dc8d72b764dba49aec1d58eb",
     "size": 774144,
     "changelog": "v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
   },
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/SimKit_Core.ts4script",
-        "sha256": "45c6fd29ff2efd2350bec97ef800d69b554806d660c433e922bf62e1b3c464f4"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/SimKit_Core.ts4script",
+        "sha256": "c62aef9dda82204cfebd8af7d9c0121b86cf70019608b7c26c28483deda44165"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -28,14 +28,14 @@
     {
       "id": "baby_care",
       "name": "更好的婴幼儿照顾",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "tnagtoc",
       "icon": "baby_care.png",
       "ui_type": "builtin_baby_care",
       "config_file": "SimKit_baby_care_config.json",
       "script_file": "SimKit_BabyCare.ts4script",
       "description": "模拟市民会自动照顾有需求的婴幼儿，可为每个婴幼儿设置优先分配谁来照顾，例如优先分配父母来照顾婴幼儿",
-      "changelog": "v1.0.0: 初始发布，支持全需求 <20% 自动照顾、拉了换尿布+卫生<50%转洗澡、婴儿餐椅50%尝试宝宝食物，并完美兼容日程表（更高优先级）。",
+      "changelog": "v1.0.1: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.0: 初始发布，支持全需求 <20% 自动照顾、拉了换尿布+卫生<50%转洗澡、婴儿餐椅50%尝试宝宝食物，并完美兼容日程表（更高优先级）。",
       "schema": [
         {
           "type": "section",
@@ -92,10 +92,10 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/module_baby_care.zip",
-      "sha256": "ac36d191905163e7b5a5f631d6977f21835a1cd9dad2f0ff6f431c387c8fb114",
-      "size": 62031,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/icon_baby_care.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_baby_care.zip",
+      "sha256": "5afa1dd3e08b039aa20379fa015e5154835aa9040d353c0f0c5d72b773736f8c",
+      "size": 62117,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/icon_baby_care.png",
       "icon_sha256": "1e4a30232a6320d096158225716b13aa01239df00bccbf0a32154d0a9fd96bf9"
     },
     {
@@ -147,23 +147,23 @@
       "files": [
         "SimKit_Devoted.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/module_devoted.zip",
-      "sha256": "9999be64daf77a4ba5fe77bae3274b4bc8f21706e1abca98b50b053a7cf50f9d",
-      "size": 32630,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/icon_devoted.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_devoted.zip",
+      "sha256": "838e911881545b6c5305d957b2004e9c5c76da1ba4f998712e7805f2a474edd6",
+      "size": 32625,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/icon_devoted.png",
       "icon_sha256": "d8e033835e9baf041263e7fcbc9f7e31fb25797ea51fe1a29213f18e9fd8ca4c"
     },
     {
       "id": "homework_faster",
       "name": "更快地完成作业",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "author": "tnagtoc",
       "icon": "homework.png",
       "ui_type": "schema",
       "config_file": "SimKit_homework_faster_config.json",
       "script_file": "SimKit_HomeworkFaster.ts4script",
       "description": "模拟市民写作业的进度加快，可在设置页选择速度：1x 为游戏原速，最高 5x。中小学作业和大学作业都适用。",
-      "changelog": "v1.0.2：作业速度改用滑块（1x–5x，每档 0.5x），需要面板 1.2.0。v1.0.1：作业速度改为下拉选择。v1.0.0：初始发布。",
+      "changelog": "v1.0.3：设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2：作业速度改用滑块（1x–5x，每档 0.5x），需要面板 1.2.0。v1.0.1：作业速度改为下拉选择。v1.0.0：初始发布。",
       "schema": [
         {
           "type": "slider",
@@ -180,41 +180,41 @@
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/module_homework_faster.zip",
-      "sha256": "c05a53e04946f38a72ff6a9b1650fe865e1c1ec8d9d79be1f155136f615064fc",
-      "size": 11514,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/icon_homework_faster.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_homework_faster.zip",
+      "sha256": "707b6cd431ac5d822a00feb22ef834484e526b9611ab1c60431af9f55dc58a8d",
+      "size": 11614,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/icon_homework_faster.png",
       "icon_sha256": "2fff16801b7d505b35405d0cf5ff0fc6f4d074f13b0a2c3285fa46ddb96da791"
     },
     {
       "id": "schedules",
       "name": "模拟人日程表",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "author": "tnagtoc",
       "icon": "menu.png",
       "ui_type": "builtin_schedules",
       "config_file": "SimKit_Schedules_config.json",
       "script_file": "SimKit_Schedules.ts4script",
       "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
-      "changelog": "v1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
+      "changelog": "v1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/module_schedules.zip",
-      "sha256": "cf952fe535ffd509f48e8dc8352eb30b3588108c9602a69e02b674c331d730a2",
-      "size": 82875
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_schedules.zip",
+      "sha256": "a2785268264c19c6c9935b4118bde883886f96a66b5cc824f1b4a0aa94ee6aff",
+      "size": 82974
     },
     {
       "id": "ww_relationship",
       "name": "WW 亲密增进关系",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "tnagtoc",
       "icon": "ww_relationship.png",
       "ui_type": "schema",
       "config_file": "SimKit_ww_relationship_config.json",
       "script_file": "SimKit_WWRelationship.ts4script",
       "description": "两位模拟市民在 WickedWhims（WW）中亲密结束后，双方的浪漫和友谊关系会增加，增加多少可以自己设置。需要安装 WickedWhims；滑块需要面板 1.2.0 或更高。",
-      "changelog": "v1.0.1：换成自己的图标。\nv1.0.0：初始发布。",
+      "changelog": "v1.0.2：设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.1：换成自己的图标。\nv1.0.0：初始发布。",
       "schema": [
         {
           "type": "slider",
@@ -240,10 +240,10 @@
       "files": [
         "SimKit_WWRelationship.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/module_ww_relationship.zip",
-      "sha256": "f6a2def5b2d9c460950d69c8a48a944fd6715a80ad0c64ef9fb328e0c7b7e74a",
-      "size": 19547,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.2/icon_ww_relationship.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_ww_relationship.zip",
+      "sha256": "4da6811d0237774e618c20744052de4a3d57a8e51e9c49e21d1e051ad46269ec",
+      "size": 19645,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/icon_ww_relationship.png",
       "icon_sha256": "de89776d174a7e3344caf3ec9592c1cee78a936ea15edbe16fd1018579ca4b25"
     }
   ]
