@@ -306,9 +306,11 @@ namespace SimKitPanel
           </Grid>
           <ControlTemplate.Triggers>
             <!-- Editable combo boxes (e.g. start/end time) show their text in the text box; WPF never fills
-                 SelectionBoxItem for them, so without this the chosen value is invisible. -->
+                 SelectionBoxItem for them, so without this the chosen value is invisible.
+                 The text box only displays the value: clicks pass through to the toggle so the list still opens. -->
             <Trigger Property='IsEditable' Value='True'>
               <Setter TargetName='PART_EditableTextBox' Property='Visibility' Value='Visible'/>
+              <Setter TargetName='PART_EditableTextBox' Property='IsHitTestVisible' Value='False'/>
               <Setter TargetName='ContentSite' Property='Visibility' Value='Collapsed'/>
             </Trigger>
             <Trigger Property='IsMouseOver' Value='True'>
