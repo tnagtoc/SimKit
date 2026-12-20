@@ -143,6 +143,7 @@ class DevotedRunner:
                 attraction.sweep(di.sim_id, oi.sim_id)
                 for other_id in rel.clear_romance_with_others(di, oi.sim_id):
                     log.info('[devoted] romance between {} and {} reset to zero'.format(game.sim_name(di), other_id))
+                attraction.keep_pair(di.sim_id, oi.sim_id)
                 self._watch_object(st, di, oi, now)
                 self._run_urges(st, di, oi, now)
             st['devoted_name'] = d['name']

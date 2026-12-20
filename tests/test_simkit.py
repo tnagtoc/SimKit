@@ -1999,6 +1999,28 @@ def run_tests():
         svc._update_attraction_value(1, 2)
         svc._update_attraction_value(3, 1)
         assert fake_rs.vals[(1, 3)] == 0 and fake_rs.vals[(1, 2)] == 95 and fake_rs.vals[(3, 1)] == 50
+        # the game dropped the pair's attraction tracks (after a relationship-bit change): recalculated by the game,
+        # with the game's own value, in both directions; others are not touched
+        refreshed = []
+
+        class FakeSvc:
+            def refresh_attraction(self, a, b):
+                refreshed.append((a, b))
+                fake_rs.vals[(a, b)] = fake_rs.turn_on.get((a, b), 0)
+        saved_gas = getattr(sys.modules['services'], 'get_attraction_service', None)
+        sys.modules['services'].get_attraction_service = lambda: FakeSvc()
+        try:
+            fake_rs.vals = {(1, 3): 0}
+            fake_rs.turn_on = {(1, 2): 95, (2, 1): 40}
+            assert dv_attr.keep_pair(1, 2) == [(1, 2), (2, 1)]
+            assert fake_rs.vals == {(1, 3): 0, (1, 2): 95, (2, 1): 40}, fake_rs.vals
+            refreshed[:] = []
+            assert dv_attr.keep_pair(1, 2) == [] and refreshed == []      # present: left exactly as it is
+        finally:
+            if saved_gas is None:
+                del sys.modules['services'].get_attraction_service
+            else:
+                sys.modules['services'].get_attraction_service = saved_gas
     finally:
         sys.modules.pop('relationships.attraction_tuning', None)
         if saved_rs is None:
