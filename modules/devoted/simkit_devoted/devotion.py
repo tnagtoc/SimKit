@@ -2,7 +2,7 @@
 
 - The game keeps one shared friendship / romance value per pair of Sims. That shared value stays exactly as in
   the base game and stands for the object of devotion's feelings.
-- The devoted Sim's own feelings are a separate 挚爱值 (devotion, 0-100) kept here: it rises whenever the shared
+- The devoted Sim's own feelings are a separate 忠诚值 (devotion, 0-100) kept here: it rises whenever the shared
   values between the two rise (romance fully, friendship by half) and never falls.
 - When a pair is set up, the devoted Sim ends every other romance (marriage, engagement, dating): those
   relationships are reset to zero; leaving a spouse also brings guilt and sadness.
@@ -80,7 +80,7 @@ class DevotedRunner:
                 pass
             self.alarm = None
             self._mini_last = []
-            config.save_mini({'title': '挚爱', 'updated_at': time.time(), 'rows': []})
+            config.save_mini({'title': '忠诚伴侣', 'updated_at': time.time(), 'rows': []})
 
     def on_config_changed(self):
         pass
@@ -100,7 +100,7 @@ class DevotedRunner:
 
     def _notify(self, text):
         try:
-            external_ui.notify('挚爱', text)
+            external_ui.notify('忠诚伴侣', text)
         except Exception:
             pass
 
@@ -258,7 +258,7 @@ class DevotedRunner:
         text = '{} 恳求 {} 和 {} 分开。{} 要答应吗？'.format(d_name, o_name, x_name, o_name)
         if rel.in_active_household(oi):
             u['asking'] = True
-            if rel.ask_yes_no(oi, '挚爱', text, '答应', '拒绝', answer):
+            if rel.ask_yes_no(oi, '忠诚伴侣', text, '答应', '拒绝', answer):
                 return
             u.pop('asking', None)
         p = object_accepts_chance(_feel(rel.scores(oi, di.sim_id)), _feel(rel.scores(oi, other.sim_id)))
@@ -275,7 +275,7 @@ class DevotedRunner:
             if not st or not st.get('setup_done'):
                 return []
             devotion = round(float(st.get('devotion', 0.0)), 1)
-            return [{'label': '{} 对 {} 的挚爱值'.format(st.get('devoted_name') or d['name'], st.get('object_name') or o['name']),
+            return [{'label': '{} 对 {} 的忠诚值'.format(st.get('devoted_name') or d['name'], st.get('object_name') or o['name']),
                      'value': '{:.0f} / 100'.format(devotion), 'percent': devotion}]
         return []
 
@@ -289,7 +289,7 @@ class DevotedRunner:
         if rows == self._mini_last and now - self._mini_at < 3.0:
             return
         self._mini_last, self._mini_at = rows, now
-        config.save_mini({'title': '挚爱', 'updated_at': now, 'rows': rows})
+        config.save_mini({'title': '忠诚伴侣', 'updated_at': now, 'rows': rows})
 
     # ---- backstop: cancel romance with others that slipped past the interaction test ----
     def backstop(self):

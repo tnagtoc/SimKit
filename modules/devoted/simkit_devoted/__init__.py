@@ -1,9 +1,9 @@
-"""SimKit Module: Devoted Partner (挚爱)."""
+"""SimKit Module: Devoted Partner (忠诚伴侣)."""
 from simkit_core import log, registry
 
 MODULE_ID = 'devoted'
-MODULE_NAME = '挚爱'
-MODULE_VERSION = '1.0.0'
+MODULE_NAME = '忠诚伴侣'
+MODULE_VERSION = '1.0.1'
 
 try:
     from simkit_devoted import config

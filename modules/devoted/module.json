@@ -1,12 +1,12 @@
 {
   "id": "devoted",
-  "name": "挚爱",
-  "version": "1.0.0",
+  "name": "忠诚伴侣",
+  "version": "1.0.1",
   "author": "tnagtoc",
   "icon": "devoted.png",
   "ui_type": "builtin_devoted",
   "config_file": "SimKit_devoted_config.json",
   "script_file": "SimKit_Devoted.ts4script",
-  "description": "指定一位「挚爱者」和一位「被爱者」：挚爱者对被爱者的挚爱值只升不降，只爱对方一人，拒绝其他人的示爱；被爱者对挚爱者的感情和原版游戏一样有升有降。被爱者和别人亲密、结婚或生孩子时，挚爱者会吃醋，并劝对方分手。需要面板 1.3.0。",
-  "changelog": "v1.0.0：初始发布。"
+  "description": "可以指定一个模拟人对另一个模拟人忠诚，ta将单方面的永不背叛。",
+  "changelog": "v1.0.1：改名为「忠诚伴侣」，更新说明。\nv1.0.0：初始发布。"
 }

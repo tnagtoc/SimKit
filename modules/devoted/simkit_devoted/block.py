@@ -61,7 +61,7 @@ def block_reason(affordance, actor, target_sim):
             _logged.add(key)
             log.info('[devoted] blocked {} between {} and {}'.format(
                 name, game.sim_name(actor.sim_info), game.sim_name(target_sim.sim_info)))
-        return 'SimKit 挚爱: only loves their chosen partner'
+        return 'SimKit 忠诚伴侣: only loves their chosen partner'
     return None
 
 
