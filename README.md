@@ -23,5 +23,5 @@
 
 1. 新模块：复制 `modules/_template` 为 `modules/<新模块id>`，编辑 `module.json`（填写 `id`、`name`、`version`、`description` 和 `schema`；使用 `ui_type: "schema"` 时面板会自动生成设置界面，无需改写 `.exe`）。
 2. 发布新版本：把 `build_and_deploy.py` 里的 `SUITE_VERSION`、`wpf_app/Models.cs` 里的 `PanelVersion`、`core/simkit_core/registry.py` 里的 `CORE_VERSION` 改成同一个新版本号，有改动的模块把 `module.json` 的 `version` 也调高；同时更新 `build_and_deploy.py` 里的更新说明。
-3. 推送标签 `v<版本号>`（例如 `v1.0.2`）。GitHub 会自动编译面板与所有脚本、运行测试、创建 Release 并上传全部文件，再把新的 `catalog.json` 提交回 `main`。版本号不一致时构建会直接失败，不会发布。
-4. 在 GitHub 的 Actions 页面手动点击 “Run workflow” 只会构建并提供文件下载，不会发布。
+3. 把这次提交推送到 `release` 分支（或推送标签 `v<版本号>`，例如 `v1.0.2`）。GitHub 会自动编译面板与所有脚本、运行测试、创建 Release `v<版本号>` 并上传全部文件，再把新的 `catalog.json` 提交回 `main`。版本号不一致、或这个版本已经发布过时，构建会直接失败，不会发布。
+4. 推送到 `build-check` 分支，或在 GitHub 的 Actions 页面手动点击 “Run workflow”，只会构建并提供文件下载，不会发布。

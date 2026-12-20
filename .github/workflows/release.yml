@@ -3,8 +3,9 @@
 # How to release a new version:
 #   1. Raise SUITE_VERSION in build_and_deploy.py, PanelVersion in wpf_app/Models.cs and CORE_VERSION in
 #      core/simkit_core/registry.py (all the same, e.g. 1.0.2), and the "version" of every changed module.json.
-#   2. Push a tag named v<version> (e.g. v1.0.2). This workflow builds everything, runs the tests,
-#      creates the GitHub release with all files, and updates catalog.json on main.
+#   2. Push that commit to the "release" branch (or push a tag named v<version>, e.g. v1.0.2). This workflow
+#      builds everything, runs the tests, creates the GitHub release v<version> with all files, and updates
+#      catalog.json on main. A version that was already released is never overwritten (the run fails instead).
 # "Run workflow" (manual start) or a push to the build-check branch only builds and keeps the files as a
 # downloadable artifact; it publishes nothing.
 name: Build and release
@@ -12,7 +13,7 @@ name: Build and release
 on:
   push:
     tags: ['v*']
-    branches: ['build-check']
+    branches: ['build-check', 'release']
   workflow_dispatch:
 
 permissions:
@@ -61,18 +62,21 @@ jobs:
           path: dist/release_repo/
 
       - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/release_repo/* \
-            --title "SimKit $GITHUB_REF_NAME" \
-            --notes "Built automatically from $GITHUB_REF_NAME. Install: download SimKit_Release.zip and unzip it into Documents/Electronic Arts/The Sims 4/Mods/." \
+          ver="v$(python -c "import re;print(re.search(r\"SUITE_VERSION = '([^']+)'\", open('build_and_deploy.py', encoding='utf-8').read()).group(1))")"
+          echo "RELEASE_TAG=$ver" >> "$GITHUB_ENV"
+          gh release create "$ver" dist/release_repo/* \
+            --target "$GITHUB_SHA" \
+            --title "SimKit $ver" \
+            --notes "Built automatically. Install: download SimKit_Release.zip and unzip it into Documents/Electronic Arts/The Sims 4/Mods/." \
             --latest
 
       - name: Update catalog.json on main
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release'
         shell: bash
         run: |
           cp dist/release_repo/catalog.json /tmp/catalog.json
@@ -85,6 +89,6 @@ jobs:
             echo "catalog.json already up to date"
           else
             git add catalog.json
-            git commit -m "Update catalog.json for $GITHUB_REF_NAME"
+            git commit -m "Update catalog.json for $RELEASE_TAG"
             git push origin main
           fi
