@@ -44,6 +44,9 @@ namespace SimKitPanel
 
         private SchedulesView _schedulesView;
         private BabyCareView _babyCareView;
+        private DevotedView _devotedView;
+        private MiniPanelWindow _miniPanel;
+        private Button _miniBtn;
         private StoreView _storeView;
         private Border _liveView;
         private StackPanel _liveCardsPanel;
@@ -89,10 +92,26 @@ namespace SimKitPanel
             _pollTimer.Tick += (s, e) => OnPollTick();
             _pollTimer.Start();
 
+            Closed += (s, e) =>
+            {
+                if (_miniPanel != null)
+                {
+                    SaveMiniPosition();
+                    var w = _miniPanel;
+                    _miniPanel = null;
+                    w.Close();
+                }
+            };
+
             Loaded += (s, e) =>
             {
                 Topmost = true;
                 Activate();
+                if (!smokeTest && JsonHelper.GetBool(_mgr.Hub, "mini_panel_on", false))
+                {
+                    OpenMiniPanel();
+                    RefreshMiniUi();
+                }
                 var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
                 t.Tick += (s2, e2) => { t.Stop(); if (!_pinnedTop) Topmost = false; };
                 t.Start();
@@ -181,13 +200,18 @@ namespace SimKitPanel
             _pinBtn.FontSize = 11.5;
             _pinBtn.Margin = new Thickness(0, 0, 6, 0);
             _pinBtn.Click += (s, e) => TogglePin();
+            _miniBtn = UiFactory.MakeButton("迷你面板", Theme.GlassGhostBtn, Theme.InkSecondary, false, 11, 5, Theme.BorderSoft, null, 16, 14);
+            _miniBtn.FontSize = 11.5;
+            _miniBtn.Margin = new Thickness(0, 0, 6, 0);
+            _miniBtn.ToolTip = "在屏幕最上层显示一个小窗口（如挚爱值），游戏全屏窗口化时也能看到";
+            _miniBtn.Click += (s, e) => ToggleMiniPanel();
             var minBtn = UiFactory.MakeButton("─", Theme.GlassGhostBtn, Theme.InkSecondary, true, 10, 5, Theme.BorderSoft, null, 16, 12);
             minBtn.FontSize = 11; minBtn.Margin = new Thickness(0, 0, 5, 0); minBtn.Click += (s, e) => WindowState = WindowState.Minimized;
             var maxBtn = UiFactory.MakeButton("▢", Theme.GlassGhostBtn, Theme.InkSecondary, false, 10, 4, Theme.BorderSoft, null, 16, 12);
             maxBtn.FontSize = 13; maxBtn.Margin = new Thickness(0, 0, 5, 0); maxBtn.Click += (s, e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
             var clsBtn = UiFactory.MakeButton("✕", Theme.DangerBg, Theme.DangerFg, true, 10, 5, Theme.DangerBorder, null, 16, 12);
             clsBtn.FontSize = 11.5; clsBtn.Click += (s, e) => Close();
-            winCtrl.Children.Add(_pinBtn); winCtrl.Children.Add(minBtn); winCtrl.Children.Add(maxBtn); winCtrl.Children.Add(clsBtn);
+            winCtrl.Children.Add(_miniBtn); winCtrl.Children.Add(_pinBtn); winCtrl.Children.Add(minBtn); winCtrl.Children.Add(maxBtn); winCtrl.Children.Add(clsBtn);
             DockPanel.SetDock(winCtrl, Dock.Right);
             dock.Children.Add(winCtrl);
 
@@ -306,6 +330,7 @@ namespace SimKitPanel
         {
             _schedulesView = new SchedulesView(this, _modDir, ShowToast);
             _babyCareView = new BabyCareView(this, _modDir, ShowToast);
+            _devotedView = new DevotedView(this, _modDir, ShowToast, ToggleMiniPanel, () => _miniPanel != null);
             _storeView = new StoreView(this, _mgr, () => { RebuildRail(); }, ShowToast, extId => NavigateTo("extmod:" + extId));
             _liveView = BuildLiveView();
         }
@@ -584,12 +609,86 @@ namespace SimKitPanel
                     _babyCareView.RefreshAll();
                     _pageHost.Content = _babyCareView;
                 }
+                else if (uiType == "builtin_devoted" || id == "devoted")
+                {
+                    _devotedView.RefreshAll();
+                    _pageHost.Content = _devotedView;
+                }
                 else
                 {
                     _pageHost.Content = new SchemaModuleView(_modDir, modMeta, ShowToast);
                 }
             }
             HighlightRail();
+        }
+
+        private void ToggleMiniPanel()
+        {
+            if (_miniPanel != null)
+            {
+                SaveMiniPosition();
+                var w = _miniPanel;
+                _miniPanel = null;
+                w.Close();
+                SaveMiniState(false);
+            }
+            else
+            {
+                OpenMiniPanel();
+                SaveMiniState(true);
+            }
+            RefreshMiniUi();
+        }
+
+        private void OpenMiniPanel()
+        {
+            double left = JsonHelper.GetDouble(_mgr.Hub, "mini_left", double.NaN);
+            double top = JsonHelper.GetDouble(_mgr.Hub, "mini_top", double.NaN);
+            if (!double.IsNaN(left) && !double.IsNaN(top))
+            {
+                // forget a spot that is no longer on screen (monitor removed, resolution changed)
+                if (left < SystemParameters.VirtualScreenLeft - 100 || left > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 60 ||
+                    top < SystemParameters.VirtualScreenTop - 20 || top > SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 40)
+                { left = double.NaN; top = double.NaN; }
+            }
+            var mini = new MiniPanelWindow(_modDir, left, top, null, null);
+            // closed by the user (its ✕ or Alt+F4); a close from here clears _miniPanel first
+            mini.Closing += (s, e) => { if (_miniPanel == mini) SaveMiniPosition(); };
+            mini.Closed += (s, e) =>
+            {
+                if (_miniPanel != mini) return;
+                _miniPanel = null;
+                SaveMiniState(false);
+                RefreshMiniUi();
+            };
+            _miniPanel = mini;
+            mini.Show();
+        }
+
+        private void SaveMiniState(bool on)
+        {
+            _mgr.Hub["mini_panel_on"] = on;
+            SaveMiniPosition();
+        }
+
+        private void SaveMiniPosition()
+        {
+            if (_miniPanel != null)
+            {
+                _mgr.Hub["mini_left"] = Math.Round(_miniPanel.Left);
+                _mgr.Hub["mini_top"] = Math.Round(_miniPanel.Top);
+            }
+            try { _mgr.SaveHub(); } catch { }
+        }
+
+        private void RefreshMiniUi()
+        {
+            bool on = _miniPanel != null;
+            _miniBtn.Background = AppMeta.Brush(on ? Theme.TonalBg : Theme.GlassGhostBtn);
+            _miniBtn.Foreground = AppMeta.Brush(on ? Theme.TonalFg : Theme.InkSecondary);
+            _miniBtn.BorderBrush = AppMeta.Brush(on ? Theme.TonalBorder : Theme.BorderSoft);
+            _miniBtn.Content = on ? "迷你面板：开" : "迷你面板";
+            if (_pageHost.Content == _devotedView) _devotedView.RefreshAll();
         }
 
         private void TogglePin()
@@ -680,6 +779,7 @@ namespace SimKitPanel
                 if (File.Exists(_livePath))
                 {
                     _live = JsonHelper.LoadDict(_livePath);
+                    LiveData.Current = _live;
                     double updatedAt = JsonHelper.GetDouble(_live, "updated_at", 0);
                     double unixNow = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
                     bool fresh = (unixNow - updatedAt) < 25;
@@ -691,6 +791,7 @@ namespace SimKitPanel
 
                     _schedulesView.UpdateLive(_live);
                     _babyCareView.UpdateLive(_live);
+                    if (_pageHost.Content == _devotedView) _devotedView.RefreshAll();
                     _storeView.SetLive(_live);
                     var extView = _pageHost.Content as ExternalModMenuView;
                     if (extView != null) extView.RefreshLiveStatus();

@@ -10,6 +10,8 @@ sys.path.insert(0, os.path.join(PROJ, 'core'))
 sys.path.insert(0, os.path.join(PROJ, 'modules', 'schedules'))
 sys.path.insert(0, os.path.join(PROJ, 'modules', 'baby_care'))
 sys.path.insert(0, os.path.join(PROJ, 'modules', 'homework_faster'))
+sys.path.insert(0, os.path.join(PROJ, 'modules', 'devoted'))
+sys.path.insert(0, os.path.join(PROJ, 'modules', 'ww_relationship'))
 
 
 def _install_game_stubs():
@@ -1639,6 +1641,157 @@ def run_tests():
         assert prog.v == 100.0
     finally:
         for k, v in saved29.items():
+            setattr(game, k, v)
+
+    # 30. 挚爱 (devoted): pair parsing, who may romance whom, devotion only rises, the object's answer
+    for pkg_name in ('simkit_devoted', 'simkit_ww_relationship'):
+        pk = types.ModuleType(pkg_name)
+        pk.__path__ = [os.path.join(PROJ, 'modules', pkg_name.replace('simkit_', ''), pkg_name)]
+        sys.modules[pkg_name] = pk
+    from simkit_devoted import config as dv_cfg, rel as dv_rel, block as dv_block, devotion as dv
+    pairs30 = dv_cfg.parse_pairs([
+        {'devoted': {'id': 1, 'name': 'A'}, 'object': {'id': 2, 'name': 'B'}},
+        {'devoted': {'id': 1, 'name': 'A'}, 'object': {'id': 3, 'name': 'C'}},   # second pair for the same Sim
+        {'devoted': {'id': 4, 'name': 'D'}, 'object': {'id': 4, 'name': 'D'}},   # with themself
+        {'devoted': {'id': 'x'}, 'object': {'id': 5}},                           # broken
+        {'devoted': {'id': '6', 'name': 'F'}, 'object': {'id': 2, 'name': 'B'}},
+    ])
+    assert [(d['id'], o['id']) for d, o in pairs30] == [(1, 2), (6, 2)], pairs30
+    dv_cfg._cfg = {'pairs_parsed': pairs30}
+    assert dv_block.forbidden_pair(1, 3) and dv_block.forbidden_pair(3, 1)      # devoted Sim with someone else
+    assert not dv_block.forbidden_pair(1, 2) and not dv_block.forbidden_pair(2, 1)
+    assert not dv_block.forbidden_pair(2, 9)                                     # the object may love anyone
+    assert dv_block.forbidden_pair(1, 6)                                         # two devoted Sims, other objects
+    saved30 = {k: getattr(game, k) for k in ('is_teen_or_older', 'sim_name')}
+    try:
+        game.is_teen_or_older = lambda info: True
+        game.sim_name = lambda info: 'x'
+        mk = lambda sid: types.SimpleNamespace(sim_id=sid, sim_info=object())
+        assert dv_block.block_reason(make_aff('social_Romance_Kiss'), mk(1), mk(3))
+        assert dv_block.block_reason(make_aff('social_Romance_Kiss'), mk(1), mk(2)) is None
+        assert dv_block.block_reason(make_aff('social_Friendly_Chat'), mk(1), mk(3)) is None
+        assert dv_block.block_reason(make_aff('ww_sex_start_Vaginal'), mk(3), mk(1))
+        game.is_teen_or_older = lambda info: False
+        assert dv_block.block_reason(make_aff('social_Romance_Kiss'), mk(1), mk(3)) is None
+    finally:
+        for k, v in saved30.items():
+            setattr(game, k, v)
+    assert dv.object_accepts_chance(50, 50) == 0.5
+    assert dv.object_accepts_chance(100, -100) == 0.95 and dv.object_accepts_chance(-100, 100) == 0.05
+    assert abs(dv.object_accepts_chance(80, 40) - 0.7) < 1e-9
+
+    shared = {'f': 20.0, 'r': 30.0}
+    saved_rel = {k: getattr(dv_rel, k) for k in ('scores', 'romantic_partner_ids', 'sim_info', 'end_romance',
+                                                   'add_buff', 'in_active_household', 'pregnancy_partner_id')}
+    try:
+        di30 = types.SimpleNamespace(sim_id=1, first_name='S1', last_name='')
+        oi30 = types.SimpleNamespace(sim_id=2, first_name='S2', last_name='')
+        ex30 = types.SimpleNamespace(sim_id=7, first_name='S7', last_name='')
+        partners = {1: {7}, 2: set()}
+        ended, buffs = [], []
+
+        def fake_end(a, b, reset):
+            ended.append((a.sim_id, b.sim_id, reset))
+            partners[a.sim_id].discard(b.sim_id)
+            partners.setdefault(b.sim_id, set()).discard(a.sim_id)
+            return a.sim_id == 1 and b.sim_id == 7      # Sim 1 was married to Sim 7
+        dv_rel.scores = lambda info, other: (shared['f'], shared['r'])
+        dv_rel.romantic_partner_ids = lambda info: set(partners.get(info.sim_id, set()))
+        dv_rel.sim_info = lambda sid: {1: di30, 2: oi30, 7: ex30, 8: types.SimpleNamespace(sim_id=8, first_name='S8', last_name='')}.get(sid)
+        dv_rel.end_romance = fake_end
+        dv_rel.add_buff = lambda info, words: buffs.append(words)
+        dv_rel.in_active_household = lambda info: False
+        dv_rel.pregnancy_partner_id = lambda info: None
+        r30 = dv.DevotedRunner()
+        r30._notify = lambda text: None
+        st = {}
+        r30._setup(st, di30, oi30)
+        assert ended == [(1, 7, True)]                           # left the spouse, relationship reset to zero
+        assert dv_rel.GUILT_BUFF in buffs and dv_rel.SAD_BUFF in buffs
+        assert st['devotion'] == 30.0
+        shared['r'] = 40.0; shared['f'] = 30.0                   # +10 romance, +10 friendship
+        r30._update_devotion(st, di30, oi30)
+        assert abs(st['devotion'] - 45.0) < 1e-9, st['devotion']
+        shared['r'] = 0.0; shared['f'] = -50.0                   # shared values fall: devotion never does
+        r30._update_devotion(st, di30, oi30)
+        assert abs(st['devotion'] - 45.0) < 1e-9
+        shared['r'] = 10.0
+        r30._update_devotion(st, di30, oi30)
+        assert abs(st['devotion'] - 55.0) < 1e-9
+        shared['r'] = 500.0
+        r30._update_devotion(st, di30, oi30)
+        assert st['devotion'] == 100.0
+        # Breakups while devoted: a new partner of the devoted Sim is dropped and reset
+        partners[1].add(8); ended[:] = []
+        r30._keep_faithful(di30, oi30)
+        assert ended == [(1, 8, True)]
+        # The object takes a new partner -> jealousy, then a plea 120 minutes later
+        partners[2] = {8}; buffs[:] = []
+        saved_game = {k: getattr(game, k) for k in ('instanced_sims', 'sim_name')}
+        game.instanced_sims = lambda: []
+        game.sim_name = lambda info: str(info.sim_id)
+        try:
+            r30._watch_object(st, di30, oi30, 1000)
+            assert dv_rel.JEALOUS_BUFF in buffs and len(st['urges']) == 1 and st['urges'][0]['due'] == 1120
+            r30._watch_object(st, di30, oi30, 1010)              # same event is not counted twice
+            assert len(st['urges']) == 1
+            r30._run_urges(st, di30, oi30, 1100)                 # not yet
+            assert st['urges'][0]['count'] == 0
+            dv.random.random = lambda: 0.99                      # refuses (chance is 50%)
+            dv._now_minutes = lambda: 1120
+            r30._run_urges(st, di30, oi30, 1120)
+            assert st['urges'][0]['count'] == 1 and st['urges'][0]['due'] == 1120 + 1440
+            ended[:] = []
+            dv.random.random = lambda: 0.0                       # agrees
+            r30._run_urges(st, di30, oi30, 1120 + 1440)
+            assert ended == [(2, 8, False)] and st['urges'] == []
+        finally:
+            for k, v in saved_game.items():
+                setattr(game, k, v)
+            import random as _random
+            dv.random = _random
+    finally:
+        for k, v in saved_rel.items():
+            setattr(dv_rel, k, v)
+
+    # 31. WW intimacy raises the relationship once per finished scene, by the configured amounts
+    from simkit_ww_relationship import gain as wwg, config as ww_cfg
+    assert ww_cfg.clamp_gain(80, 10) == 50.0 and ww_cfg.clamp_gain(-3, 10) == 0.0 and ww_cfg.clamp_gain('x', 10) == 10.0
+    saved31 = {k: getattr(game, k) for k in ('instanced_sims', 'sim_interactions', 'sim_name', 'distance')}
+    saved_add = wwg.add_gain
+    try:
+        gains = []
+        wwg.add_gain = lambda info, other, rom, fri: gains.append((info, other, rom, fri))
+        bed = types.SimpleNamespace(id=900)
+        s1 = types.SimpleNamespace(sim_id=11, sim_info='i11')
+        s2 = types.SimpleNamespace(sim_id=12, sim_info='i12')
+        s3 = types.SimpleNamespace(sim_id=13, sim_info='i13')
+        s4 = types.SimpleNamespace(sim_id=14, sim_info='i14')
+        bed2 = types.SimpleNamespace(id=901)
+        sex = make_aff('ww_sex_animation_Vaginal_Bed')
+        scene = {'on': True}
+        game.instanced_sims = lambda: [s1, s2, s3, s4]
+        game.sim_interactions = lambda sim: ([(types.SimpleNamespace(affordance=sex,
+                                                                    target=bed if sim.sim_id < 13 else bed2), True)]
+                                             if scene['on'] else [])
+        game.sim_name = lambda info: info
+        game.distance = lambda a, b: 1.0                       # both couples are close, but use different beds
+        ww_cfg._cfg = {'romance_gain': 10.0, 'friendship_gain': 5.0}
+        r31 = wwg.WWRelationshipRunner()
+        for _ in range(5):
+            r31.tick()
+        assert gains == []                                     # nothing until the scene ends
+        scene['on'] = False
+        r31.tick()
+        assert gains == []
+        r31.tick()
+        assert sorted((g[0], g[1]) for g in gains) == [('i11', 12), ('i13', 14)], gains
+        assert all(g[2] == 10.0 and g[3] == 5.0 for g in gains)
+        r31.tick(); r31.tick()
+        assert len(gains) == 2                                 # once per scene
+    finally:
+        wwg.add_gain = saved_add
+        for k, v in saved31.items():
             setattr(game, k, v)
 
     print('ALL SIMKIT TESTS PASSED!')

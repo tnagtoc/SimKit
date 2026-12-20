@@ -17,8 +17,8 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.2.0'
-PANEL_CHANGELOG = 'v1.2.0：运行日志不再在鼠标悬停或点击时变白；所有提示弹窗改为面板统一样式；模块设置页新增滑块、多选、时间选择和说明文字。'
+SUITE_VERSION = '1.3.0'
+PANEL_CHANGELOG = 'v1.3.0：新增通用的模拟人选择器（模块设置可直接选人）；新增「挚爱」模块页面；新增可置顶的迷你面板（标题栏「迷你面板」按钮），可显示挚爱值等实时数据。'
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 

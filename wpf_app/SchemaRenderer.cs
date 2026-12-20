@@ -306,6 +306,24 @@ namespace SimKitPanel
                 tb.LostKeyboardFocus += (s, e) => commit();
                 return tb;
             }
+            if (type == "sim")
+            {
+                // Picks one Sim with the shared Sim picker; stored as {"id": ..., "name": ...}.
+                var curRef = _cfg.ContainsKey(key) ? _cfg[key] as Dictionary<string, object> : null;
+                string curName = curRef != null ? JsonHelper.GetStr(curRef, "name") : "";
+                var btn = UiFactory.MakeButton(string.IsNullOrEmpty(curName) ? "选择模拟人…" : curName,
+                    Theme.TonalBg, Theme.TonalFg, true, 14, 6, null, null, 16, 14);
+                btn.VerticalAlignment = VerticalAlignment.Center;
+                btn.Click += (s, e) =>
+                {
+                    var pick = SimPickerDialog.Pick(Window.GetWindow(btn), JsonHelper.GetStr(item, "label", "选择模拟人"));
+                    if (pick == null) return;
+                    _cfg[key] = new Dictionary<string, object> { { "id", pick.PickedId }, { "name", pick.PickedName } };
+                    btn.Content = pick.PickedName;
+                    Save();
+                };
+                return btn;
+            }
             if (type == "int" || type == "text")
             {
                 string def = item.ContainsKey("default") && item["default"] != null ? item["default"].ToString() : "";
