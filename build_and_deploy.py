@@ -17,7 +17,7 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.3.2'
+SUITE_VERSION = '1.3.3'
 PANEL_CHANGELOG = 'v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
