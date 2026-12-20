@@ -1,25 +1,25 @@
 {
-  "suite_version": "1.1.1",
+  "suite_version": "1.1.2",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
     "version": "1.0.3",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/SimKit_Panel.exe",
-    "sha256": "bf7a128ea19cdb389fd6e79dbd82e84e37359cebc7a0c41eb42440e01ccca85e",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.2/SimKit_Panel.exe",
+    "sha256": "4ab651e4b230aed89f83a63eaa2b8e3709d125efa070d1275668e3589bf56afc",
     "size": 750080,
     "changelog": "v1.0.3：修复活动时段的时间下拉框，选中的时间会显示出来。"
   },
   "core": {
-    "version": "1.1.0",
-    "changelog": "v1.1.0：无功能变化，随套件版本号更新。",
+    "version": "1.0.3",
+    "changelog": "v1.0.3：无功能变化，随套件版本号更新。",
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/SimKit_Core.ts4script",
-        "sha256": "eb97f7d708d272a09dbf2b547daa8ba8dfe32ef7a8f0fb9735ea4982ebdb60a1"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.2/SimKit_Core.ts4script",
+        "sha256": "066a06210bae5902ae20884566f8ca2ce37e806d3872e513d1bdfd20b2679474"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.2/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -92,9 +92,9 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/module_baby_care.zip",
-      "sha256": "9f878ed25e3f1c3a056cb66094c9f22e0079a88608cce83c3da6e0a50c161789",
-      "size": 13922
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.2/module_baby_care.zip",
+      "sha256": "fe1a2aac575f6092c23b012ce99392e381c537a3402ccd1f67d8c7dffd85b891",
+      "size": 13926
     },
     {
       "id": "homework_faster",
@@ -157,9 +157,9 @@
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/module_homework_faster.zip",
-      "sha256": "9eb0415e42dd53957e8281577d5212689ed6e7315a8bf786bc188c5b5689285a",
-      "size": 6381
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.2/module_homework_faster.zip",
+      "sha256": "eb6549d9a315d88fd8d5957573fb588f8b8d8a9fddb6e90336a2221a6638e565",
+      "size": 6380
     },
     {
       "id": "schedules",
@@ -175,9 +175,9 @@
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/module_schedules.zip",
-      "sha256": "f5a02fe45b5bbeef0695ad29143aaa60ddcd8113b5b674463f010d900ff89bce",
-      "size": 80981
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.2/module_schedules.zip",
+      "sha256": "f57d67cd471eb5e3dc555c13b399c432e3f8627a9e8bc244aa0c0a95770f2e45",
+      "size": 80984
     }
   ]
 }
