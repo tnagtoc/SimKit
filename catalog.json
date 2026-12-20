@@ -1,10 +1,10 @@
 {
-  "suite_version": "1.3.5",
+  "suite_version": "1.3.6",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
     "version": "1.3.1",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/SimKit_Panel.exe",
-    "sha256": "64f4d95f03f2b4c4a303db01bba608f1202a4da9f3e6766a3f67d7772f83f121",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/SimKit_Panel.exe",
+    "sha256": "4cf8e3ab97d01f370e288f2845ed878458fe190b0c5d236e8ab867a48c699d6b",
     "size": 774144,
     "changelog": "v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
   },
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/SimKit_Core.ts4script",
-        "sha256": "5f36d77eca1f27df0969bae5f205cad9781e751dd703078ce7c5d0e8bad28f1a"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/SimKit_Core.ts4script",
+        "sha256": "af524b62dbf451fa3d697fe50f60cde1b923c58d26389e99396df0a5a4c64bb9"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -92,10 +92,10 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/module_baby_care.zip",
-      "sha256": "c28dce566bcd9a60e5d6233174c3a499adfbc509cf2fb0335c00c2dd9746ef4d",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/module_baby_care.zip",
+      "sha256": "2f9810658197119a6d8dd5ddf959d5012a43ea2fe4d6fecf8b343519bd434205",
       "size": 62126,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/icon_baby_care.png",
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/icon_baby_care.png",
       "icon_sha256": "1e4a30232a6320d096158225716b13aa01239df00bccbf0a32154d0a9fd96bf9"
     },
     {
@@ -147,23 +147,23 @@
       "files": [
         "SimKit_Devoted.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/module_devoted.zip",
-      "sha256": "a0d45fa1dfc62457fb9545ded9aa25ca6d1f1e70d6943b7866f7fa7b4a4ddb3d",
-      "size": 35054,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/icon_devoted.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/module_devoted.zip",
+      "sha256": "0fffb7b5a1231757742acb14443fbbab48119b6814e9c8cae7405ab2a3a90625",
+      "size": 35060,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/icon_devoted.png",
       "icon_sha256": "d8e033835e9baf041263e7fcbc9f7e31fb25797ea51fe1a29213f18e9fd8ca4c"
     },
     {
       "id": "homework_faster",
       "name": "更快地完成作业",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "author": "tnagtoc",
       "icon": "homework.png",
       "ui_type": "schema",
       "config_file": "SimKit_homework_faster_config.json",
       "script_file": "SimKit_HomeworkFaster.ts4script",
-      "description": "模拟市民写作业的进度加快，可在设置页选择速度：1x 为游戏原速，最高 5x。中小学作业和大学作业都适用。",
-      "changelog": "v1.0.3：设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2：作业速度改用滑块（1x–5x，每档 0.5x），需要面板 1.2.0。v1.0.1：作业速度改为下拉选择。v1.0.0：初始发布。",
+      "description": "模拟市民写作业的进度加快，可在设置页选择速度：1x 为游戏原速，最高 5x。中小学作业和大学作业都适用。还可让写作业优先使用配套的书桌椅。",
+      "changelog": "v1.0.4：修复加速无效：游戏把作业进度记在模拟人的学校/大学课程上，之前只加速了作业本身，所以没效果；新增「优先使用配套书桌椅」（需要特殊道具或不用书桌的作业不受影响）。\nv1.0.3：设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2：作业速度改用滑块（1x–5x，每档 0.5x），需要面板 1.2.0。v1.0.1：作业速度改为下拉选择。v1.0.0：初始发布。",
       "schema": [
         {
           "type": "slider",
@@ -175,15 +175,22 @@
           "step": 0.5,
           "suffix": "x",
           "desc": "1x 为游戏原速；例如 2x 表示作业进度涨得是原来的 2 倍，用一半时间完成。"
+        },
+        {
+          "type": "bool",
+          "key": "prefer_desk",
+          "label": "优先使用配套书桌椅",
+          "default": true,
+          "desc": "写普通作业时优先走到书桌旁、坐书桌配套的椅子写。没有空闲的书桌椅时照常在别处写；做项目、用电脑等需要特殊道具或不用书桌的作业不受影响。"
         }
       ],
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/module_homework_faster.zip",
-      "sha256": "566447df776b55c0b1ad66e26a44b7b82b07fcec1b7b134e5e928a7a494c47c5",
-      "size": 11617,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/icon_homework_faster.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/module_homework_faster.zip",
+      "sha256": "d72522181e692ea82cba1e2de0abdf9ec8e9f9f74b62b2b81d4afa09b939a308",
+      "size": 15528,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/icon_homework_faster.png",
       "icon_sha256": "2fff16801b7d505b35405d0cf5ff0fc6f4d074f13b0a2c3285fa46ddb96da791"
     },
     {
@@ -200,9 +207,9 @@
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/module_schedules.zip",
-      "sha256": "30b86ddc27fefaa3acff9896e22ca9babff1c596474d7896d5fe864faba8adde",
-      "size": 83299
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/module_schedules.zip",
+      "sha256": "702edc2d45ec47b87bdd013e8aae770e6159445bd602aa2394e6d4262a524381",
+      "size": 83305
     },
     {
       "id": "ww_relationship",
@@ -240,10 +247,10 @@
       "files": [
         "SimKit_WWRelationship.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/module_ww_relationship.zip",
-      "sha256": "e084c9dc85d4ea5655f27425cb2c762633793a2e446f2cd8f0f517a0a59fb4ab",
-      "size": 19647,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.5/icon_ww_relationship.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/module_ww_relationship.zip",
+      "sha256": "f1f5f58e40adb1d56cd0d3b20813ac6df2332d4a3e1d68daaf30517233b81aee",
+      "size": 19645,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.6/icon_ww_relationship.png",
       "icon_sha256": "de89776d174a7e3344caf3ec9592c1cee78a936ea15edbe16fd1018579ca4b25"
     }
   ]
