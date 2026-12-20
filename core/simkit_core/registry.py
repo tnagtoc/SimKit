@@ -4,7 +4,7 @@ import os
 
 from simkit_core import log, paths
 
-CORE_VERSION = '1.0.3'
+CORE_VERSION = '1.1.0'
 
 DEFAULT_HUB = {
     'menu_hotkey': 'ctrl+shift+m',
