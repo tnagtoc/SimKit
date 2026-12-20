@@ -1,12 +1,12 @@
 {
-  "suite_version": "1.1.0",
+  "suite_version": "1.1.1",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
-    "version": "1.1.0",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.0/SimKit_Panel.exe",
-    "sha256": "06d626bc62a51a86af2fb3df3f48b1c5a20e51ec65e671248b7fa919e9aa28a6",
-    "size": 752128,
-    "changelog": "v1.1.0：模块设置页支持滑块；模块中心新增「更快地完成作业」。"
+    "version": "1.0.3",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/SimKit_Panel.exe",
+    "sha256": "bf7a128ea19cdb389fd6e79dbd82e84e37359cebc7a0c41eb42440e01ccca85e",
+    "size": 750080,
+    "changelog": "v1.0.3：修复活动时段的时间下拉框，选中的时间会显示出来。"
   },
   "core": {
     "version": "1.1.0",
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.0/SimKit_Core.ts4script",
-        "sha256": "6eeaae3ef57e331cc34568596fc3c230f8ec930e00b36e30c099525803424c61"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/SimKit_Core.ts4script",
+        "sha256": "eb97f7d708d272a09dbf2b547daa8ba8dfe32ef7a8f0fb9735ea4982ebdb60a1"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.0/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -92,40 +92,74 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.0/module_baby_care.zip",
-      "sha256": "e91667e72d65a8234727c9e90cc1fffff94d05a361737b3a8763c92e6a5fee2a",
-      "size": 13914
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/module_baby_care.zip",
+      "sha256": "9f878ed25e3f1c3a056cb66094c9f22e0079a88608cce83c3da6e0a50c161789",
+      "size": 13922
     },
     {
       "id": "homework_faster",
       "name": "更快地完成作业",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "tnagtoc",
       "icon": "homework.png",
       "ui_type": "schema",
       "config_file": "SimKit_homework_faster_config.json",
       "script_file": "SimKit_HomeworkFaster.ts4script",
-      "description": "模拟市民写作业的进度加快，可用滑块调节速度：1x 为游戏原速，最高 5x。中小学作业和大学作业都适用。",
-      "changelog": "v1.0.0：初始发布，作业速度 1x–5x 可调（每档 0.5x）。",
+      "description": "模拟市民写作业的进度加快，可在设置页选择速度：1x 为游戏原速，最高 5x。中小学作业和大学作业都适用。",
+      "changelog": "v1.0.1：作业速度改为下拉选择（1x–5x，每档 0.5x），无需更新面板。v1.0.0：初始发布。",
       "schema": [
         {
-          "type": "slider",
+          "type": "select",
           "key": "speed",
           "label": "作业速度",
-          "default": 1,
-          "min": 1,
-          "max": 5,
-          "step": 0.5,
-          "suffix": "x",
+          "default": "1",
+          "options": [
+            {
+              "value": "1",
+              "label": "1x（原速）"
+            },
+            {
+              "value": "1.5",
+              "label": "1.5x"
+            },
+            {
+              "value": "2",
+              "label": "2x"
+            },
+            {
+              "value": "2.5",
+              "label": "2.5x"
+            },
+            {
+              "value": "3",
+              "label": "3x"
+            },
+            {
+              "value": "3.5",
+              "label": "3.5x"
+            },
+            {
+              "value": "4",
+              "label": "4x"
+            },
+            {
+              "value": "4.5",
+              "label": "4.5x"
+            },
+            {
+              "value": "5",
+              "label": "5x"
+            }
+          ],
           "desc": "1x 为游戏原速；例如 2x 表示作业进度涨得是原来的 2 倍，用一半时间完成。"
         }
       ],
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.0/module_homework_faster.zip",
-      "sha256": "598193d141cf30baa0041a9372683ba62dec121657c3729a9818a100c22f3b4d",
-      "size": 6267
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/module_homework_faster.zip",
+      "sha256": "9eb0415e42dd53957e8281577d5212689ed6e7315a8bf786bc188c5b5689285a",
+      "size": 6381
     },
     {
       "id": "schedules",
@@ -141,9 +175,9 @@
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.0/module_schedules.zip",
-      "sha256": "36188b8bf28d698a167b6a55c125f3fbb3a99b6dbdcdeccd74217fe7ba6b309d",
-      "size": 80976
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.1.1/module_schedules.zip",
+      "sha256": "f5a02fe45b5bbeef0695ad29143aaa60ddcd8113b5b674463f010d900ff89bce",
+      "size": 80981
     }
   ]
 }
