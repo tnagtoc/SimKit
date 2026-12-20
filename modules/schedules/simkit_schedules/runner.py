@@ -6,7 +6,7 @@ import date_and_time
 import services
 
 from simkit_core import game, log
-from simkit_schedules import classify, config, i18n, schedule, store, university, work
+from simkit_schedules import beds, classify, config, i18n, schedule, store, university, work
 
 MAX_PUSH_TRIES_PER_TICK = 4
 MAX_EAT_SCAN_PER_TICK = 12
@@ -1405,62 +1405,66 @@ class Runner:
 
         cands = []
         seen = set()
-        for obj in game.lot_objects():
-            oid = getattr(obj, 'id', None)
-            claimers = claimed.get(oid, [])
-            for aff in game.object_affordances(obj, None):
-                r = self._is_valid_sleep_aff(sim, aff, obj=obj)
-                if r is None:
-                    continue
-                free_targets, is_shared = game.free_bed_targets(obj, sim=sim, aff=aff)
-                if not free_targets:
-                    continue
-                # If another Sim is already walking to this unoccupied bed, check if we can share it (adult spouses/partners ONLY!)
-                if claimers and not is_shared:
-                    parts = getattr(obj, 'parts', None) or ()
-                    sleep_parts = [p for p in parts if not game.in_use(p) and game.part_supports_affordance(p, aff)]
-                    claimed_parts = {cp for _csid, cp in claimers if cp is not None}
-                    all_allowed = True
-                    for csid, _cp in claimers:
-                        other_sim = self._sim_by_id(csid)
-                        if other_sim is None or not game.can_share_bed(sim, other_sim):
-                            all_allowed = False
-                            break
-                    if all_allowed and len(sleep_parts) >= 2:
-                        avail = [p for p in sleep_parts if getattr(p, 'id', id(p)) not in claimed_parts]
-                        if not avail:
+        for whole in game.lot_objects():
+            affs = list(game.object_affordances(whole, None))
+            for obj in beds.bed_units(whole):   # a bunk bed's top and bottom are two separate beds
+                oid = getattr(obj, 'id', None)
+                claimers = claimed.get(oid, [])
+                for aff in affs:
+                    r = self._is_valid_sleep_aff(sim, aff, obj=whole)
+                    if r is None:
+                        continue
+                    if obj is not whole and not game.part_supports_affordance(obj, aff):
+                        continue
+                    free_targets, is_shared = game.free_bed_targets(obj, sim=sim, aff=aff)
+                    if not free_targets:
+                        continue
+                    # If another Sim is already walking to this unoccupied bed, check if we can share it (adult spouses/partners ONLY!)
+                    if claimers and not is_shared:
+                        parts = getattr(obj, 'parts', None) or ()
+                        sleep_parts = [p for p in parts if not game.in_use(p) and game.part_supports_affordance(p, aff)]
+                        claimed_parts = {cp for _csid, cp in claimers if cp is not None}
+                        all_allowed = True
+                        for csid, _cp in claimers:
+                            other_sim = self._sim_by_id(csid)
+                            if other_sim is None or not game.can_share_bed(sim, other_sim):
+                                all_allowed = False
+                                break
+                        if all_allowed and len(sleep_parts) >= 2:
+                            avail = [p for p in sleep_parts if getattr(p, 'id', id(p)) not in claimed_parts]
+                            if not avail:
+                                continue
+                            free_targets = avail
+                            is_shared = True
+                        else:
+                            # Single bed or disallowed pair (e.g. opposite-sex minors / siblings / non-partners) -> skip!
                             continue
-                        free_targets = avail
-                        is_shared = True
-                    else:
-                        # Single bed or disallowed pair (e.g. opposite-sex minors / siblings / non-partners) -> skip!
-                        continue
 
-                name = game.affordance_name(aff)
-                is_bed = classify.is_bed_sleep_name(name)
-                if is_shared and not is_bed:
-                    continue
-                low = name.lower()
-                is_nap = 'nap' in low and 'sleep' not in low
-                if is_bed:
-                    if not is_shared and not is_nap:
-                        tier = 0
-                    elif is_shared and not is_nap:
-                        tier = 1
-                    else:
-                        tier = 2
-                elif 'bathtub' in low:
-                    tier = 4 if prefer_bed else 3
-                else:
-                    tier = 3
-                auto_pen = 1 if ('autonomous' in low or 'generic_bed_sleep' in low) else 0
-                dist = game.distance(sim, obj)
-                for tgt in free_targets:
-                    key = (getattr(tgt, 'id', id(tgt)), aff)
-                    if key in seen:
+                    name = game.affordance_name(aff)
+                    is_bed = classify.is_bed_sleep_name(name)
+                    if is_shared and not is_bed:
                         continue
-                    seen.add(key)
-                    cands.append((tier, auto_pen, r, dist, tgt, obj, aff))
+                    low = name.lower()
+                    is_nap = 'nap' in low and 'sleep' not in low
+                    if is_bed:
+                        if not is_shared and not is_nap:
+                            tier = 0
+                        elif is_shared and not is_nap:
+                            tier = 1
+                        else:
+                            tier = 2
+                    elif 'bathtub' in low:
+                        tier = 4 if prefer_bed else 3
+                    else:
+                        tier = 3
+                    auto_pen = 1 if ('autonomous' in low or 'generic_bed_sleep' in low) else 0
+                    dist = game.distance(sim, obj)
+                    for tgt in free_targets:
+                        key = (getattr(tgt, 'id', id(tgt)), aff)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        cands.append((tier, auto_pen, r, dist, tgt, obj, aff))
         cands.sort(key=lambda c: (c[0], c[1], c[2], c[3]))
         return cands
 
@@ -1525,15 +1529,20 @@ class Runner:
             if tgt is None or getattr(tgt, 'is_sim', False):
                 return
             owner = getattr(tgt, 'part_owner', None) or tgt
-            bid = getattr(owner, 'id', None)
-            if bid is None:
-                return
             obj_nm = (getattr(getattr(owner, 'definition', None), 'name', '') or '').lower()
             aff_nm = game.affordance_name(getattr(si, 'affordance', None))
             if 'bed' not in obj_nm and not classify.is_bed_sleep_name(aff_nm):
                 return
+            unit = beds.bed_unit(tgt)
+            if unit is None:   # the whole bunk bed: the bunk they lie in is their bed
+                unit = beds.unit_for_sim(getattr(si, 'sim', None), owner)
+                if unit is None:
+                    return
+            bid = getattr(unit, 'id', None)
+            if bid is None:
+                return
             st.bed_id = bid
-            st.bed_part_id = getattr(tgt, 'id', None) if tgt is not owner else None
+            st.bed_part_id = getattr(tgt, 'id', None) if tgt is not owner and tgt is not unit else None
             st.bed_wait = 0
         except Exception:
             pass
@@ -1559,10 +1568,7 @@ class Runner:
         return owner[0] if owner else None
 
     def _bed_exists(self, bed_id):
-        for obj in game.lot_objects():
-            if getattr(obj, 'id', None) == bed_id:
-                return True
-        return False
+        return beds.unit_exists(bed_id)
 
     def _pick_helper(self, toddler, for_sleep=False, allow_wake_required=False):
         info = getattr(toddler, 'sim_info', None)

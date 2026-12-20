@@ -1506,6 +1506,36 @@ def run_tests():
         game.instanced_sims = lambda: [sa, sb, sc]
         assert [getattr(u, 'sim_id', None) for u in saved28['instanced_sims'] and game.bed_users(bed2)] == [1003]
 
+        # Bunk bed: top and bottom are two separate beds. A sleeps on top; B (who may NOT share a double bed with A,
+        # e.g. brother and sister) is sent to the bottom bunk, is never pulled out of it, and owns it.
+        from simkit_schedules import beds as beds28
+        game.can_share_bed = lambda a, b: False
+        bunk = FakeObj(2101, 'bedBunk_Kids', [aff_bs])
+        top = types.SimpleNamespace(id=21011, in_use=True, part_owner=bunk, get_users=lambda sims_only=True: [sa],
+                                    supports_affordance=lambda aff: True)
+        bottom = types.SimpleNamespace(id=21012, in_use=False, part_owner=bunk, get_users=lambda sims_only=True: [],
+                                       supports_affordance=lambda aff: True)
+        bunk.parts = [top, bottom]
+        sa.posture_state = types.SimpleNamespace(body=types.SimpleNamespace(target=top))
+        game.instanced_sims = lambda: [sa, sb]
+        game.lot_objects = lambda: [bunk]
+        assert beds28.bed_units(bunk) == [top, bottom] and beds28.bed_units(bed1) == [bed1]
+        assert beds28.bed_unit(top) is top and beds28.bed_unit(bunk) is None and beds28.bed_unit(bed1) is bed1
+        st_a = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'S', 'suggest')
+        st_b = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 1, 'S', 'suggest')
+        r28.states = {1001: st_a, 1002: st_b}
+        r28._remember_bed(st_a, types.SimpleNamespace(affordance=aff_bs, target=bunk, sim=sa))   # whole bunk: from posture
+        assert st_a.bed_id == 21011, st_a.bed_id
+        r28._start_sleep(sb, st_b)
+        assert pushed28[-1] == (1002, 21012), pushed28
+        assert ab28._check_autonomy(aff_bs, bottom, types.SimpleNamespace(sim=sb, source=1)) is None   # not blocked
+        assert ab28._check_autonomy(aff_bs, top, types.SimpleNamespace(sim=sb, source=1)) is not None  # A's bunk
+        r28._remember_bed(st_b, types.SimpleNamespace(affordance=aff_bs, target=bottom, sim=sb))
+        assert st_b.bed_id == 21012 and r28.bed_owner(21011) == 1001 and r28.bed_owner(21012) == 1002
+        assert r28._bed_exists(21012) and not r28._bed_exists(2101 + 999)
+        del sa.posture_state
+        r28.states = {}
+
         # Player cancels the climb/sleep chain on a bunk bed: cancel seen on a later interaction still counts
         game.instanced_sims = lambda: [sa]
         st_bunk = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'S', 'suggest')
