@@ -64,36 +64,6 @@ def sweep(devoted_id, object_id):
             cap(devoted_id, other)
 
 
-def keep_pair(devoted_id, object_id):
-    """The attraction between the devoted Sim and the object of devotion (both directions) must stay as the game
-    works it out. When the game removes a Sim's attraction tracks after a relationship-bit change (the breakups and
-    romance resets this module makes cause such changes), it only adds them back when knowledge changes; so if a
-    track of this pair is missing we ask the game to recalculate it (AttractionService.refresh_attraction), which
-    uses the game's own rules and value. Returns the directions that were restored."""
-    track, _base = _track_and_base()
-    if track is None:
-        return []
-    try:
-        rs = services.relationship_service()
-        svc = services.get_attraction_service()
-    except Exception:
-        return []
-    if rs is None or svc is None:
-        return []
-    restored = []
-    for a, b in ((devoted_id, object_id), (object_id, devoted_id)):
-        try:
-            if rs.has_relationship_track(a, b, track):
-                continue
-            svc.refresh_attraction(a, b)
-            if rs.has_relationship_track(a, b, track):
-                restored.append((a, b))
-                log.info('[devoted] attraction of {} towards {} was missing; recalculated by the game'.format(a, b))
-        except Exception:
-            game.warn_once('dv_keep_pair', '[devoted] could not restore attraction between the pair')
-    return restored
-
-
 def _forbidden(actor_id, target_id):
     m = block.devoted_map()
     return actor_id in m and m[actor_id] != target_id and block.module_enabled()
