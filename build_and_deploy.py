@@ -17,9 +17,9 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.1.1'
+SUITE_VERSION = '1.1.2'
 PANEL_CHANGELOG = 'v1.0.3：修复活动时段的时间下拉框，选中的时间会显示出来。'
-CORE_CHANGELOG = 'v1.1.0：无功能变化，随套件版本号更新。'
+CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 
 PROJ = os.path.dirname(os.path.abspath(__file__))
