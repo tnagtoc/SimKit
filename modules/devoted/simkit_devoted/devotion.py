@@ -18,7 +18,7 @@ import date_and_time
 import services
 
 from simkit_core import external_ui, game, log, registry
-from simkit_devoted import config, rel
+from simkit_devoted import attraction, config, rel
 
 MODULE_ID = 'devoted'
 TICK_MINUTES = 2
@@ -138,6 +138,7 @@ class DevotedRunner:
                 else:
                     self._keep_faithful(di, oi)
                 self._update_devotion(st, di, oi)
+                attraction.sweep(di.sim_id, oi.sim_id)
                 self._watch_object(st, di, oi, now)
                 self._run_urges(st, di, oi, now)
             st['devoted_name'] = d['name']

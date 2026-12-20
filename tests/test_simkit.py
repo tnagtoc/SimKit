@@ -1834,6 +1834,72 @@ def run_tests():
     finally:
         dv_cfg.config_path = _saved_cp
 
+    # 30d. Attraction (Lovestruck): a devoted Sim's attraction to others is kept at most neutral
+    m_rel = sys.modules.get('relationships') or types.ModuleType('relationships')
+    m_at = types.ModuleType('relationships.attraction_tuning')
+
+    class AttractionTuning:
+        ATTRACTION_RELATIONSHIP_TRACK = 'attraction_track'
+        BASE_ATTRACTION_VALUE = 0
+
+    class AttractionService:
+        def _update_attraction_value(self, actor_sim_id, target_sim_id):
+            fake_rs.vals[(actor_sim_id, target_sim_id)] = fake_rs.turn_on.get((actor_sim_id, target_sim_id), 0)
+    m_at.AttractionTuning = AttractionTuning
+    m_at.AttractionService = AttractionService
+
+    class FakeRel:
+        def __init__(self, a, b):
+            self.a, self.b = a, b
+
+        def get_other_sim_id(self, sid):
+            return self.b if sid == self.a else self.a
+
+    class FakeRS:
+        def __init__(self):
+            self.vals, self.turn_on = {}, {}
+
+        def has_relationship_track(self, a, b, track):
+            return track == 'attraction_track' and (a, b) in self.vals
+
+        def get_relationship_score(self, a, b, track):
+            return self.vals.get((a, b))
+
+        def set_relationship_score(self, a, b, value, track):
+            self.vals[(a, b)] = value
+
+        def get_all_sim_relationships(self, sid):
+            return [FakeRel(a, b) for (a, b) in self.vals if a == sid]
+    fake_rs = FakeRS()
+    saved_rs = getattr(sys.modules['services'], 'relationship_service', None)
+    sys.modules['services'].relationship_service = lambda: fake_rs
+    sys.modules['relationships'] = m_rel
+    sys.modules['relationships.attraction_tuning'] = m_at
+    try:
+        import importlib
+        from simkit_devoted import attraction as dv_attr
+        importlib.reload(dv_attr)          # load again now that the game's attraction classes exist
+        dv_cfg._cfg = {'pairs_parsed': [({'id': 1, 'name': 'A'}, {'id': 2, 'name': 'B'})]}
+        fake_rs.vals = {(1, 3): 60, (1, 2): 70, (1, 4): -20, (3, 1): 80}
+        dv_attr.sweep(1, 2)
+        assert fake_rs.vals == {(1, 3): 0, (1, 2): 70, (1, 4): -20, (3, 1): 80}, fake_rs.vals
+        # the game works attraction out again (e.g. after learning a turn-on): still neutral towards others
+        svc = AttractionService()
+        fake_rs.turn_on = {(1, 3): 90, (1, 2): 95, (3, 1): 50}
+        svc._update_attraction_value(1, 3)
+        svc._update_attraction_value(1, 2)
+        svc._update_attraction_value(3, 1)
+        assert fake_rs.vals[(1, 3)] == 0 and fake_rs.vals[(1, 2)] == 95 and fake_rs.vals[(3, 1)] == 50
+    finally:
+        sys.modules.pop('relationships.attraction_tuning', None)
+        if saved_rs is None:
+            try:
+                del sys.modules['services'].relationship_service
+            except AttributeError:
+                pass
+        else:
+            sys.modules['services'].relationship_service = saved_rs
+
     # 30c. Settings-page rows under each pair: the loyalty meter (a bar) and the shared relationship
     vr = dv.view_rows({'devotion': 45.44, 'fri': 12.2, 'rom': 30.6}, 'A', 'B')
     assert vr[0]['percent'] == 45.4 and vr[0]['value'] == '45 / 100' and 'A 对 B' in vr[0]['label']
