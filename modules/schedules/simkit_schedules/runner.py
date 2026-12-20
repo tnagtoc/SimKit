@@ -6,7 +6,7 @@ import date_and_time
 import services
 
 from simkit_core import game, log
-from simkit_schedules import classify, config, i18n, schedule, store, work
+from simkit_schedules import classify, config, i18n, schedule, store, university, work
 
 MAX_PUSH_TRIES_PER_TICK = 4
 MAX_EAT_SCAN_PER_TICK = 12
@@ -1922,10 +1922,10 @@ class Runner:
             consider(1, obj)
 
         # University students: the homework of the class that meets soonest comes first.
-        courses = game.university_courses(sim.sim_info) if age == 'youngadult' or age == 'adult' or age == 'elder' else []
+        courses = university.university_courses(sim.sim_info) if age == 'youngadult' or age == 'adult' or age == 'elder' else []
         if courses and cands:
             def urgency(obj):
-                toks = game.object_course_tokens(obj)
+                toks = university.object_course_tokens(obj)
                 best = None
                 for ctoks, minutes, done in courses:
                     if minutes is None or not (toks & ctoks):

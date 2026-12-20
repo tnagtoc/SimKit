@@ -18,7 +18,7 @@ import sys
 import zipfile
 
 SUITE_VERSION = '1.3.1'
-PANEL_CHANGELOG = 'v1.3.1：忠诚伴侣（原挚爱）设置页上的文字改由模组自带，以后改名或改说明只需更新模组。'
+PANEL_CHANGELOG = 'v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 
@@ -187,12 +187,23 @@ def build_catalog():
             for pkg in sorted(glob.glob(os.path.join(mod_path, '*.package'))):
                 zf.write(pkg, os.path.basename(pkg))
                 files_in_mod.append(os.path.basename(pkg))
+            # The module's own icon travels with the module (the panel saves it into Mods/SimKit_icons)
+            icon_name = meta.get('icon') or ''
+            icon_src = os.path.join(mod_path, icon_name) if icon_name else ''
+            has_icon = bool(icon_name) and os.path.isfile(icon_src)
+            if has_icon:
+                zf.write(icon_src, icon_name)
 
         entry = dict(meta)
         entry['files'] = files_in_mod
         entry['zip_url'] = REPO_RELEASE_BASE + mod_zip_name
         entry['sha256'] = sha256_file(mod_zip_path)
         entry['size'] = os.path.getsize(mod_zip_path)
+        if has_icon:
+            icon_asset = 'icon_{}.png'.format(mid)
+            shutil.copy2(icon_src, os.path.join(REPO_DIST, icon_asset))
+            entry['icon_url'] = REPO_RELEASE_BASE + icon_asset
+            entry['icon_sha256'] = sha256_file(icon_src)
         catalog_modules.append(entry)
 
         inst_entry = dict(meta)

@@ -18,6 +18,11 @@ def state_path():
     return os.path.join(paths.mod_dir(), 'SimKit_devoted_state.json')
 
 
+def view_path():
+    """Rows the settings page shows under each pair (written here, read by the panel)."""
+    return os.path.join(paths.mod_dir(), 'SimKit_devoted_view.json')
+
+
 def mini_path():
     return os.path.join(paths.mod_dir(), 'SimKit_mini_devoted.json')
 
@@ -111,6 +116,13 @@ def save_state(state):
         _write(state_path(), state)
     except Exception:
         log.info('[devoted] could not save state')
+
+
+def save_view(data):
+    try:
+        _write(view_path(), data)
+    except Exception:
+        pass
 
 
 def save_mini(data):

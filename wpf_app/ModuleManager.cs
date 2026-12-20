@@ -34,6 +34,7 @@ namespace SimKitPanel
             InstalledPath = Path.Combine(modDir, "SimKit_installed.json");
             PendingDir = Path.Combine(modDir, "_pending_updates");
             PendingJsonPath = Path.Combine(PendingDir, "pending.json");
+            IconStore.ModuleIconDir = Path.Combine(modDir, "SimKit_icons");
 
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
 
@@ -360,6 +361,49 @@ namespace SimKitPanel
             }
         }
 
+        /// <summary>Saves a module's own icon into Mods/SimKit_icons (never over an icon the panel itself has).</summary>
+        private void SaveModuleIcon(string iconName, byte[] bytes)
+        {
+            if (string.IsNullOrEmpty(iconName) || bytes == null || bytes.Length == 0) return;
+            if (iconName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
+            try
+            {
+                Directory.CreateDirectory(IconStore.ModuleIconDir);
+                string fp = Path.Combine(IconStore.ModuleIconDir, iconName);
+                string tmp = fp + ".tmp";
+                File.WriteAllBytes(tmp, bytes);
+                if (File.Exists(fp)) File.Delete(fp);
+                File.Move(tmp, fp);
+                IconStore.Forget(iconName);
+            }
+            catch { }
+        }
+
+        /// <summary>Downloads icons of catalog modules that are missing or changed (checked by SHA-256).</summary>
+        private void DownloadModuleIcons(Dictionary<string, object> cat)
+        {
+            foreach (var m in JsonHelper.EnsureList(cat, "modules").OfType<Dictionary<string, object>>())
+            {
+                string icon = JsonHelper.GetStr(m, "icon");
+                string url = JsonHelper.GetStr(m, "icon_url");
+                string sha = JsonHelper.GetStr(m, "icon_sha256");
+                if (string.IsNullOrEmpty(icon) || string.IsNullOrEmpty(url)) continue;
+                if (icon.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
+                try
+                {
+                    string fp = Path.Combine(IconStore.ModuleIconDir, icon);
+                    if (File.Exists(fp) && (string.IsNullOrEmpty(sha) ||
+                        string.Equals(ComputeSha256(File.ReadAllBytes(fp)), sha, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    byte[] bytes = DownloadBytes(url);
+                    if (!string.IsNullOrEmpty(sha) && !string.Equals(ComputeSha256(bytes), sha, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    SaveModuleIcon(icon, bytes);
+                }
+                catch { }
+            }
+        }
+
         public Task<bool> FetchCatalogAsync()
         {
             return Task.Run(() =>
@@ -377,6 +421,7 @@ namespace SimKitPanel
                         {
                             RemoteCatalog = cat;
                             LastCatalogSource = url;
+                            DownloadModuleIcons(cat);
                             return true;
                         }
                         errs.Add(url + " -> 清单格式无效");
@@ -499,6 +544,7 @@ namespace SimKitPanel
             bool gameRunning = IsSims4Running();
             Dictionary<string, object> meta = null;
             var extractedFiles = new List<Tuple<string, byte[]>>();
+            var pngs = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
 
             using (var archive = ZipFile.OpenRead(zipPath))
             {
@@ -520,6 +566,10 @@ namespace SimKitPanel
                         {
                             extractedFiles.Add(Tuple.Create(entry.Name, bytes));
                         }
+                        else if (entry.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                        {
+                            pngs[entry.Name] = bytes;
+                        }
                     }
                 }
             }
@@ -532,6 +582,9 @@ namespace SimKitPanel
             string id = JsonHelper.GetStr(meta, "id");
             string name = JsonHelper.GetStr(meta, "name", id);
             meta["files"] = extractedFiles.Select(f => (object)f.Item1).ToList();
+            string iconName = JsonHelper.GetStr(meta, "icon");
+            if (!string.IsNullOrEmpty(iconName) && pngs.ContainsKey(iconName))
+                SaveModuleIcon(iconName, pngs[iconName]);
 
             if (!gameRunning)
             {

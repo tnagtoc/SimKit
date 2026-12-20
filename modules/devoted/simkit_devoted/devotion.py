@@ -47,6 +47,16 @@ def object_accepts_chance(feel_to_devoted, feel_to_other):
     return max(0.05, min(0.95, p))
 
 
+def view_rows(st, d_name, o_name):
+    """What the settings page shows under a pair: the loyalty meter as a bar, then the shared relationship."""
+    devotion = round(float(st.get('devotion', 0.0)), 1)
+    return [
+        {'label': '{} 对 {} 的忠诚值'.format(d_name, o_name), 'value': '{:.0f} / 100'.format(devotion), 'percent': devotion},
+        {'label': '{} → {}'.format(o_name, d_name),
+         'value': '友谊 {:.0f} · 浪漫 {:.0f}'.format(float(st.get('fri', 0.0)), float(st.get('rom', 0.0)))},
+    ]
+
+
 def _feel(fri_rom):
     return (fri_rom[0] + fri_rom[1]) / 2.0
 
@@ -58,6 +68,7 @@ class DevotedRunner:
         self.state = None
         self._mini_last = None
         self._mini_at = 0.0
+        self._view_last = None
 
     # ---- lifecycle ----
     def start(self):
@@ -108,6 +119,7 @@ class DevotedRunner:
     def tick(self):
         now = _now_minutes()
         live_pairs = {}
+        view = {}
         for d, o in config.pairs():
             st = self._pair_state(d, o)
             di = rel.sim_info(d['id'])
@@ -125,9 +137,14 @@ class DevotedRunner:
             st['devoted_name'] = d['name']
             st['object_name'] = o['name']
             live_pairs[pair_key(d['id'], o['id'])] = True
+            if st.get('setup_done'):
+                view[pair_key(d['id'], o['id'])] = view_rows(st, d['name'], o['name'])
         self.state['updated_at'] = time.time()
         self.state['active_pairs'] = sorted(live_pairs)
         config.save_state(self.state)
+        if view != self._view_last:
+            self._view_last = view
+            config.save_view({'updated_at': time.time(), 'items': view})
         try:
             self.backstop()
         except Exception:

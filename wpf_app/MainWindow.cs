@@ -44,7 +44,6 @@ namespace SimKitPanel
 
         private SchedulesView _schedulesView;
         private BabyCareView _babyCareView;
-        private DevotedView _devotedView;
         private MiniPanelWindow _miniPanel;
         private Button _miniBtn;
         private StoreView _storeView;
@@ -330,7 +329,6 @@ namespace SimKitPanel
         {
             _schedulesView = new SchedulesView(this, _modDir, ShowToast);
             _babyCareView = new BabyCareView(this, _modDir, ShowToast);
-            _devotedView = new DevotedView(this, _modDir, ShowToast, ToggleMiniPanel, () => _miniPanel != null);
             _storeView = new StoreView(this, _mgr, () => { RebuildRail(); }, ShowToast, extId => NavigateTo("extmod:" + extId));
             _liveView = BuildLiveView();
         }
@@ -609,12 +607,6 @@ namespace SimKitPanel
                     _babyCareView.RefreshAll();
                     _pageHost.Content = _babyCareView;
                 }
-                else if (uiType == "builtin_devoted" || id == "devoted")
-                {
-                    _devotedView.SetMeta(modMeta);
-                    _devotedView.RefreshAll();
-                    _pageHost.Content = _devotedView;
-                }
                 else
                 {
                     _pageHost.Content = new SchemaModuleView(_modDir, modMeta, ShowToast);
@@ -689,7 +681,6 @@ namespace SimKitPanel
             _miniBtn.Foreground = AppMeta.Brush(on ? Theme.TonalFg : Theme.InkSecondary);
             _miniBtn.BorderBrush = AppMeta.Brush(on ? Theme.TonalBorder : Theme.BorderSoft);
             _miniBtn.Content = on ? "迷你面板：开" : "迷你面板";
-            if (_pageHost.Content == _devotedView) _devotedView.RefreshAll();
         }
 
         private void TogglePin()
@@ -792,7 +783,8 @@ namespace SimKitPanel
 
                     _schedulesView.UpdateLive(_live);
                     _babyCareView.UpdateLive(_live);
-                    if (_pageHost.Content == _devotedView) _devotedView.RefreshAll();
+                    var schemaView = _pageHost.Content as SchemaModuleView;
+                    if (schemaView != null) schemaView.RefreshLive();
                     _storeView.SetLive(_live);
                     var extView = _pageHost.Content as ExternalModMenuView;
                     if (extView != null) extView.RefreshLiveStatus();

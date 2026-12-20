@@ -180,7 +180,20 @@ namespace SimKitPanel
     {
         private static readonly Dictionary<string, BitmapImage> Cache = new Dictionary<string, BitmapImage>();
 
+        /// <summary>Folder with icons that came with modules (Mods/SimKit_icons). Set by ModuleManager.</summary>
+        public static string ModuleIconDir;
+
+        public static void Forget(string iconFileName)
+        {
+            if (iconFileName != null) lock (Cache) Cache.Remove(iconFileName);
+        }
+
         public static BitmapImage Get(string iconFileName)
+        {
+            lock (Cache) return GetLocked(iconFileName);
+        }
+
+        private static BitmapImage GetLocked(string iconFileName)
         {
             if (string.IsNullOrEmpty(iconFileName)) iconFileName = "menu.png";
             BitmapImage img;
@@ -203,7 +216,27 @@ namespace SimKitPanel
                     return bi;
                 }
             }
-            if (iconFileName != "menu.png") return Get("menu.png");
+            // Icons that modules bring with them (from the module zip or the online catalog)
+            if (!string.IsNullOrEmpty(ModuleIconDir) && iconFileName.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) < 0)
+            {
+                string fp = System.IO.Path.Combine(ModuleIconDir, iconFileName);
+                if (System.IO.File.Exists(fp))
+                {
+                    try
+                    {
+                        var bi = new BitmapImage();
+                        bi.BeginInit();
+                        bi.CacheOption = BitmapCacheOption.OnLoad;
+                        bi.StreamSource = new System.IO.MemoryStream(System.IO.File.ReadAllBytes(fp));
+                        bi.EndInit();
+                        bi.Freeze();
+                        Cache[iconFileName] = bi;
+                        return bi;
+                    }
+                    catch { }
+                }
+            }
+            if (iconFileName != "menu.png") return GetLocked("menu.png");
             return null;
         }
     }

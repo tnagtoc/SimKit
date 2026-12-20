@@ -1442,7 +1442,8 @@ def run_tests():
     r28.classifier = cl28.Classifier(config.KEYWORDS)
     saved28 = {k: getattr(game, k) for k in (
         'instanced_sims', 'lot_objects', 'push', 'need_percent', 'motive_percent', 'is_toddler', 'is_infant',
-        'is_child', 'can_share_bed', 'cancel', 'university_courses', 'is_user_directed')}
+        'is_child', 'can_share_bed', 'cancel', 'is_user_directed')}
+    o_univ28 = r28m.university.university_courses
     o_ab_runner = ab28._runner
     try:
         def mk_sim(i, age='adult'):
@@ -1554,15 +1555,16 @@ def run_tests():
         hw_art = FakeObj(3001, 'univHomework_ArtHistory', [aff_hw])
         hw_bio = FakeObj(3002, 'univHomework_Biology', [aff_hw])
         game.lot_objects = lambda: [hw_art, hw_bio]
-        game.university_courses = lambda info: [({'art', 'history'}, 600, False), ({'biology'}, 120, False)]
+        r28m.university.university_courses = lambda info: [({'art', 'history'}, 600, False), ({'biology'}, 120, False)]
         sa.sim_info.age = types.SimpleNamespace(name='YOUNGADULT')
         order = [c[1].id for c in r28._homework_candidates(sa)]
         assert order == [3002, 3001], order
         # Homework already finished for the sooner class -> the other class comes first
-        game.university_courses = lambda info: [({'art', 'history'}, 600, False), ({'biology'}, 120, True)]
+        r28m.university.university_courses = lambda info: [({'art', 'history'}, 600, False), ({'biology'}, 120, True)]
         order = [c[1].id for c in r28._homework_candidates(sa)]
         assert order == [3001, 3002], order
     finally:
+        r28m.university.university_courses = o_univ28
         for k, v in saved28.items():
             setattr(game, k, v)
         ab28._runner = o_ab_runner
@@ -1777,6 +1779,11 @@ def run_tests():
         assert len(written) == 2
     finally:
         dv_cfg.save_mini, game.active_sim = saved_mini, saved_active
+
+    # 30c. Settings-page rows under each pair: the loyalty meter (a bar) and the shared relationship
+    vr = dv.view_rows({'devotion': 45.44, 'fri': 12.2, 'rom': 30.6}, 'A', 'B')
+    assert vr[0]['percent'] == 45.4 and vr[0]['value'] == '45 / 100' and 'A 对 B' in vr[0]['label']
+    assert vr[1]['label'] == 'B → A' and vr[1]['value'] == '友谊 12 · 浪漫 31' and 'percent' not in vr[1]
 
     # 31. WW intimacy raises the relationship once per finished scene, by the configured amounts
     from simkit_ww_relationship import gain as wwg, config as ww_cfg

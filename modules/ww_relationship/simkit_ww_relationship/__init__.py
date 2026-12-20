@@ -3,7 +3,7 @@ from simkit_core import log, registry
 
 MODULE_ID = 'ww_relationship'
 MODULE_NAME = 'WW 亲密增进关系'
-MODULE_VERSION = '1.0.0'
+MODULE_VERSION = '1.0.1'
 
 try:
     from simkit_ww_relationship import config

@@ -4,25 +4,44 @@
   "version": "1.0.1",
   "author": "tnagtoc",
   "icon": "devoted.png",
-  "ui_type": "builtin_devoted",
+  "ui_type": "schema",
   "config_file": "SimKit_devoted_config.json",
   "script_file": "SimKit_Devoted.ts4script",
   "description": "可以指定一个模拟人对另一个模拟人忠诚，ta将单方面的永不背叛。",
-  "changelog": "v1.0.1：改名为「忠诚伴侣」，更新说明；设置页的文字改由模组自带（需要面板 1.3.1）。\nv1.0.0：初始发布。",
-  "ui_text": {
-    "add_button": "＋ 添加忠诚",
-    "pick_devoted": "选择忠诚者（只忠诚一个人的模拟人）",
-    "pick_object": "选择「{d}」要忠诚的人",
-    "confirm_add": "设定「{d}」忠诚于「{o}」？\n\n若「{d}」正与其他人恋爱或结婚，进入游戏后会立即分手/离婚，双方关系清零。",
-    "added": "已设定：{d} 忠诚于 {o}",
-    "confirm_remove": "取消「{d}」对「{o}」的忠诚？",
-    "removed": "已取消「{d}」对「{o}」的忠诚",
-    "remove_button": "取消忠诚",
-    "empty": "还没有设定忠诚。点击右上角「＋ 添加忠诚」，先选忠诚者，再选ta忠诚的人（需要游戏正在运行，才能列出模拟人）。多个模拟人可以忠诚同一个人，但一个模拟人只能忠诚一个人。",
-    "not_active": "尚未在游戏中生效（进入游戏后数秒内生效）",
-    "meter_label": "{d} 对 {o} 的忠诚值",
-    "relation_label": "{o} → {d}",
-    "relation_value": "友谊 {f} · 浪漫 {r}",
-    "note": "忠诚者会拒绝他人的浪漫与亲密互动，不会与他人结婚生子；设定时若已与他人恋爱或结婚，会分手/离婚，双方关系清零。被忠诚的人感情照常变化；若ta与他人恋爱、亲密或怀孕，忠诚者会吃醋并劝ta分手，ta可以拒绝。「友谊 / 浪漫」是两人共享的关系值，代表被忠诚的人的感情；「忠诚值」是忠诚者自己的感情，只增不减。"
-  }
+  "changelog": "v1.0.1：改名为「忠诚伴侣」，更新说明；设置页和图标改由模组自带，以后修改只需更新模组（需要面板 1.3.1）。\nv1.0.0：初始发布。",
+  "schema": [
+    {
+      "type": "note",
+      "desc": "忠诚者会拒绝他人的浪漫与亲密互动，不会与他人结婚生子；设定时若已与他人恋爱或结婚，会分手/离婚，双方关系清零。被忠诚的人感情照常变化；若ta与他人恋爱、亲密或怀孕，忠诚者会吃醋并劝ta分手，ta可以拒绝。「友谊 / 浪漫」是两人共享的关系值，代表被忠诚的人的感情；「忠诚值」是忠诚者自己的感情，只增不减。"
+    },
+    {
+      "type": "list",
+      "key": "pairs",
+      "label": "忠诚关系",
+      "desc": "多个模拟人可以忠诚同一个人，但一个模拟人只能忠诚一个人。需要游戏正在运行，才能列出模拟人。",
+      "fields": [
+        {
+          "key": "devoted",
+          "type": "sim",
+          "pick_title": "选择忠诚者（只忠诚一个人的模拟人）",
+          "unique": true
+        },
+        {
+          "key": "object",
+          "type": "sim",
+          "pick_title": "选择「{devoted}」要忠诚的人",
+          "not_same_as": "devoted"
+        }
+      ],
+      "item_title": "{devoted} 忠诚于 {object}",
+      "add_label": "＋ 添加忠诚",
+      "remove_label": "取消忠诚",
+      "empty_text": "还没有设定忠诚。点击「＋ 添加忠诚」，先选忠诚者，再选ta忠诚的人。",
+      "confirm_add": "设定「{devoted}」忠诚于「{object}」？\n\n若「{devoted}」正与其他人恋爱或结婚，进入游戏后会立即分手/离婚，双方关系清零。",
+      "confirm_remove": "取消「{devoted}」对「{object}」的忠诚？",
+      "rows_file": "SimKit_devoted_view.json",
+      "item_key": "{devoted.id}:{object.id}",
+      "rows_pending_text": "尚未在游戏中生效（进入游戏后数秒内生效）"
+    }
+  ]
 }
