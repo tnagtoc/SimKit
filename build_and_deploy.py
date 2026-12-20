@@ -1,27 +1,28 @@
-"""One-click SimKit builder:
+"""SimKit release builder (runs on GitHub Actions, Windows + Python 3.7 - see .github/workflows/release.yml):
 1) Compiles lightweight C# WPF SimKit_Panel.exe (.NET 4.8, ~160KB, all icons embedded)
 2) Runs automated Python 3.7 tests
 3) Compiles SimKit_Core.ts4script + every module in modules/<name>/ (skipping _template)
-4) Generates dist/release_repo/ (ready to upload to GitHub Releases v{SUITE_VERSION}) + catalog.json with SHA-256
+4) Generates dist/release_repo/ (uploaded to GitHub Releases v{SUITE_VERSION}) + catalog.json with SHA-256
 5) Copies catalog.json to repo root too (for raw/jsDelivr fallback)
-6) Deploys cleanly to Mods\\SimKit (migrating legacy Mods\\SimSchedules config & backing up old folder to prevent duplicate mods!)
-7) Creates dist/SimKit_Release.zip (starter pack users unzip straight into Mods\\)
+6) Creates dist/SimKit_Release.zip (starter pack users unzip straight into Mods\\)
 """
 import glob
 import hashlib
 import json
 import os
 import py_compile
+import re
 import shutil
 import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.0.0'
+SUITE_VERSION = '1.0.1'
+PANEL_CHANGELOG = 'v1.0.1：模块中心显示每个模块的下载次数。'
+CORE_CHANGELOG = 'v1.0.1：防止把模拟人塞进有人正在睡的床；睡眠时段结束后可靠地叫醒模拟人。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 
 PROJ = os.path.dirname(os.path.abspath(__file__))
-PY37 = os.path.join(PROJ, 'tools', 'py37', 'python.exe')
 CORE_SRC = os.path.join(PROJ, 'core')
 MODULES_DIR = os.path.join(PROJ, 'modules')
 WPF_SRC = os.path.join(PROJ, 'wpf_app')
@@ -29,11 +30,6 @@ ICONS_DIR = os.path.join(PROJ, 'assets', 'icons')
 DIST_DIR = os.path.join(PROJ, 'dist')
 REPO_DIST = os.path.join(DIST_DIR, 'release_repo')
 BUILD_DIR = os.path.join(PROJ, '_build_tmp')
-
-SIMS4_DOC = os.path.join(os.path.expanduser('~'), 'Documents', 'Electronic Arts', 'The Sims 4')
-MODS_DIR = os.path.join(SIMS4_DOC, 'Mods')
-MODS_TARGET = os.path.join(MODS_DIR, 'SimKit')
-OLD_MODS_SCHED = os.path.join(MODS_DIR, 'SimSchedules')
 
 NET48_DIR = r'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 CSC_EXE = os.path.join(NET48_DIR, 'csc.exe')
@@ -114,14 +110,17 @@ def _compile_tree_to_ts4script(src_dir, out_ts4, bundle_ctypes=False):
         os.chdir(old_cwd)
 
     if bundle_ctypes:
-        py37_zip = os.path.join(os.path.dirname(sys.executable), 'python37.zip')
-        with zipfile.ZipFile(py37_zip) as z:
-            for name in z.namelist():
-                if name.startswith('ctypes/') and name.endswith('.pyc') and '/macholib/' not in name:
-                    dest = os.path.join(BUILD_DIR, name)
-                    os.makedirs(os.path.dirname(dest), exist_ok=True)
-                    with open(dest, 'wb') as f:
-                        f.write(z.read(name))
+        # The game's Python has no ctypes; bundle the standard library one, compiled by this Python 3.7.
+        ctypes_src = os.path.join(sys.prefix, 'Lib', 'ctypes')
+        for root, dirs, files in os.walk(ctypes_src):
+            dirs[:] = [d for d in dirs if d not in ('test', 'macholib', '__pycache__')]
+            for fn in sorted(files):
+                if not fn.endswith('.py'):
+                    continue
+                rel = os.path.relpath(os.path.join(root, fn), ctypes_src)
+                dest = os.path.join(BUILD_DIR, 'ctypes', rel[:-3] + '.pyc')
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                py_compile.compile(os.path.join(root, fn), cfile=dest, doraise=True)
 
     with zipfile.ZipFile(out_ts4, 'w', zipfile.ZIP_DEFLATED) as zf:
         for root, _dirs, files in os.walk(BUILD_DIR):
@@ -152,7 +151,7 @@ def compile_py37_step():
         _compile_tree_to_ts4script(mod_path, out_ts4, bundle_ctypes=False)
 
 
-def build_catalog_and_deploy():
+def build_catalog():
     core_pkg_src = os.path.join(PROJ, 'package_src', 'SimKit_Core.package')
     core_pkg_dst = os.path.join(REPO_DIST, 'SimKit_Core.package')
     shutil.copy2(core_pkg_src, core_pkg_dst)
@@ -207,11 +206,11 @@ def build_catalog_and_deploy():
             'url': REPO_RELEASE_BASE + 'SimKit_Panel.exe',
             'sha256': sha256_file(panel_exe),
             'size': os.path.getsize(panel_exe),
-            'changelog': 'SimKit 初始发布版：轻量自定义 WPF 面板、内置模块中心与在线更新器。',
+            'changelog': PANEL_CHANGELOG,
         },
         'core': {
             'version': SUITE_VERSION,
-            'changelog': 'SimKit Core v1.0.0：共享注册总线、配置热重载、实时状态同步与点击小人入口。',
+            'changelog': CORE_CHANGELOG,
             'files': [
                 {
                     'name': 'SimKit_Core.ts4script',
@@ -249,15 +248,6 @@ def build_catalog_and_deploy():
     with open(release_inst_tmp, 'w', encoding='utf-8') as f:
         json.dump(release_installed_manifest, f, indent=2, ensure_ascii=False)
 
-    installed_manifest = {
-        'core_version': SUITE_VERSION,
-        'panel_version': SUITE_VERSION,
-        'modules': installed_modules,
-    }
-    inst_tmp = os.path.join(DIST_DIR, 'SimKit_installed.json')
-    with open(inst_tmp, 'w', encoding='utf-8') as f:
-        json.dump(installed_manifest, f, indent=2, ensure_ascii=False)
-
     # Starter pack zip (Basic Edition: users unzip straight into Mods\)
     release_zip = os.path.join(DIST_DIR, 'SimKit_Release.zip')
     release_files = [
@@ -275,106 +265,43 @@ def build_catalog_and_deploy():
     print('  built SimKit_Release.zip (Basic Edition): {:,} bytes ({:.1f} KB)'.format(
         os.path.getsize(release_zip), os.path.getsize(release_zip) / 1024.0))
 
-    # Local dev deploy keeps all built modules in Mods\SimKit
-    starter_files = [
-        (core_ts4, 'SimKit_Core.ts4script'),
-        (core_pkg_dst, 'SimKit_Core.package'),
-        (panel_exe, 'SimKit_Panel.exe'),
-        (inst_tmp, 'SimKit_installed.json'),
-        (os.path.join(PROJ, 'README.md'), 'README.txt'),
-    ] + [(src, name) for _, src, name in built_module_files]
 
-    # Deploy cleanly to Mods\SimKit: NEVER overwrite live .ts4script/.package while Sims 4 is running!
-    os.makedirs(MODS_TARGET, exist_ok=True)
-    game_running = _is_sims4_running()
-    pending_dir = os.path.join(MODS_TARGET, '_pending_updates')
-    if game_running:
-        os.makedirs(pending_dir, exist_ok=True)
-        print('  NOTE: The Sims 4 is running -> staging .ts4script/.package into _pending_updates (will auto-apply on game exit)')
-    for src, dst_name in starter_files:
-        is_game_asset = dst_name.lower().endswith(('.ts4script', '.package'))
-        if game_running and is_game_asset:
-            shutil.copy2(src, os.path.join(pending_dir, dst_name))
-            continue
-        dst = os.path.join(MODS_TARGET, dst_name)
-        try:
-            shutil.copy2(src, dst)
-        except PermissionError:
-            if dst_name.lower().endswith('.exe'):
-                old_dst = dst + '.old'
-                try:
-                    if os.path.exists(old_dst):
-                        os.remove(old_dst)
-                    os.replace(dst, old_dst)
-                    shutil.copy2(src, dst)
-                    print('  replaced running {} via rename-swap (takes effect on next open)'.format(dst_name))
-                except Exception as exc:
-                    print('  NOTE: {} is currently open; close it and re-run build_and_deploy.py ({})'.format(dst_name, exc))
-            else:
-                os.makedirs(pending_dir, exist_ok=True)
-                shutil.copy2(src, os.path.join(pending_dir, dst_name))
-                print('  NOTE: {} is locked by The Sims 4; staged into _pending_updates'.format(dst_name))
-
-    if game_running:
-        panel_target = os.path.join(MODS_TARGET, 'SimKit_Panel.exe')
-        if os.path.isfile(panel_target):
-            try:
-                DETACHED = 0x00000008
-                NO_WIN = 0x08000000
-                subprocess.Popen(
-                    [panel_target, '--wait-apply', MODS_TARGET],
-                    cwd=MODS_TARGET,
-                    creationflags=DETACHED | NO_WIN,
-                    close_fds=True,
-                )
-                print('  started silent background watcher -> will auto-apply _pending_updates as soon as The Sims 4 closes!')
-            except Exception as exc:
-                print('  NOTE: could not start exit watcher:', exc)
-
-    # Safely migrate user's existing SimSchedules_config.json & move old Mods\SimSchedules out of Mods to prevent duplicate execution!
-    if os.path.isdir(OLD_MODS_SCHED):
-        old_cfg = os.path.join(OLD_MODS_SCHED, 'SimSchedules_config.json')
-        new_cfg = os.path.join(MODS_TARGET, 'SimKit_Schedules_config.json')
-        if os.path.exists(old_cfg) and not os.path.exists(new_cfg):
-            shutil.copy2(old_cfg, new_cfg)
-            print('  migrated existing schedule config -> SimKit_Schedules_config.json')
-        backup_dir = os.path.join(SIMS4_DOC, 'SimSchedules_migrated_backup')
-        try:
-            if os.path.exists(backup_dir):
-                shutil.rmtree(backup_dir)
-            shutil.move(OLD_MODS_SCHED, backup_dir)
-            print('  moved old Mods\\SimSchedules ->', backup_dir, '(prevents duplicate schedules)')
-        except PermissionError:
-            print('  NOTE: Mods\\SimSchedules is currently locked by The Sims 4; close the game and remove Mods\\SimSchedules so old & new schedules do not both run.')
-
-    print('  deployed cleanly to:', MODS_TARGET)
-
-
-def _is_sims4_running():
-    try:
-        out = subprocess.check_output(['tasklist', '/FI', 'IMAGENAME eq TS4_x64.exe'], text=True, stderr=subprocess.DEVNULL)
-        return 'TS4_x64.exe' in out
-    except Exception:
-        return False
+def check_versions():
+    """Stop the build when the version numbers disagree (they must all match the release tag)."""
+    models = open(os.path.join(WPF_SRC, 'Models.cs'), encoding='utf-8').read()
+    m = re.search(r'PanelVersion\s*=\s*"([^"]+)"', models)
+    panel_ver = m.group(1) if m else None
+    if panel_ver != SUITE_VERSION:
+        raise RuntimeError('wpf_app/Models.cs PanelVersion is {} but SUITE_VERSION is {}'.format(panel_ver, SUITE_VERSION))
+    reg = open(os.path.join(CORE_SRC, 'simkit_core', 'registry.py'), encoding='utf-8').read()
+    m = re.search(r"CORE_VERSION\s*=\s*'([^']+)'", reg)
+    core_ver = m.group(1) if m else None
+    if core_ver != SUITE_VERSION:
+        raise RuntimeError('core/simkit_core/registry.py CORE_VERSION is {} but SUITE_VERSION is {}'.format(core_ver, SUITE_VERSION))
+    tag = os.environ.get('GITHUB_REF_NAME', '')
+    if os.environ.get('GITHUB_REF_TYPE') == 'tag' and tag != 'v' + SUITE_VERSION:
+        raise RuntimeError('release tag {} does not match SUITE_VERSION {}'.format(tag, SUITE_VERSION))
+    if sys.version_info[:2] != (3, 7):
+        raise RuntimeError('build with Python 3.7 (the game runs 3.7); this is {}'.format(sys.version.split()[0]))
 
 
 def main():
-    if '--compile-step' in sys.argv:
-        compile_py37_step()
-        return
+    check_versions()
+    if os.path.isdir(DIST_DIR):
+        shutil.rmtree(DIST_DIR)
 
     print('1) Compiling lightweight C# WPF SimKit_Panel.exe (.NET 4.8)...')
     build_wpf_exe()
 
     print('2) Running automated tests under Python 3.7...')
-    subprocess.check_call([PY37, os.path.join(PROJ, 'tests', 'test_simkit.py')])
+    subprocess.check_call([sys.executable, os.path.join(PROJ, 'tests', 'test_simkit.py')])
 
     print('3) Compiling SimKit Core + all modules under Python 3.7...')
-    subprocess.check_call([PY37, os.path.abspath(__file__), '--compile-step'])
+    compile_py37_step()
 
-    print('4) Generating catalog.json, SimKit_Release.zip, and deploying to Mods\\SimKit...')
-    build_catalog_and_deploy()
-    print('SIMKIT BUILD & DEPLOY COMPLETE!')
+    print('4) Generating catalog.json and SimKit_Release.zip...')
+    build_catalog()
+    print('SIMKIT BUILD COMPLETE!')
 
 
 if __name__ == '__main__':

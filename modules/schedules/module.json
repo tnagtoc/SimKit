@@ -1,12 +1,12 @@
 {
   "id": "schedules",
   "name": "模拟人日程表",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "tnagtoc",
   "icon": "menu.png",
   "ui_type": "builtin_schedules",
   "config_file": "SimKit_Schedules_config.json",
   "script_file": "SimKit_Schedules.ts4script",
   "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
-  "changelog": "v1.0.0: 迁移为 SimKit 模块；修复强制吃饭失效、修复禁止自主做饭下偷吃优格速食、修复睡觉顺延挤占早餐。"
+  "changelog": "v1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。"
 }

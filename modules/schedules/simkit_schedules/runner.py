@@ -18,6 +18,14 @@ NEED_LOW = 0.3
 BABY_HUNGER_CRITICAL = 0.15
 BLADDER_SLEEP_WAKE = 0.15
 STUCK_TICKS = 20
+# After a forced, window-only sleep ends: keep checking this many ticks that the Sim really got up.
+WAKE_FOLLOWUP_TICKS = 15
+# How long (ticks) a Sim keeps waiting for their own bed before giving it up and picking another.
+OWN_BED_PATIENCE = 30
+# After a grab step finishes, wait this many ticks for the game to start eating the food in hand.
+GRAB_TO_EAT_WAIT = 4
+# Never announce a block start that was crossed during a jump in time bigger than this (loading, travel).
+NOTIFY_MAX_GAP_MINUTES = 30
 
 # Tasks that make sense to carry over if missed; sleep is strictly time-windowed so NEVER carries over.
 CARRYABLE_TASKS = frozenset({'eat', 'shower', 'homework', 'work'})
@@ -72,6 +80,13 @@ class TaskState:
         self.feed_attempts = 0
         self.work_sent = False
         self.has_slept = False
+        # Bed this Sim owns for the whole sleep block (kept while they get up for the toilet / food).
+        self.bed_id = None
+        self.bed_part_id = None
+        self.bed_wait = 0
+        self.grab_wait_until = 0
+        # Every interaction seen for this task, to notice the player's cancel on any of them (e.g. bunk bed chains).
+        self.seen_sis = weakref.WeakSet()
 
 
 class ShowerLine:
@@ -147,6 +162,8 @@ class Runner:
         self._tick_cache = {}
         self._notified = set()
         self._logged = set()
+        self._wake = {}
+        self._last_clock = None
 
     def _is_pushed(self, si):
         try:
@@ -175,6 +192,7 @@ class Runner:
         self._toilet_trip = {}
         self._stale_q = {}
         self._emergency_feed = {}
+        self._wake = {}
         self.showers.clear()
         if from_disk:
             self._pushed_sis = weakref.WeakSet()
@@ -437,11 +455,13 @@ class Runner:
         finished_status = ('done', 'skipped', 'cancelled', 'gave_up')
         self._eat_budget = MAX_EAT_PUSHES_PER_TICK
         work_list = []
-        new_blocks = {}
+        present_scheds = set()
 
         for sim in game.instanced_sims():
             sid = sim.sim_id
             scheds = self.schedules_for(sim)
+            for sch in scheds:
+                present_scheds.add(sch.id)
             st = self.states.get(sid)
             if st is not None and st.status in finished_status:
                 self._finished.setdefault(sid, set()).add(st.key)
@@ -535,10 +555,6 @@ class Runner:
                 st = TaskState(key, task, self._order, chosen_name, mode)
                 self._order += 1
                 self.states[sid] = st
-                # Only genuine new schedule windows emit a "现在是 XX 时间" notification —
-                # NEVER emit block-start notifications when silently catching up a carried-over task!
-                if not is_carry:
-                    new_blocks[key] = (chosen_name, task)
             work_list.append((st.order, sid, sim, st))
 
         work_list.sort(key=lambda w: (w[0], w[1]))
@@ -579,10 +595,21 @@ class Runner:
         except Exception:
             pass
 
-        for key, (sname, task) in new_blocks.items():
-            if key not in self._notified:
-                self._notified.add(key)
-                self._notify_start(sname, task)
+        try:
+            self._wake_watchdog()
+        except Exception:
+            pass
+
+        # "现在是 XX 时间" is announced exactly when a block's start time is reached on the clock
+        # (once per schedule block per day), never late because a Sim was still busy with something else,
+        # never for carried-over catch-up tasks, and never for a block already running when the game loads.
+        if enabled:
+            try:
+                self._notify_block_starts(minute, dow, abs_day, present_scheds)
+            except Exception:
+                game.warn_once('notify_clock', 'could not work out schedule notifications')
+        else:
+            self._last_clock = abs_day * 1440 + minute
 
         if self._dirty:
             self._dirty = False
@@ -602,6 +629,31 @@ class Runner:
             external_ui.write_live_state()
         except Exception:
             pass
+
+    def _notify_block_starts(self, minute, dow, abs_day, present_scheds):
+        now_abs = abs_day * 1440 + minute
+        prev_abs = self._last_clock
+        self._last_clock = now_abs
+        if prev_abs is None or now_abs <= prev_abs or now_abs - prev_abs > NOTIFY_MAX_GAP_MINUTES:
+            return
+        self._notified = {k for k in self._notified if k[2] >= abs_day - 2}
+        for sch in self.schedules:
+            if not sch.enabled or sch.id not in present_scheds:
+                continue
+            for b in sch.blocks:
+                for back in (1, 0):
+                    day_abs = abs_day - back
+                    day_dow = (dow - back) % 7
+                    if day_dow not in b.days:
+                        continue
+                    start_abs = day_abs * 1440 + b.start
+                    if not (prev_abs < start_abs <= now_abs):
+                        continue
+                    key = (sch.id, b.index, day_abs)
+                    if key in self._notified:
+                        continue
+                    self._notified.add(key)
+                    self._notify_start(sch.name, b.task)
 
     def _notify_start(self, sched_name, task):
         try:
@@ -1198,12 +1250,13 @@ class Runner:
                 break
             tries += 1
             if self._push(sim, aff, obj):
+                self.note_eat_grab(sim.sim_id)
                 return True
         return False
 
     def _maybe_sleep_hunger_running(self, sim, st, running):
         hunger = game.motive_percent(sim.sim_info, 'motive_Hunger')
-        if hunger is None or hunger >= NEED_LOW:
+        if hunger is None or hunger >= NEED_LOW or self.eat_grab_recent(sim.sim_id):
             return
         if self._push_eat_candidate(sim):
             for si in list(running):
@@ -1218,6 +1271,10 @@ class Runner:
             return True
         hunger = game.motive_percent(sim.sim_info, 'motive_Hunger')
         if hunger is not None and hunger < NEED_LOW:
+            if self.eat_grab_recent(sim.sim_id):
+                # Just grabbed food: give them time to eat it instead of grabbing another plate.
+                st.status, st.note = 'waiting', 'going to eat because hungry'
+                return True
             if self._push_eat_candidate(sim):
                 st.status, st.note = 'waiting', 'going to eat because hungry'
                 return True
@@ -1250,6 +1307,8 @@ class Runner:
             st.last_cand_key = None
         if st.status in ('running', 'queued'):
             st.status = 'pending'
+        # The target of the last push is forgotten, but the bed they OWN (st.bed_id) is kept for the whole block,
+        # so a Sim who gets up for the toilet or food goes back to the same bed and nobody else takes it.
         st.target_id = None
         st.target_part_id = None
         if self._is_helper_for_other(sim.sim_id):
@@ -1337,6 +1396,12 @@ class Runner:
                 continue
             if other_st.task == 'sleep' and other_st.status in ('queued', 'running') and other_st.target_id is not None:
                 claimed.setdefault(other_st.target_id, []).append((other_sid, other_st.target_part_id))
+        # A bed owned by a Sim who is only temporarily out of it (toilet, food, ...) stays theirs until they are
+        # definitely done sleeping; only a partner who may share it can use the other side.
+        for bed_id, (owner_sid, part_id) in self._bed_owners(exclude_sid=sim.sim_id).items():
+            lst = claimed.setdefault(bed_id, [])
+            if all(c[0] != owner_sid for c in lst):
+                lst.append((owner_sid, part_id))
 
         cands = []
         seen = set()
@@ -1405,6 +1470,20 @@ class Runner:
             st.failed_clear_tick = self._tick_no
 
         cands = self._sleep_candidates(sim)
+        if st.bed_id is not None:
+            own = [c for c in cands if getattr(c[5], 'id', None) == st.bed_id]
+            if st.bed_wait >= OWN_BED_PATIENCE or not self._bed_exists(st.bed_id):
+                log.info('{} gave up their bed (not available)'.format(game.sim_name(sim.sim_info)))
+                st.bed_id = None
+                st.bed_part_id = None
+                st.bed_wait = 0
+            elif own:
+                cands = own
+            else:
+                # Their own bed is taken right now: wait for it instead of switching beds.
+                st.bed_wait += 1
+                st.status, st.note, st.bed_blocked = 'waiting', 'waiting for own bed', True
+                return
         if not cands:
             st.status, st.note, st.bed_blocked = 'waiting', 'all beds are occupied', True
             return
@@ -1424,6 +1503,7 @@ class Runner:
                 st.status, st.note, st.bed_blocked = 'queued', '', False
                 st.target_id = getattr(obj, 'id', None)
                 st.target_part_id = getattr(tgt, 'id', None) if tgt is not obj else None
+                st.bed_wait = 0
                 st.last_cand_key = cand_key
                 st.extra_affs.add(aff)
                 st.attempts = 0
@@ -1433,7 +1513,56 @@ class Runner:
                 return
             st.failed_cands.add(cand_key)
         st.attempts += 1
+        if st.bed_id is not None:
+            # The game refused their own bed: count it towards giving the bed up.
+            st.bed_wait += 10
         st.status, st.note, st.bed_blocked = 'pending', 'the game refused the bed', True
+
+    def _remember_bed(self, st, si):
+        """Record the bed a Sim actually fell asleep in as theirs for this block (sofas etc. are never owned)."""
+        try:
+            tgt = getattr(si, 'target', None)
+            if tgt is None or getattr(tgt, 'is_sim', False):
+                return
+            owner = getattr(tgt, 'part_owner', None) or tgt
+            bid = getattr(owner, 'id', None)
+            if bid is None:
+                return
+            obj_nm = (getattr(getattr(owner, 'definition', None), 'name', '') or '').lower()
+            aff_nm = game.affordance_name(getattr(si, 'affordance', None))
+            if 'bed' not in obj_nm and not classify.is_bed_sleep_name(aff_nm):
+                return
+            st.bed_id = bid
+            st.bed_part_id = getattr(tgt, 'id', None) if tgt is not owner else None
+            st.bed_wait = 0
+        except Exception:
+            pass
+
+    def _bed_owners(self, exclude_sid=None):
+        """bed id -> (owner sim id, part id) for every Sim still inside their sleep block."""
+        out = {}
+        for sid, st in self.states.items():
+            if sid == exclude_sid or st.task != 'sleep' or st.bed_id is None:
+                continue
+            if st.status in ('done', 'skipped', 'cancelled', 'gave_up'):
+                continue
+            if self._sim_by_id(sid) is None:
+                continue
+            out[st.bed_id] = (sid, st.bed_part_id)
+        return out
+
+    def bed_owner(self, bed_id):
+        """Sim id that owns this bed for their current sleep block, or None."""
+        if bed_id is None:
+            return None
+        owner = self._bed_owners().get(bed_id)
+        return owner[0] if owner else None
+
+    def _bed_exists(self, bed_id):
+        for obj in game.lot_objects():
+            if getattr(obj, 'id', None) == bed_id:
+                return True
+        return False
 
     def _pick_helper(self, toddler, for_sleep=False, allow_wake_required=False):
         info = getattr(toddler, 'sim_info', None)
@@ -1792,8 +1921,47 @@ class Runner:
         for obj in game.lot_objects():
             consider(1, obj)
 
+        # University students: the homework of the class that meets soonest comes first.
+        courses = game.university_courses(sim.sim_info) if age == 'youngadult' or age == 'adult' or age == 'elder' else []
+        if courses and cands:
+            def urgency(obj):
+                toks = game.object_course_tokens(obj)
+                best = None
+                for ctoks, minutes, done in courses:
+                    if minutes is None or not (toks & ctoks):
+                        continue
+                    # Homework already finished for a class goes after every class that still needs it.
+                    score = minutes + (100000 if done else 0)
+                    if best is None or score < best:
+                        best = score
+                return best if best is not None else 200000
+            cands = [(urgency(c[4]),) + c for c in cands]
+            cands.sort(key=lambda c: (c[0], c[1], c[2], c[3], c[4]))
+            self._log_uni_homework(sim, courses, cands)
+            return [(c[1] * 10 + c[2] * 2 + c[3], c[5], c[6]) for c in cands]
+
         cands.sort(key=lambda c: (c[0], c[1], c[2], c[3]))
         return [(c[0] * 10 + c[1] * 2 + c[2], c[4], c[5]) for c in cands]
+
+    def _log_uni_homework(self, sim, courses, ranked):
+        """Write once per Sim per day how university homework was ranked (for checking in SimKit_log.txt)."""
+        try:
+            day = int(services.time_service().sim_now.absolute_days())
+        except Exception:
+            day = None
+        key = ('uni_hw', sim.sim_id, day)
+        if key in self._logged:
+            return
+        self._logged.add(key)
+        parts = []
+        for c in ranked[:6]:
+            obj = c[5]
+            nm = getattr(getattr(obj, 'definition', None), 'name', '') or type(obj).__name__
+            parts.append('{} [{}] urgency={}'.format(nm, game.affordance_name(c[6]), c[0]))
+        log.info('university homework for {}: classes={} order={}'.format(
+            game.sim_name(sim.sim_info),
+            ['{}:{}min{}'.format('/'.join(sorted(t)[:3]), m, ' done' if d else '') for t, m, d in courses],
+            parts))
 
     def _task_candidates(self, sim, task):
         if task == 'homework':
@@ -1870,27 +2038,31 @@ class Runner:
                 st.status, st.note = 'gave_up', 'could not eat grabbed leftovers'
                 return
             # If the Sim only finished a 'Grab' step (e.g. GrabServing / GrabLeftovers) and hasn't
-            # actually consumed food yet, wait briefly for Sims 4 to chain generic_consume_food,
-            # and keep the eat-grab grace window active so consume_food is NEVER blocked!
-            if not getattr(st, 'ate_consume', False) and getattr(st, 'eat_grab_ticks', 0) < 4:
-                self.note_eat_grab(sim.sim_id)
+            # actually eaten yet, give the game a few minutes to start eating the food in hand (no new grab
+            # meanwhile), and keep the eat-grab grace window active so consume_food is NEVER blocked!
+            if not getattr(st, 'ate_consume', False):
                 st.eat_grab_ticks = getattr(st, 'eat_grab_ticks', 0) + 1
+                if st.eat_grab_ticks > 2:
+                    st.status, st.note = 'done', 'grabbed food twice without eating'
+                    return
+                self.note_eat_grab(sim.sim_id)
+                st.grab_wait_until = self._tick_no + GRAB_TO_EAT_WAIT
                 st.status = 'pending'
                 st.note = 'getting ready to eat'
                 return
             if game.is_toddler(sim.sim_info) and not st.own_meal_done:
                 st.own_meal_done = True
                 pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
-                thresh = NEED_FULL if st.mode == 'suggest' else NEED_MAX
-                if pct is None or pct < thresh:
+                if pct is None or pct < NEED_FULL:
                     st.status = 'pending'
                     return self._feed_toddler_idle(sim, st, give_up)
                 st.status = 'done'
                 return
-            # Inside a FORCED eat window: resume if interrupted or hunger still < 75%!
+            # Inside a FORCED eat window: resume only if the meal was interrupted before they were full (< 80%),
+            # or they are still really hungry (< 30%) - never grab a second plate when nearly full.
             pct_now = game.motive_percent(sim.sim_info, 'motive_Hunger')
             interrupted = bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
-            if st.mode == 'require' and ((interrupted and (pct_now is None or pct_now < NEED_FULL)) or (pct_now is not None and pct_now < NEED_RESUME)):
+            if st.mode == 'require' and ((interrupted and (pct_now is None or pct_now < NEED_FULL)) or (pct_now is not None and pct_now < NEED_LOW)):
                 st.status, st.note = 'pending', 'resuming interrupted meal'
                 st.si = None
                 st.ate_consume = False
@@ -1898,8 +2070,12 @@ class Runner:
                 return
             st.status = 'done'
             return
+        if not getattr(st, 'ate_consume', False) and self._tick_no < getattr(st, 'grab_wait_until', 0):
+            st.status, st.note = 'pending', 'getting ready to eat'
+            return
+        # Forced or not, a Sim who is already nearly full (>= 80%) does not go for food.
         pct = game.motive_percent(sim.sim_info, 'motive_Hunger')
-        if pct is not None and pct >= (NEED_FULL if st.mode == 'suggest' else NEED_MAX):
+        if pct is not None and pct >= NEED_FULL:
             st.status, st.note = 'skipped', 'not hungry'
             return
         if getattr(self, '_eat_budget', 0) <= 0:
@@ -2082,11 +2258,21 @@ class Runner:
         running, queued = self._task_sis(sim, st)
         if st.si is None and (running or queued):
             st.si = (running or queued)[0]
-        if st.si is not None and getattr(st.si, 'user_canceled', False):
+        for si in running + queued:
+            try:
+                st.seen_sis.add(si)
+            except TypeError:
+                pass
+        # The player's cancel can land on ANY interaction of the task, not only the first one we noticed
+        # (bunk beds chain climb -> sleep -> climb, so the cancelled one is often not st.si).
+        user_cancelled = (st.si is not None and game.was_user_canceled(st.si)) or any(
+            game.was_user_canceled(si) for si in list(st.seen_sis))
+        if user_cancelled:
             # If the player interrupted a FORCED task by giving a temporary order (e.g. go to toilet),
             # wait for the player's order to finish and RESUME the forced task instead of abandoning it!
             if st.mode == 'require' and self._player_others(sim, st):
                 st.si = None
+                st.seen_sis = weakref.WeakSet()
                 st.status, st.note = 'waiting', 'following your order'
                 return
             st.status, st.note = 'cancelled', 'cancelled by player'
@@ -2104,7 +2290,7 @@ class Runner:
                     cur_eat_nm = game.affordance_name(getattr(running[0], 'affordance', None)).lower()
                     if any(w in cur_eat_nm for w in ('grab', 'leftover')):
                         self.note_eat_grab(sim.sim_id)
-                    if any(w in cur_eat_nm for w in ('consume', 'food_eat', 'eat_active', 'eat_passive')):
+                    if not any(w in cur_eat_nm for w in ('grab', 'leftover')):
                         st.ate_consume = True
                         self.note_eat_grab(sim.sim_id)
                 if st.task == 'sleep':
@@ -2113,6 +2299,7 @@ class Runner:
                     is_sleep_si = self.classifier.matches(cur_name, 'sleep') and cur_aff not in st.feed_affs
                     if is_sleep_si:
                         st.has_slept = True
+                        self._remember_bed(st, running[0])
                         self.clear_toilet_trip(sim.sim_id)
                         if st.mode == 'require':
                             # Only hold energy below full INSIDE the sleep window; once carried over past wake-up time,
@@ -2159,6 +2346,14 @@ class Runner:
         running, queued = self._task_sis(sim, st)
         for si in running + queued:
             game.cancel(si, 'SimSchedules: block ended')
+        if st.task == 'sleep' and not self._is_carry_key(st.key):
+            # A forced sleep that may not carry over must really end: the game can defer or refuse the cancel
+            # (e.g. mid posture change), so keep checking for a few minutes that the Sim actually got up.
+            self._wake[sim.sim_id] = {
+                'until': self._tick_no + WAKE_FOLLOWUP_TICKS,
+                'tries': 0,
+                'affs': set(st.extra_affs),
+            }
         if st.helper_id and st.helper_id != sim.sim_id:
             helper = self._sim_by_id(st.helper_id)
             if helper is not None:
@@ -2166,6 +2361,40 @@ class Runner:
                     aff = getattr(si, 'affordance', None)
                     if aff in st.extra_affs:
                         game.cancel(si, 'SimSchedules: block ended')
+
+    def _wake_watchdog(self):
+        for sid in list(self._wake):
+            w = self._wake[sid]
+            if self._tick_no > w['until']:
+                del self._wake[sid]
+                continue
+            st = self.states.get(sid)
+            if st is not None and st.task == 'sleep' and st.status not in ('done', 'skipped', 'cancelled', 'gave_up'):
+                # A new sleep block started: that one is in charge now.
+                del self._wake[sid]
+                continue
+            sim = self._sim_by_id(sid)
+            if sim is None:
+                del self._wake[sid]
+                continue
+            sleeping = []
+            for si, _r in list(game.sim_interactions(sim)):
+                aff = getattr(si, 'affordance', None)
+                if aff is None:
+                    continue
+                if aff not in w['affs'] and not self.classifier.matches(game.affordance_name(aff), 'sleep'):
+                    continue
+                # Leave alone a sleep the player ordered after the block ended.
+                if game.is_user_directed(si) and not self._is_pushed(si):
+                    continue
+                sleeping.append(si)
+            if not sleeping:
+                del self._wake[sid]
+                continue
+            for si in sleeping:
+                game.cancel(si, 'SimSchedules: sleep time is over', as_user=w['tries'] >= 1)
+            w['tries'] += 1
+            log.info('sleep window over: waking {} (try {})'.format(game.sim_name(sim.sim_info), w['tries']))
 
     def live_sim_state(self, sim_info, sim):
         sid = sim_info.sim_id

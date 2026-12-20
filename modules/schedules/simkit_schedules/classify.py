@@ -227,7 +227,8 @@ def is_food_recipe(affordance):
             if issubclass(affordance, StartCraftingMixin):
                 nm = (getattr(affordance, '__name__', '') or '').lower()
                 if any(w in nm for w in ('fridge', 'stove', 'oven', 'grill', 'microwave', 'cook', 'bake',
-                                         'snack', 'quick', 'waffle', 'pressurecooker', 'pizza', 'mixer', 'meal', 'food')) \
+                                         'snack', 'quick', 'waffle', 'pressurecooker', 'pizza', 'mixer', 'meal', 'food',
+                                         'hotpot', 'hot_pot', 'oden')) \
                         and not any(w in nm for w in ('grabwater', 'grab_water', 'getwater', 'get_water')):
                     return True
     except Exception:
@@ -235,10 +236,28 @@ def is_food_recipe(affordance):
     return False
 
 
+_POT_DISH_EAT_TOKENS = frozenset({
+    'grab', 'eat', 'consume', 'serving', 'serve', 'leftover', 'leftovers',
+    'clean', 'repair', 'upgrade', 'inspect', 'sell', 'buy',
+})
+
+
+def is_pot_dish_cook_name(name):
+    """True for making hot pot (火锅) or oden (关东煮) - cooking that does not use the words 'cook'/'bake'.
+    Grabbing or eating an already made hot pot / oden is NOT cooking."""
+    toks = tokens(name)
+    is_pot = 'oden' in toks or 'hotpot' in toks or _has_phrase(toks, ['hot', 'pot'])
+    if not is_pot:
+        return False
+    return not (set(toks) & _POT_DISH_EAT_TOKENS)
+
+
 def is_cook_prep_name(name):
     """True for cooking/baking/grilling/prep steps (NOT socials or eating ready food)."""
     if is_noise_interaction(name):
         return False
+    if is_pot_dish_cook_name(name):
+        return True
     n = (name or '').lower()
     if n == 'crafting_resume' or n.startswith('crafting_resume'):
         return True

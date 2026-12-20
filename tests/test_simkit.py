@@ -639,22 +639,38 @@ def run_tests():
                     assert sat_s[0].autonomy_on('sleeping', dow=0, minute=9 * 60) is True  # Sun 09:00 after Sun 07:00 suggest
                     assert sat_s[0].autonomy_on('sleeping', dow=0, minute=6 * 60 + 30) is False  # Sun 06:30 still after Sat 22:00 require
 
-                    # (b) Forced eat resume threshold is 75%: at 65% (< 75%) resumes, at 78% (>= 75%, not canceled) marks done!
-                    st_nat65 = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
-                    st_nat65.status = 'running'
-                    st_nat65.ate_consume = True
-                    st_nat65.si = types.SimpleNamespace(has_been_canceled=False)
-                    game.motive_percent = lambda info, m: 0.65
-                    r._handle_eat_idle(fake_sim, st_nat65, was_active=True, give_up=6)
-                    assert st_nat65.status == 'pending', st_nat65.status
+                    # (b) Forced eat never grabs a second plate when nearly full: after a finished (not interrupted) meal
+                    #     it is done unless still really hungry (< 30%); an interrupted meal resumes only below 80%.
+                    def _eat_after(pct, canceled):
+                        st_e = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                        st_e.status = 'running'
+                        st_e.ate_consume = True
+                        st_e.si = types.SimpleNamespace(has_been_canceled=canceled)
+                        game.motive_percent = lambda info, m: pct
+                        r._handle_eat_idle(fake_sim, st_e, was_active=True, give_up=6)
+                        return st_e.status
+                    assert _eat_after(0.65, False) == 'done'
+                    assert _eat_after(0.78, False) == 'done'
+                    assert _eat_after(0.25, False) == 'pending'
+                    assert _eat_after(0.65, True) == 'pending'
+                    assert _eat_after(0.85, True) == 'done'
 
-                    st_nat78 = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
-                    st_nat78.status = 'running'
-                    st_nat78.ate_consume = True
-                    st_nat78.si = types.SimpleNamespace(has_been_canceled=False)
-                    game.motive_percent = lambda info, m: 0.78
-                    r._handle_eat_idle(fake_sim, st_nat78, was_active=True, give_up=6)
-                    assert st_nat78.status == 'done', st_nat78.status
+                    # (c) Forced eat does not start when the Sim is already nearly full (>= 80%)
+                    st_full = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    game.motive_percent = lambda info, m: 0.85
+                    r._handle_eat_idle(fake_sim, st_full, was_active=False, give_up=6)
+                    assert st_full.status == 'skipped', st_full.status
+
+                    # (d) After only a grab step finished, no new food is grabbed while the game starts eating the held food
+                    pushed.clear()
+                    st_grab = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
+                    st_grab.status = 'running'
+                    game.motive_percent = lambda info, m: 0.30
+                    r._handle_eat_idle(fake_sim, st_grab, was_active=True, give_up=6)
+                    assert st_grab.status == 'pending' and st_grab.note == 'getting ready to eat'
+                    r._handle_eat_idle(fake_sim, st_grab, was_active=False, give_up=6)
+                    assert pushed == [] and st_grab.note == 'getting ready to eat', (pushed, st_grab.note)
+                    r._eat_grab_tick.clear()
 
                     # (e) Unified forced-priority + <15% baby care rule:
                     # - Caregiver priority: parent (0) > relative (1) > other (2)
@@ -1033,22 +1049,53 @@ def run_tests():
             sn = types.SimpleNamespace(hour=lambda: h, minute=lambda: m, day=lambda: 0, absolute_days=lambda: 5)
             srv_mod.time_service = lambda: types.SimpleNamespace(sim_now=sn)
 
-        # 17:30 -> homework starts, emits ('常用', 'homework')
+        # Loading the game in the middle of a block (17:30, first tick) does NOT announce it
+        set_time(17, 30)
+        r23.tick()
+        assert notified_23 == [], notified_23
+
+        # Fresh day: 16:59 -> nothing; 17:00 -> homework announced exactly at its start time
+        r23._last_clock = None
+        r23.states.clear()
+        r23._finished.clear()
+        r23._carry.clear()
+        set_time(16, 59)
+        r23.tick()
+        assert notified_23 == [], notified_23
+        set_time(17, 0)
+        r23.tick()
+        assert notified_23 == [('常用', 'homework')], notified_23
         set_time(17, 30)
         r23.tick()
         assert notified_23 == [('常用', 'homework')], notified_23
 
-        # 18:05 -> homework carried over, eat starts -> emits ONLY ('常用', 'eat')
+        # 18:00 -> homework carried over, eat starts -> announced ONCE at 18:00 even though nobody is eating yet
+        set_time(17, 59)
+        r23.tick()
+        set_time(18, 0)
+        r23.tick()
+        assert notified_23 == [('常用', 'homework'), ('常用', 'eat')], notified_23
         set_time(18, 5)
         r23.tick()
         assert notified_23 == [('常用', 'homework'), ('常用', 'eat')], notified_23
 
-        # 18:20 -> Sim finishes eating -> next tick picks up carried-over homework -> MUST NOT notify homework again!
+        # 18:21 -> Sim finishes eating -> next tick picks up carried-over homework -> MUST NOT notify homework again!
         r23.states[901].status = 'done'
         set_time(18, 21)
         r23.tick()
         assert r23.states[901].task == 'homework' and r23._is_carry_key(r23.states[901].key)
         assert notified_23 == [('常用', 'homework'), ('常用', 'eat')], 'carry-over fired spurious notification: ' + str(notified_23)
+
+        # Nobody from the schedule on the lot -> no notifications for it
+        game.instanced_sims = lambda: []
+        r23._last_clock = None
+        set_time(16, 59)
+        r23.tick()
+        notified_23.clear()
+        r23._notified.clear()
+        set_time(17, 0)
+        r23.tick()
+        assert notified_23 == [], notified_23
     finally:
         game.instanced_sims = o_inst23
         r23._handle = o_handle23
@@ -1384,6 +1431,138 @@ def run_tests():
         game.active_sim = orig_act_sim
         game.object_affordances = orig_obj_affs27
         game.lot_objects = orig_lot27
+
+    # 28. v1.0.1 fixes: bed ownership, no waking/switching, cancel on any task interaction, wake-up after
+    #     window-only forced sleep, hot pot / oden blocked, university homework urgency.
+    from simkit_schedules import runner as r28m, autonomy_block as ab28, classify as cl28
+    r28 = r28m.Runner()
+    r28.classifier = cl28.Classifier(config.KEYWORDS)
+    saved28 = {k: getattr(game, k) for k in (
+        'instanced_sims', 'lot_objects', 'push', 'need_percent', 'motive_percent', 'is_toddler', 'is_infant',
+        'is_child', 'can_share_bed', 'cancel', 'university_courses', 'is_user_directed')}
+    o_ab_runner = ab28._runner
+    try:
+        def mk_sim(i, age='adult'):
+            return types.SimpleNamespace(
+                sim_id=i, si_state=[], queue=[], inventory_component=[],
+                position=types.SimpleNamespace(__sub__=lambda s, o: types.SimpleNamespace(magnitude=lambda: 1.0)),
+                sim_info=types.SimpleNamespace(sim_id=i, household_id=1, age=types.SimpleNamespace(name=age.upper()),
+                                               first_name='S{}'.format(i), last_name='Sim'))
+        sa, sb = mk_sim(1001), mk_sim(1002)
+        aff_bs = make_aff('bed_Sleep')
+        bed1 = FakeObj(2001, 'bedSingle_One', [aff_bs])
+        bed2 = FakeObj(2002, 'bedSingle_Two', [aff_bs])
+        game.instanced_sims = lambda: [sa, sb]
+        game.lot_objects = lambda: [bed1, bed2]
+        game.need_percent = lambda s, t: 0.2
+        game.motive_percent = lambda info, m: 0.6
+        game.is_toddler = lambda info: False
+        game.is_infant = lambda info: False
+        game.is_child = lambda info: False
+        game.can_share_bed = lambda a, b: False
+        pushed28 = []
+        game.push = lambda sim, aff, obj: (pushed28.append((sim.sim_id, obj.id)), True)[1]
+
+        # Sim A fell asleep in bed1 -> owns it for the block
+        st_a = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'S', 'suggest')
+        r28.states[1001] = st_a
+        sleep_si = types.SimpleNamespace(affordance=aff_bs, target=bed1)
+        r28._remember_bed(st_a, sleep_si)
+        assert st_a.bed_id == 2001
+        # A gets up for the toilet: B (waiting for a bed) must NOT take bed1, gets bed2
+        st_a.status = 'waiting'
+        st_b = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 1, 'S', 'suggest')
+        r28.states[1002] = st_b
+        r28._start_sleep(sb, st_b)
+        assert pushed28[-1] == (1002, 2002), pushed28
+        # Autonomy may not put anyone else into A's bed either
+        ab28._runner = lambda: r28
+        auto_ctx = types.SimpleNamespace(sim=sb, source=1)
+        assert ab28._check_autonomy(aff_bs, bed1, auto_ctx) is not None
+        # A comes back: goes to their OWN bed again (never switches), even though bed2 is closer in the list
+        game.lot_objects = lambda: [bed2, bed1]
+        st_b.target_id = None
+        r28.states.pop(1002)
+        r28._start_sleep(sa, st_a)
+        assert pushed28[-1] == (1001, 2001), pushed28
+        # If someone else is lying in A's bed, A waits for it instead of switching
+        bed1.in_use = True
+        st_a.status = 'pending'
+        r28._start_sleep(sa, st_a)
+        assert st_a.note == 'waiting for own bed' and pushed28[-1] == (1001, 2001)
+        bed1.in_use = False
+        # A is definitely done sleeping -> bed1 is free for others again
+        st_a.status = 'done'
+        assert r28.bed_owner(2001) is None
+        assert ab28._check_autonomy(aff_bs, bed1, auto_ctx) is None
+
+        # Never pushed into a bed someone is lying in, even when no interaction reports it (posture only)
+        sc = mk_sim(1003)
+        sc.posture_state = types.SimpleNamespace(body=types.SimpleNamespace(target=bed2))
+        game.instanced_sims = lambda: [sa, sb, sc]
+        assert [getattr(u, 'sim_id', None) for u in saved28['instanced_sims'] and game.bed_users(bed2)] == [1003]
+
+        # Player cancels the climb/sleep chain on a bunk bed: cancel seen on a later interaction still counts
+        game.instanced_sims = lambda: [sa]
+        st_bunk = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'S', 'suggest')
+        r28.states = {1001: st_bunk}
+        class FakeSI:  # real interactions can be weak-referenced; SimpleNamespace cannot
+            def __init__(self, aff):
+                self.affordance = aff
+                self.user_canceled = False
+        si_first = FakeSI(make_aff('bunkBed_Sleep'))
+        si_second = FakeSI(make_aff('bunkBed_Sleep_Top'))
+        sa.si_state = [si_first, si_second]
+        r28._handle(sa, st_bunk, {})
+        assert st_bunk.si is si_first
+        si_second.user_canceled = True
+        sa.si_state = [si_first]
+        pushed28.clear()
+        r28._handle(sa, st_bunk, {})
+        assert st_bunk.status == 'cancelled' and pushed28 == [], (st_bunk.status, pushed28)
+
+        # Forced, window-only sleep: after the window the Sim is woken, and the cancel is retried as the player's
+        cancels = []
+        game.cancel = lambda si, reason, as_user=False: cancels.append(as_user)
+        game.is_user_directed = lambda si: False
+        st_fs = r28m.TaskState((9, 0, 10, 'sleep', 'require'), 'sleep', 0, 'S', 'require')
+        still_asleep = types.SimpleNamespace(affordance=aff_bs, target=bed1)
+        sa.si_state = [still_asleep]
+        r28.states = {}
+        r28._end_block(sa, st_fs)
+        assert cancels == [False]
+        r28._tick_no += 1
+        r28._wake_watchdog()
+        assert cancels == [False, False]
+        r28._tick_no += 1
+        r28._wake_watchdog()
+        assert cancels == [False, False, True]
+        sa.si_state = []
+        r28._wake_watchdog()
+        assert 1001 not in r28._wake
+
+        # Hot pot / oden: making it is cooking (blocked when cooking autonomy is off), eating it is not
+        assert 'cook' in ab28.categories(make_aff('HotPot_Cook'))
+        assert 'cook' in ab28.categories(make_aff('Oden_Make'))
+        assert 'cook' not in ab28.categories(make_aff('hotpot_GrabServing'))
+
+        # University: homework of the class that meets soonest comes first
+        aff_hw = make_aff('homework_DoHomework')
+        hw_art = FakeObj(3001, 'univHomework_ArtHistory', [aff_hw])
+        hw_bio = FakeObj(3002, 'univHomework_Biology', [aff_hw])
+        game.lot_objects = lambda: [hw_art, hw_bio]
+        game.university_courses = lambda info: [({'art', 'history'}, 600, False), ({'biology'}, 120, False)]
+        sa.sim_info.age = types.SimpleNamespace(name='YOUNGADULT')
+        order = [c[1].id for c in r28._homework_candidates(sa)]
+        assert order == [3002, 3001], order
+        # Homework already finished for the sooner class -> the other class comes first
+        game.university_courses = lambda info: [({'art', 'history'}, 600, False), ({'biology'}, 120, True)]
+        order = [c[1].id for c in r28._homework_candidates(sa)]
+        assert order == [3001, 3002], order
+    finally:
+        for k, v in saved28.items():
+            setattr(game, k, v)
+        ab28._runner = o_ab_runner
 
     print('ALL SIMKIT TESTS PASSED!')
 

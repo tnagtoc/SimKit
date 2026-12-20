@@ -320,6 +320,14 @@ def _check_autonomy(cls, target, context):
                     other_users = [u for u in game.bed_users(bed) if getattr(u, 'sim_id', None) != sim.sim_id]
                     if other_users and any(not game.can_share_bed(sim, u) for u in other_users):
                         return TestResult(False, 'SimSchedules: bed sharing not allowed for this pair')
+                    # A bed whose owner only got up for a moment (toilet, food) is still theirs until they are
+                    # definitely done sleeping; only a partner who may share it can lie down.
+                    runner = _runner()
+                    owner_id = runner.bed_owner(getattr(bed, 'id', None))
+                    if owner_id is not None and owner_id != sim.sim_id:
+                        owner_sim = runner._sim_by_id(owner_id)
+                        if owner_sim is None or not game.can_share_bed(sim, owner_sim):
+                            return TestResult(False, 'SimSchedules: this bed belongs to another Sim tonight')
     except Exception:
         game.warn_once('autotest', 'autonomy check failed')
     return None

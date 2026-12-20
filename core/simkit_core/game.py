@@ -474,6 +474,20 @@ def bed_users(obj):
     for p in parts:
         _collect(p)
 
+    # Also count Sims who are lying in this bed (body posture target is the bed or one of its parts) even when
+    # no interaction currently reports it, so nobody is ever pushed into a bed someone is sleeping in.
+    try:
+        for s in instanced_sims():
+            if getattr(s, 'sim_id', id(s)) in seen:
+                continue
+            for tgt in _posture_targets(s):
+                owner = getattr(tgt, 'part_owner', None) or tgt
+                if tgt is obj or owner is obj or id(tgt) in {id(p) for p in parts}:
+                    _add(s)
+                    break
+    except Exception:
+        pass
+
     # Also check all instanced Sims' active/queued interactions targeting this bed or any of its parts
     # (catches sleepers who were already in bed before the schedule started even when parent obj.in_use is False!)
     obj_id = getattr(obj, 'id', None)
@@ -493,6 +507,26 @@ def bed_users(obj):
     except Exception:
         pass
     return found
+
+
+def _posture_targets(sim):
+    out = []
+    try:
+        ps = getattr(sim, 'posture_state', None)
+        body = getattr(ps, 'body', None) if ps is not None else None
+        t = getattr(body, 'target', None) if body is not None else None
+        if t is not None:
+            out.append(t)
+    except Exception:
+        pass
+    try:
+        p = getattr(sim, 'posture', None)
+        t = getattr(p, 'target', None) if p is not None else None
+        if t is not None and all(t is not o for o in out):
+            out.append(t)
+    except Exception:
+        pass
+    return out
 
 
 def part_supports_affordance(part, aff):
@@ -588,12 +622,31 @@ def room_id(obj):
     return None
 
 
-def cancel(si, reason):
+def cancel(si, reason, as_user=False):
+    """Cancel an interaction. as_user=True cancels it the way the player's X button does
+    (used when a normal priority cancel was deferred or refused, e.g. a Sim that keeps sleeping)."""
     try:
         from interactions.interaction_finisher import FinishingType
-        si.cancel(FinishingType.PRIORITY, cancel_reason_msg=reason)
+        ft = getattr(FinishingType, 'USER_CANCEL', None) if as_user else None
+        si.cancel(ft if ft is not None else FinishingType.PRIORITY, cancel_reason_msg=reason)
     except Exception:
         warn_once('cancel', 'could not cancel interaction')
+
+
+def was_user_canceled(si):
+    """True if the player cancelled this interaction (X button), even while it is still finishing."""
+    try:
+        if getattr(si, 'user_canceled', False):
+            return True
+        fin = getattr(si, '_finisher', None)
+        if fin is not None and getattr(fin, 'has_been_user_canceled', False):
+            return True
+        from interactions.interaction_finisher import FinishingType
+        uc = getattr(FinishingType, 'USER_CANCEL', None)
+        pending = getattr(fin, '_pending', None) if fin is not None else None
+        return uc is not None and bool(pending) and uc in pending
+    except Exception:
+        return False
 
 
 def cancel_others(sim, keep, reason):
@@ -696,3 +749,88 @@ def career_go_to_work(sim_info):
         except Exception:
             warn_once('career', 'could not send Sim to work')
     return None
+
+
+def university_courses(sim_info):
+    """For a current university student: [(course_tokens, minutes_until_next_lecture, homework_done)] per enrolled course.
+    Returns [] for anyone else or if the University pack data is not available."""
+    out = []
+    dt = getattr(sim_info, 'degree_tracker', None)
+    if dt is None:
+        return out
+    try:
+        if not dt.is_current_student():
+            return out
+        slots = list(dt.get_career_course_slots() or ())
+    except Exception:
+        return out
+    try:
+        now = services.time_service().sim_now
+    except Exception:
+        now = None
+    for career in slots:
+        try:
+            names = [type(career).__name__]
+            info = (getattr(dt, 'course_infos', None) or {}).get(getattr(career, 'guid64', None))
+            cdata = getattr(info, 'course_data', None) if info is not None else None
+            if cdata is not None:
+                names.append(getattr(cdata, '__name__', '') or '')
+            minutes = None
+            try:
+                span, start, _end = career.get_next_work_time()
+                if span is not None:
+                    minutes = span.in_minutes()
+                elif start is not None and now is not None:
+                    minutes = (start - now).in_minutes()
+            except Exception:
+                minutes = None
+            done = False
+            try:
+                metrics = career.current_level_tuning.performance_metrics.statistic_metrics
+                for metric in metrics:
+                    stat_type = getattr(metric, 'statistic', None)
+                    if stat_type is None or 'homework' not in (getattr(stat_type, '__name__', '') or '').lower():
+                        continue
+                    stat = sim_info.get_statistic(stat_type, add=False)
+                    if stat is not None and stat.get_value() >= stat.max_value:
+                        done = True
+            except Exception:
+                pass
+            toks = set()
+            for n in names:
+                for t in _name_tokens(n):
+                    toks.add(t)
+            out.append((toks, minutes, done))
+        except Exception:
+            continue
+    return out
+
+
+_GENERIC_COURSE_TOKENS = frozenset({
+    'univ', 'university', 'uni', 'course', 'courses', 'homework', 'object', 'obj', 'career', 'careers',
+    'slot', 'data', 'class', 'classes', 'item', 'book', 'paper', 'study', 'the', 'of', 'and', 'tuning',
+})
+
+
+def _name_tokens(name):
+    import re
+    toks = [t.lower() for t in re.findall('[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+', name or '')]
+    return [t for t in toks if t not in _GENERIC_COURSE_TOKENS and len(t) > 1]
+
+
+def object_course_tokens(obj):
+    """Name tokens of an object that may identify which university course it belongs to."""
+    names = []
+    try:
+        names.append(getattr(getattr(obj, 'definition', None), 'name', '') or '')
+    except Exception:
+        pass
+    try:
+        names.append(type(obj).__name__)
+    except Exception:
+        pass
+    toks = set()
+    for n in names:
+        for t in _name_tokens(n):
+            toks.add(t)
+    return toks
