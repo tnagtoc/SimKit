@@ -1,14 +1,14 @@
 {
   "id": "baby_care",
   "name": "更好的婴幼儿照顾",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "tnagtoc",
   "icon": "baby_care.png",
   "ui_type": "builtin_baby_care",
   "config_file": "SimKit_baby_care_config.json",
   "script_file": "SimKit_BabyCare.ts4script",
   "description": "模拟市民会自动照顾有需求的婴幼儿，可为每个婴幼儿设置优先分配谁来照顾，例如优先分配父母来照顾婴幼儿",
-  "changelog": "v1.0.0: 初始发布，支持全需求 <20% 自动照顾、拉了换尿布+卫生<50%转洗澡、婴儿餐椅50%尝试宝宝食物，并完美兼容日程表（更高优先级）。",
+  "changelog": "v1.0.1: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.0: 初始发布，支持全需求 <20% 自动照顾、拉了换尿布+卫生<50%转洗澡、婴儿餐椅50%尝试宝宝食物，并完美兼容日程表（更高优先级）。",
   "schema": [
     { "type": "section", "label": "核心开关" },
     { "type": "bool", "key": "enabled", "label": "启用「更好的婴幼儿照顾」", "default": true, "desc": "开启后自动监控家庭内婴儿与幼儿需求，并优先于日程表指派模拟人前往照顾。" },

@@ -130,7 +130,7 @@ def disk_mtime():
 
 def has_disk_changed():
     mt = disk_mtime()
-    return mt is not None and _last_mtime is not None and mt != _last_mtime
+    return mt is not None and mt != _last_mtime   # also when the file did not exist at the last load
 
 
 def load():
@@ -169,6 +169,7 @@ def load():
                 _last_mtime = disk_mtime()
         except Exception as e:
             err = 'Could not read {}: {}'.format(os.path.basename(path), e)
+            _last_mtime = disk_mtime()   # a fixed file (new time stamp) is read again
             if _config is None:
                 _config = copy.deepcopy(DEFAULT_CONFIG)
     return _config, err

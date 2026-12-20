@@ -1,14 +1,14 @@
 {
   "id": "ww_relationship",
   "name": "WW 亲密增进关系",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "tnagtoc",
   "icon": "ww_relationship.png",
   "ui_type": "schema",
   "config_file": "SimKit_ww_relationship_config.json",
   "script_file": "SimKit_WWRelationship.ts4script",
   "description": "两位模拟市民在 WickedWhims（WW）中亲密结束后，双方的浪漫和友谊关系会增加，增加多少可以自己设置。需要安装 WickedWhims；滑块需要面板 1.2.0 或更高。",
-  "changelog": "v1.0.1：换成自己的图标。\nv1.0.0：初始发布。",
+  "changelog": "v1.0.2：设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.1：换成自己的图标。\nv1.0.0：初始发布。",
   "schema": [
     {
       "type": "slider",

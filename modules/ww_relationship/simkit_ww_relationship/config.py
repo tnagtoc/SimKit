@@ -68,4 +68,4 @@ def get():
 
 def has_disk_changed():
     mt = _disk_mtime()
-    return mt is not None and _mtime is not None and mt != _mtime
+    return mt is not None and mt != _mtime   # also when the file did not exist at the last load
