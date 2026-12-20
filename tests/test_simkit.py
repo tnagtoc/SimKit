@@ -1609,7 +1609,7 @@ def run_tests():
 
     # 29. Finish Homework Faster: extra progress = (speed - 1) x the game's own progress, only while doing homework
     from simkit_homework_faster import speed as hwf, config as hwf_cfg
-    assert hwf_cfg.clamp_speed(0) == 1.0 and hwf_cfg.clamp_speed(9) == 5.0
+    assert hwf_cfg.clamp_speed(0) == 1.0 and hwf_cfg.clamp_speed(12) == 10.0 and hwf_cfg.clamp_speed(9.7) == 9.5
     assert hwf_cfg.clamp_speed('2.3') == 2.5 and hwf_cfg.clamp_speed(2.2) == 2.0 and hwf_cfg.clamp_speed('x') == 1.0
 
     class HwStat:

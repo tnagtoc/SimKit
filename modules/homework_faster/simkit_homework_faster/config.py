@@ -1,4 +1,4 @@
-"""Config for Finish Homework Faster: the homework speed (1x-5x in 0.5x steps) and whether homework prefers a desk set."""
+"""Config for Finish Homework Faster: the homework speed (1x-10x in 0.5x steps) and whether homework prefers a desk set."""
 import json
 import os
 
@@ -6,7 +6,7 @@ from simkit_core import log, paths
 
 MODULE_ID = 'homework_faster'
 MIN_SPEED = 1.0
-MAX_SPEED = 5.0
+MAX_SPEED = 10.0
 
 DEFAULT_CONFIG = {
     'speed': 1.0,
@@ -30,7 +30,7 @@ def _disk_mtime():
 
 
 def clamp_speed(val):
-    """Any value -> 1.0..5.0, rounded to the nearest 0.5."""
+    """Any value -> 1.0..10.0, rounded to the nearest 0.5."""
     try:
         v = float(val)
     except Exception:
