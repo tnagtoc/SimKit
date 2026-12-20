@@ -1,10 +1,10 @@
 {
-  "suite_version": "1.3.3",
+  "suite_version": "1.3.4",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
     "version": "1.3.1",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/SimKit_Panel.exe",
-    "sha256": "e532c0bdfe8428b514e0cb6f85ba22538527be98dc8d72b764dba49aec1d58eb",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/SimKit_Panel.exe",
+    "sha256": "83b3d6b6649d5a66d6511676f62a4337b1c28532a78f5ec74e06126e9daf21c3",
     "size": 774144,
     "changelog": "v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
   },
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/SimKit_Core.ts4script",
-        "sha256": "c62aef9dda82204cfebd8af7d9c0121b86cf70019608b7c26c28483deda44165"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/SimKit_Core.ts4script",
+        "sha256": "aa0c5032caa703dd663dc0f2a670ba486be3da40ca4387f0eaac152a14bf4f46"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -92,10 +92,10 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_baby_care.zip",
-      "sha256": "5afa1dd3e08b039aa20379fa015e5154835aa9040d353c0f0c5d72b773736f8c",
-      "size": 62117,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/icon_baby_care.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/module_baby_care.zip",
+      "sha256": "7ad842951127e720b0de5812b6944b05b964dbf28c80c3cbabad98b736a33228",
+      "size": 62121,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/icon_baby_care.png",
       "icon_sha256": "1e4a30232a6320d096158225716b13aa01239df00bccbf0a32154d0a9fd96bf9"
     },
     {
@@ -147,10 +147,10 @@
       "files": [
         "SimKit_Devoted.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_devoted.zip",
-      "sha256": "838e911881545b6c5305d957b2004e9c5c76da1ba4f998712e7805f2a474edd6",
-      "size": 32625,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/icon_devoted.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/module_devoted.zip",
+      "sha256": "933313a4badae20e15b48e29d3a23e09c61a46bf77214719cd7ff60b6e28b4ad",
+      "size": 32621,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/icon_devoted.png",
       "icon_sha256": "d8e033835e9baf041263e7fcbc9f7e31fb25797ea51fe1a29213f18e9fd8ca4c"
     },
     {
@@ -180,29 +180,29 @@
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_homework_faster.zip",
-      "sha256": "707b6cd431ac5d822a00feb22ef834484e526b9611ab1c60431af9f55dc58a8d",
-      "size": 11614,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/icon_homework_faster.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/module_homework_faster.zip",
+      "sha256": "3b2a468523706d7f95eb93ce4b6851d9a44ad848d9e0bad827f67d7526307f0a",
+      "size": 11615,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/icon_homework_faster.png",
       "icon_sha256": "2fff16801b7d505b35405d0cf5ff0fc6f4d074f13b0a2c3285fa46ddb96da791"
     },
     {
       "id": "schedules",
       "name": "模拟人日程表",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "author": "tnagtoc",
       "icon": "menu.png",
       "ui_type": "builtin_schedules",
       "config_file": "SimKit_Schedules_config.json",
       "script_file": "SimKit_Schedules.ts4script",
       "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
-      "changelog": "v1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
+      "changelog": "v1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_schedules.zip",
-      "sha256": "a2785268264c19c6c9935b4118bde883886f96a66b5cc824f1b4a0aa94ee6aff",
-      "size": 82974
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/module_schedules.zip",
+      "sha256": "5534cbe9334e728e3ee5ca263771c2641ef7f48a44c0594a3d0518bc09293f40",
+      "size": 83280
     },
     {
       "id": "ww_relationship",
@@ -240,10 +240,10 @@
       "files": [
         "SimKit_WWRelationship.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/module_ww_relationship.zip",
-      "sha256": "4da6811d0237774e618c20744052de4a3d57a8e51e9c49e21d1e051ad46269ec",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/module_ww_relationship.zip",
+      "sha256": "36505b345de4f9b55dd701c20dfa155ef863200a197b043e8375e6899b2e067e",
       "size": 19645,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.3/icon_ww_relationship.png",
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.4/icon_ww_relationship.png",
       "icon_sha256": "de89776d174a7e3344caf3ec9592c1cee78a936ea15edbe16fd1018579ca4b25"
     }
   ]
