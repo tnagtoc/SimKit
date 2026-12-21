@@ -1902,6 +1902,24 @@ def run_tests():
             game.lot_objects = lambda: [chair_far, sofa]                     # no desk set on the lot: game chooses
             si_none = PrefSI('homework_DoHomework', hw_obj)
             assert not hwd.apply(si_none) and si_none.pref == set()
+            # Only the game's homework interactions are hooked, never every interaction in the game
+            class BaseSI:
+                def __init__(self, target):
+                    self.target = target
+                    self.pref = set()
+
+                def add_preferred_objects(self, objs):
+                    self.pref |= set(objs)
+            hw_cls = type('homework_DoHomework', (BaseSI,), {})
+            hw_cls.affordance = hw_cls
+            chat_cls = type('social_Chat', (BaseSI,), {})
+            chat_cls.affordance = chat_cls
+            assert hwd.install([hw_cls, chat_cls]) == 1
+            assert hwd.install([hw_cls, chat_cls]) == 0                       # already hooked: not twice
+            assert '__init__' not in chat_cls.__dict__ and '__init__' in hw_cls.__dict__
+            game.lot_objects = lambda: [desk1, chair1, chair_far, sofa]
+            assert hw_cls(hw_obj).pref == {desk1, chair1}
+            assert chat_cls(hw_obj).pref == set()
         finally:
             game.lot_objects = saved29c
     finally:

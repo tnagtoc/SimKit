@@ -3,15 +3,16 @@ from simkit_core import log, registry
 
 MODULE_ID = 'homework_faster'
 MODULE_NAME = '更快地完成作业'
-MODULE_VERSION = '1.0.5'
+MODULE_VERSION = '1.0.6'
 
 try:
     from simkit_homework_faster import config
     from simkit_homework_faster.speed import RUNNER
-    from simkit_homework_faster import desk  # noqa: F401  (installs the desk-preference hook)
+    from simkit_homework_faster import desk
 
     def _on_zone_load():
         config.load()
+        desk.install()
         RUNNER.start()
 
     def _on_poll():
@@ -22,6 +23,7 @@ try:
     def _on_set_enabled(enabled):
         if enabled:
             config.load()
+            desk.install()
             RUNNER.start()
         else:
             RUNNER.stop()

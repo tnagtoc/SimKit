@@ -1,6 +1,7 @@
 """Prefer a matching desk and chair for homework (优先使用配套书桌椅完成作业).
 
-When a Sim starts plain homework (the interaction's target is the homework item), we tell the game which
+Only the game's homework interactions are hooked (install(), on zone load), never every interaction in the
+game. When a Sim starts plain homework (the interaction's target is the homework item), we tell the game which
 seats we would like it to use: every chair that stands next to a desk on the lot, plus those desks. The game's
 own seat choice (posture scoring) gives a bonus to an interaction's preferred objects
 (InteractionContext.preferred_objects), so the Sim walks to a free desk set when there is one; when there is
@@ -81,16 +82,43 @@ def apply(si):
     return True
 
 
-try:
-    from interactions.base.super_interaction import SuperInteraction
-    from simkit_core.injector import inject_method
+def _wrap_init(cls):
+    orig = cls.__init__
 
-    @inject_method(SuperInteraction, '__init__')
-    def _si_init(original, self, *args, **kwargs):
-        original(self, *args, **kwargs)
+    def __init__(self, *args, **kwargs):
+        orig(self, *args, **kwargs)
         try:
             apply(self)
         except Exception:
             game.warn_once('hw_desk', '[homework_faster] desk preference failed')
-except Exception:
-    pass
+
+    cls.__init__ = __init__
+    cls._simkit_desk = True
+
+
+def install(classes=None):
+    """Hook only the game's homework interactions (not every interaction in the game): their construction adds
+    the desk-set preference. Called on zone load; classes already hooked are skipped. Returns how many were hooked."""
+    if classes is None:
+        try:
+            import services
+            import sims4.resources
+            from interactions.base.super_interaction import SuperInteraction
+            mgr = services.get_instance_manager(sims4.resources.Types.INTERACTION)
+            classes = [t for t in mgr.types.values() if isinstance(t, type) and issubclass(t, SuperInteraction)]
+        except Exception:
+            game.warn_once('hw_desk_install', '[homework_faster] could not look up homework interactions')
+            return 0
+    n = 0
+    for cls in classes:
+        try:
+            if 'homework' not in game.affordance_name(cls).lower() or '_simkit_desk' in cls.__dict__:
+                continue
+            _wrap_init(cls)
+            n += 1
+        except Exception:
+            continue
+    if n and 'installed' not in _logged:
+        _logged.add('installed')
+        log.info('[homework_faster] desk preference hooked {} homework interaction(s)'.format(n))
+    return n
