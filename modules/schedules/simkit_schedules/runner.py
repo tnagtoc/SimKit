@@ -1053,6 +1053,23 @@ class Runner:
                 pass
         return out
 
+    def _on_toilet(self, sim):
+        for si, _r in list(game.sim_interactions(sim)):
+            try:
+                if classify.is_toilet_interaction(game.affordance_name(getattr(si, 'affordance', None))):
+                    return True
+                tgt = getattr(si, 'target', None)
+                if tgt is None or getattr(tgt, 'is_sim', False):
+                    continue
+                owner = getattr(tgt, 'part_owner', None) or tgt
+                name = '{} {}'.format(type(owner).__name__,
+                                      getattr(getattr(owner, 'definition', None), 'name', '') or '').lower()
+                if 'toilet' in name:
+                    return True
+            except Exception:
+                pass
+        return False
+
     def _toilet_others(self, others):
         out = []
         for si in others:
@@ -2334,6 +2351,12 @@ class Runner:
         if st.task == 'sleep' and st.mode == 'suggest':
             if self._maybe_sleep_hunger_idle(sim, st):
                 return
+        # Still on the toilet or getting off it (toilet posture, standing up from it, flushing): a task pushed now
+        # goes in front of getting up and leaves the Sim sitting on the toilet. Wait until they are off it.
+        if self._on_toilet(sim):
+            self.note_toilet_trip(sim.sim_id)
+            st.status, st.note = 'waiting', 'using toilet'
+            return
         was_active = st.status in ('running', 'queued')
         if st.task == 'sleep':
             return self._handle_sleep_idle(sim, st, was_active)

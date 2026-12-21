@@ -1626,6 +1626,24 @@ def run_tests():
         del sa.posture_state
         r28.states = {}
 
+        # Just finished on the toilet (still sitting on it / standing up from it): sleep is not pushed in front
+        # of getting up; once they are off the toilet it is.
+        toilet = FakeObj(2201, 'object_toiletA_01', [])
+        st_t = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'S', 'suggest')
+        r28.states = {1001: st_t}
+        game.lot_objects = lambda: [bed1]
+        posture_ctx = types.SimpleNamespace(source=game.InteractionContext.SOURCE_POSTURE_GRAPH)
+        sa.si_state = [types.SimpleNamespace(affordance=make_aff('generic_ToiletSit'), target=toilet, context=posture_ctx)]
+        sa.queue = [types.SimpleNamespace(affordance=make_aff('sim-stand'), target=toilet)]
+        del pushed28[:]
+        r28._handle(sa, st_t, {})
+        assert pushed28 == [] and st_t.note == 'using toilet', (pushed28, st_t.status, st_t.note)
+        sa.si_state = []
+        sa.queue = []
+        r28._handle(sa, st_t, {})
+        assert pushed28 == [(1001, 2001)], (pushed28, st_t.status, st_t.note)
+        r28.states = {}
+
         # Player cancels the climb/sleep chain on a bunk bed: cancel seen on a later interaction still counts
         game.instanced_sims = lambda: [sa]
         st_bunk = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'S', 'suggest')
