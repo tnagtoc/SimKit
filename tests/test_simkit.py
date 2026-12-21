@@ -1223,6 +1223,19 @@ def run_tests():
         assert autonomy_block.block_reason(aff_auto_snack, sim23) is not None
         assert autonomy_block.block_reason(aff_quick_yogurt, sim23) is not None
 
+        # A Sim already cooking on their own when cooking gets turned off finishes the dish: the next step the
+        # game pushes (a continuation) is not refused, otherwise the dish is left half made with a stuck progress
+        # bar. Starting to cook, or picking an unfinished dish back up on their own, is still blocked.
+        saved_pc = dict(r23._player_cook)
+        r23._player_cook.clear()
+        auto_next = types.SimpleNamespace(sim=sim23, source=InteractionContext.SOURCE_AUTONOMY, continuation_id=55)
+        auto_new = types.SimpleNamespace(sim=sim23, source=InteractionContext.SOURCE_AUTONOMY, continuation_id=None)
+        assert autonomy_block._check_autonomy(aff_oven_phase, None, auto_next) is None
+        assert autonomy_block._check_autonomy(aff_oven_phase, None, auto_new) is not None
+        assert autonomy_block._check_autonomy(aff_auto_cook, None, auto_next) is not None
+        assert autonomy_block._check_autonomy(aff_quick_yogurt, None, auto_next) is not None
+        r23._player_cook.update(saved_pc)
+
         # During a forced schedule block, SOURCE_SCRIPT cooking continuation is protected by _player_others
         st_req_shower = sched_runner.TaskState((77, 3, 5, 'shower', 'require'), 'shower', 1, '常用', 'require')
         si_phase2 = types.SimpleNamespace(

@@ -142,6 +142,18 @@ def _cat_exempt(sim, cat, affordance, instance=None):
     return False
 
 
+def _cooking_underway(affordance, context):
+    """A next step of cooking that has already started (chop -> stove -> oven -> serve). The game pushes each step
+    as a continuation of the one before; refusing it leaves the dish half made with its progress bar stuck.
+    Starting to cook on their own is still blocked; only a dish already on the go is finished."""
+    try:
+        if getattr(context, 'continuation_id', None) is None:
+            return False
+        return classify.is_cooking_continuation(affordance) and 'cook' in categories(affordance)
+    except Exception:
+        return False
+
+
 def _bed_free_cache():
     now = time.time()
     if now - _bed_cache.get('t', 0) < 4.0:
@@ -296,6 +308,8 @@ def _check_autonomy(cls, target, context):
                 if sim is not None and classify.is_manual_cook_trigger(cls):
                     _runner().note_player_cook(sim.sim_id)
                 return None
+            if _cooking_underway(cls, context):
+                return None
             reason = block_reason(cls, sim, target=target)
             if reason:
                 try:
@@ -416,6 +430,8 @@ def backstop(sims):
             if not game.is_autonomous(si):
                 if getattr(si, 'crafting_process', None) is not None or classify.is_manual_cook_trigger(aff):
                     runner.note_player_cook(sim.sim_id)
+                continue
+            if _cooking_underway(aff, getattr(si, 'context', None)):
                 continue
             cats = categories(aff, instance=si)
             if not cats and not req_sleep and not (req_task and classify.is_baby_care_interaction(game.affordance_name(aff))):
