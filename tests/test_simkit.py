@@ -919,6 +919,29 @@ def run_tests():
         bcr.tick()
         assert bc_pushed and bc_pushed[-1][1] == 'infant_Feed_Bottle', bc_pushed
 
+        # (g) One need that cannot be cared for must not block the others: a passed-out toddler (energy 0) who is
+        # also hungry. Feeding keeps ending at once with hunger still low -> after 2 tries it is set aside and the
+        # toddler is put to bed.
+        bcr.stop()
+        registry.clear_all_claims()
+        bc_cfg._cfg.pop('need_thresholds', None)
+        aff_bed_bc = make_aff('toddler_PutToBed')
+        bc_baby.super_affordances = lambda ctx=None: [aff_diaper, aff_bottle_bc, aff_cuddle, aff_bed_bc]
+        bc_highchair.in_use = True
+        bc_motives.update({'motive_Hunger': 0.10, 'motive_Energy': 0.0, 'motive_Social': 0.80, 'motive_Fun': 0.80})
+        bcr = baby_care.BabyCareRunner()
+        bc_pushed.clear()
+        bcr.tick(); bcr.tick(); bcr.tick()
+        assert [p[1] for p in bc_pushed] == ['infant_Feed_Bottle', 'infant_Feed_Bottle', 'toddler_PutToBed'], bc_pushed
+        # The game refuses feeding outright -> the next need is cared for in the same check
+        bcr.stop()
+        registry.clear_all_claims()
+        bcr = baby_care.BabyCareRunner()
+        bc_pushed.clear()
+        game.push = lambda sim, aff, tgt: (bc_pushed.append((sim.sim_id, aff.__name__, 0)), aff is not aff_bottle_bc)[1]
+        bcr.tick()
+        assert bc_pushed[-1][1] == 'toddler_PutToBed', bc_pushed
+
         bcr.stop()
         registry.clear_all_claims()
     finally:

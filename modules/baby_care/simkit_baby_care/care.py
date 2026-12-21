@@ -21,6 +21,8 @@ MODULE_ID = 'baby_care'
 CLAIM_PRIORITY = 100  # Higher than Schedules (50)
 MAX_ATTEMPTS = 5
 COOLDOWN_TICKS = 8
+MISSES_BEFORE_SKIP = 2   # care for a need failed this many times in a row -> set it aside ...
+SKIP_TICKS = 10          # ... for this many checks, so the next need is cared for
 
 _TOKEN_RE = re.compile('[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+')
 
@@ -300,6 +302,8 @@ class BabyCareState:
         self.attempts = 0
         self.cooldown_until = 0
         self.last_mode = ''       # e.g. 'baby_food', 'bottle', 'diaper', 'bath'
+        self.misses = {}          # need -> times its care ended (or was refused) with the need still unmet
+        self.skip_until = {}      # need -> tick until which this need is set aside so the next need gets care
 
 
 class BabyCareRunner:
@@ -451,7 +455,20 @@ class BabyCareRunner:
         return best
 
     def _determine_need(self, baby, st, cfg):
-        """Inspect baby/toddler's own needs (using per-need configurable thresholds, default 20%) and return next care kind or None."""
+        """The most urgent unmet need (see _determine_needs), or None."""
+        needs = self._determine_needs(baby, st, cfg)
+        return needs[0] if needs else None
+
+    def _determine_needs(self, baby, st, cfg):
+        """Every unmet need of the baby/toddler, most urgent first (per-need thresholds, default 20%).
+        Priority: Hunger -> Pooped/Dirty Diaper -> Hygiene -> Energy -> Bladder -> Social -> Fun."""
+        out = []
+        for kind in self._unmet_needs(baby, st, cfg):
+            if kind not in out:
+                out.append(kind)
+        return out
+
+    def _unmet_needs(self, baby, st, cfg):
         info = baby.sim_info
         bath_thresh = float(cfg.get('bath_after_diaper_threshold', 50)) / 100.0
 
@@ -459,8 +476,9 @@ class BabyCareRunner:
         if st.needs_bath_followup:
             hyg = game.motive_percent(info, 'motive_Hygiene')
             if hyg is None or hyg < bath_thresh:
-                return 'bath'
-            st.needs_bath_followup = False
+                yield 'bath'
+            else:
+                st.needs_bath_followup = False
 
         t_hunger = config.threshold_for(cfg, 'hunger')
         t_hygiene = config.threshold_for(cfg, 'hygiene')
@@ -479,20 +497,28 @@ class BabyCareRunner:
 
         # Priority order: Hunger -> Pooped/Dirty Diaper -> Hygiene -> Energy -> Bladder -> Social -> Fun
         if hunger is not None and hunger < t_hunger:
-            return 'feed'
+            yield 'feed'
         if dirty:
-            return 'diaper'
+            yield 'diaper'
         if hygiene is not None and hygiene < t_hygiene:
-            return 'bath'
+            yield 'bath'
         if energy is not None and energy < t_energy:
-            return 'sleep'
+            yield 'sleep'
         if bladder is not None and bladder < t_bladder:
-            return 'diaper'
+            yield 'diaper'
         if social is not None and social < t_social:
-            return 'social'
+            yield 'social'
         if fun is not None and fun < t_fun:
-            return 'fun'
-        return None
+            yield 'fun'
+
+    def _miss(self, baby, st, need, why):
+        n = st.misses.get(need, 0) + 1
+        st.misses[need] = n
+        if n >= MISSES_BEFORE_SKIP:
+            st.misses[need] = 0
+            st.skip_until[need] = self._tick_no + SKIP_TICKS
+            log.info('[baby_care] {}: {} for {} ({}x); caring for their other needs first'.format(
+                game.sim_name(baby.sim_info), why, need, n))
 
     def _push_care(self, helper, baby, kind, st, cfg):
         """Push the appropriate care interaction (including 50% highchair baby food roll for feed)."""
@@ -611,18 +637,29 @@ class BabyCareRunner:
                         st.needs_bath_followup = False
                 elif st.kind == 'bath':
                     st.needs_bath_followup = False
+                if st.kind and st.kind in self._determine_needs(baby, st, cfg):
+                    self._miss(baby, st, st.kind, 'care ended but the need is still unmet')
+                elif st.kind:
+                    st.misses.pop(st.kind, None)
                 st.kind = None
 
             if self._tick_no < st.cooldown_until:
                 continue
 
-            need = self._determine_need(baby, st, cfg)
-            if need is None:
+            all_needs = self._determine_needs(baby, st, cfg)
+            if not all_needs:
                 st.attempts = 0
+                st.misses.clear()
+                st.skip_until.clear()
                 continue
+            # A need whose care keeps failing (e.g. a passed-out toddler cannot be fed) is set aside for a while so
+            # the next need (e.g. putting them to bed) is cared for instead of retrying the same thing forever.
+            needs = [k for k in all_needs if self._tick_no >= st.skip_until.get(k, 0)] or all_needs
 
             helper = self._pick_caregiver(baby, exclude_ids=claimed_helpers, cfg=cfg)
             if helper is None:
+                game.warn_once('bc_nohelper_{}'.format(baby.sim_id), '[baby_care] {} needs {} but no caregiver is available'.format(
+                    game.sim_name(baby.sim_info), ', '.join(all_needs)))
                 continue
 
             # Claim caregiver BEFORE pushing so Schedules autonomy_block never blocks the pushed interaction!
@@ -630,7 +667,14 @@ class BabyCareRunner:
                 MODULE_ID, helper.sim_id, priority=CLAIM_PRIORITY,
                 reason='caring for baby/toddler', target_id=baby.sim_id,
             )
-            if self._push_care(helper, baby, need, st, cfg):
+            pushed_need = None
+            for need in needs:
+                if self._push_care(helper, baby, need, st, cfg):
+                    pushed_need = need
+                    break
+                self._miss(baby, st, need, 'no care interaction could be started')
+            if pushed_need is not None:
+                need = pushed_need
                 self._cancel_lower_priority_actions(helper, st.pushed_affs)
                 st.kind = need
                 st.helper_id = helper.sim_id
@@ -639,6 +683,7 @@ class BabyCareRunner:
                 st.attempts = 0
                 claimed_helpers.add(helper.sim_id)
             else:
+                need = needs[0]
                 registry.release_sim(MODULE_ID, helper.sim_id)
                 st.attempts += 1
                 if st.attempts >= MAX_ATTEMPTS:
