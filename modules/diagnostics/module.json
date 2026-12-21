@@ -1,0 +1,12 @@
+{
+  "id": "diagnostics",
+  "name": "运行诊断",
+  "version": "1.0.0",
+  "author": "tnagtoc",
+  "icon": "diagnostics.png",
+  "ui_type": "schema",
+  "script_file": "SimKit_Diagnostics.ts4script",
+  "description": "在后台一直记录游戏里发生的事：每个动作是谁加进队列的（玩家、自主行为还是哪个模组）、谁取消了什么动作、每个模拟人每隔 10 秒在做什么和站在哪里，以及游戏自己的报错。只保留最近约 30 分钟，写在 SimKit_diagnostic.txt（和 SimKit_log.txt 在同一个文件夹），旧内容会被覆盖，文件不会越来越大。模拟人卡住时，把这个文件发出来就能看到卡住前发生了什么。",
+  "changelog": "v1.0.0：初始发布。",
+  "schema": []
+}

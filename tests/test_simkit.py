@@ -2250,6 +2250,98 @@ def run_tests():
         for k, v in saved31.items():
             setattr(game, k, v)
 
+    # 32. 运行诊断: records queue adds (with the script mod that added them), cancels, game errors and snapshots,
+    #     keeps only the last KEEP_SECONDS and writes them to SimKit_diagnostic.txt.
+    sys.path.insert(0, os.path.join(PROJ, 'modules', 'diagnostics'))
+    from simkit_diagnostics import recorder as dg
+    saved32 = {k: getattr(game, k) for k in ('instanced_sims', 'sim_interactions')}
+    saved_mods32 = {k: sys.modules.get(k) for k in ('interactions.interaction_queue', 'sims4', 'sims4.log')}
+    o_enabled32 = dg._enabled
+    try:
+        dg._enabled = lambda: True
+        m_iq = types.ModuleType('interactions.interaction_queue')
+
+        class FakeQueue:
+            def __init__(self, sim):
+                self.sim = sim
+                self.items = []
+
+            def append(self, si):
+                self.items.append(si)
+                return True
+
+        m_iq.InteractionQueue = FakeQueue
+        m_s4 = types.ModuleType('sims4')
+        m_s4log = types.ModuleType('sims4.log')
+        m_s4log.callback_on_error_or_exception = None
+        m_s4.log = m_s4log
+        sys.modules['interactions.interaction_queue'] = m_iq
+        sys.modules['sims4'] = m_s4
+        sys.modules['sims4.log'] = m_s4log
+        dg._state['installed'] = False
+        dg._lines.clear()
+        dg.install()
+        assert getattr(FakeQueue.append, '_simkit_diag', False)
+
+        sim32 = types.SimpleNamespace(sim_id=9001, level=0, position=types.SimpleNamespace(x=1.0, z=2.0),
+                                      sim_info=types.SimpleNamespace(sim_id=9001, first_name='A', last_name='B'))
+        q32 = FakeQueue(sim32)
+        si32 = types.SimpleNamespace(affordance=make_aff('chickenCoop_ScatterFeed'), target=None,
+                                     context=types.SimpleNamespace(source=types.SimpleNamespace(name='PIE_MENU')))
+        # Added from inside a script mod: the .ts4script it was loaded from is named
+        ns = {'__file__': 'C:\\Mods\\WW\\TURBODRIVER_WickedWhims_Scripts.ts4script\\wickedwhims\\x.pyc',
+              'q': q32, 'si': si32}
+        exec('def go():\n    return q.append(si)\nres = go()', ns)
+        assert ns['res'] is True and q32.items == [si32]
+        text = '\n'.join(t for _, t in dg._lines)
+        assert 'queued A B: chickenCoop_ScatterFeed -> - [PIE_MENU] by TURBODRIVER_WickedWhims_Scripts.ts4script' in text, text
+
+        # Cancels: reason and caller recorded
+        class FakeSI32:
+            def __init__(self):
+                self.sim = sim32
+                self.affordance = make_aff('bed_Sleep')
+                self.target = None
+                self.context = types.SimpleNamespace(source=types.SimpleNamespace(name='SCRIPT'))
+
+            def cancel(self, finishing_type, cancel_reason_msg, **kwargs):
+                return 'cancelled'
+
+        dg._patch(FakeSI32, 'cancel', dg._wrap_cancel)
+        assert FakeSI32().cancel(1, 'SimSchedules: stuck fix') == 'cancelled'
+        assert 'cancel A B: bed_Sleep -> - [SCRIPT] reason="SimSchedules: stuck fix"' in dg._lines[-1][1]
+
+        # Game errors reach the file through the game's error callback
+        m_s4log.callback_on_error_or_exception('boom in autonomy')
+        assert 'GAME ERROR: boom in autonomy' in dg._lines[-1][1]
+
+        # Snapshot: every Sim's place, running and queued interactions
+        game.instanced_sims = lambda: [sim32]
+        game.sim_interactions = lambda sim: [(si32, True), (FakeSI32(), False)]
+        dg.snapshot()
+        assert 'A B @ (1.0,2.0) L0 | doing: chickenCoop_ScatterFeed' in dg._lines[-1][1], dg._lines[-1][1]
+        assert 'queued: bed_Sleep -> - [SCRIPT]' in dg._lines[-1][1]
+
+        # Old lines are dropped, the file holds the rest
+        dg._lines.appendleft((0.0, 'very old line'))
+        dg.write()
+        body = open(dg.file_path(), encoding='utf-8').read()
+        assert 'very old line' not in body and 'GAME ERROR: boom in autonomy' in body
+        # Turned off: nothing more is recorded
+        dg._enabled = lambda: False
+        n32 = len(dg._lines)
+        q32.append(si32)
+        assert len(dg._lines) == n32
+    finally:
+        dg._enabled = o_enabled32
+        for k, v in saved32.items():
+            setattr(game, k, v)
+        for k, v in saved_mods32.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
     print('ALL SIMKIT TESTS PASSED!')
 
 
