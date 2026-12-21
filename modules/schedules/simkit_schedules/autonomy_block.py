@@ -149,7 +149,7 @@ def _bed_free_cache():
     val = False
     try:
         for obj in game.lot_objects():
-            if not any(game.free_bed_targets(u, sim=None)[0] for u in beds.bed_units(obj)):   # a free bunk counts
+            if not any(game.free_bed_targets(u, sim=None)[0] for u in beds.bed_units(obj)):
                 continue
             for aff in game.object_affordances(obj, None):
                 if classify.is_bed_sleep_name(game.affordance_name(aff)) and 'sleep' in categories(aff):
@@ -316,7 +316,7 @@ def _check_autonomy(cls, target, context):
                 return TestResult(False, 'SimSchedules: this shower is held for the next Sim in line')
             # Prevent autonomous sharing of an occupied double bed by disallowed pairs (e.g. opposite-sex minors)
             if sim is not None and target is not None and 'sleep' in categories(cls):
-                bed = beds.bed_unit(target)   # a bunk is its own bed; None = the whole bunk bed, the game picks
+                bed = beds.bed_unit(target)
                 if bed is not None and classify.is_bed_sleep_name(game.affordance_name(cls)):
                     other_users = [u for u in game.bed_users(bed) if getattr(u, 'sim_id', None) != sim.sim_id]
                     if other_users and any(not game.can_share_bed(sim, u) for u in other_users):

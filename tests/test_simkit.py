@@ -1589,33 +1589,40 @@ def run_tests():
         game.instanced_sims = lambda: [sa, sb, sc]
         assert [getattr(u, 'sim_id', None) for u in saved28['instanced_sims'] and game.bed_users(bed2)] == [1003]
 
-        # Bunk bed: top and bottom are two separate beds. A sleeps on top; B (who may NOT share a double bed with A,
-        # e.g. brother and sister) is sent to the bottom bunk, is never pulled out of it, and owns it.
+        # Bunk bed: in the game it is two stacked single beds, each its own object with its own parts (edge to
+        # sit on [0], spot to lie in [1]; a part has its owner's id). A sleeps in the top bunk; B (who may NOT share
+        # a bed with A) is sent to the bottom bed as a whole object - never to the top bunk's other part.
         from simkit_schedules import beds as beds28
         game.can_share_bed = lambda a, b: False
-        bunk = FakeObj(2101, 'bedBunk_Kids', [aff_bs])
-        top = types.SimpleNamespace(id=21011, in_use=True, part_owner=bunk, get_users=lambda sims_only=True: [sa],
-                                    supports_affordance=lambda aff: True)
-        bottom = types.SimpleNamespace(id=21012, in_use=False, part_owner=bunk, get_users=lambda sims_only=True: [],
-                                       supports_affordance=lambda aff: True)
-        bunk.parts = [top, bottom]
-        sa.posture_state = types.SimpleNamespace(body=types.SimpleNamespace(target=top))
+        top = FakeObj(2101, 'bedSingle_BunkBed_Top_GP10RETbeams', [aff_bs])
+        bottom = FakeObj(2102, 'bedSingle_EP14CF', [aff_bs])
+        top_sit = types.SimpleNamespace(id=2101, in_use=False, part_owner=top, get_users=lambda sims_only=True: [],
+                                        supports_affordance=lambda aff: True)
+        top_lie = types.SimpleNamespace(id=2101, in_use=True, part_owner=top, get_users=lambda sims_only=True: [sa],
+                                        supports_affordance=lambda aff: True)
+        top.parts = [top_sit, top_lie]
+        bot_sit = types.SimpleNamespace(id=2102, in_use=False, part_owner=bottom, get_users=lambda sims_only=True: [],
+                                        supports_affordance=lambda aff: True)
+        bot_lie = types.SimpleNamespace(id=2102, in_use=False, part_owner=bottom, get_users=lambda sims_only=True: [],
+                                        supports_affordance=lambda aff: True)
+        bottom.parts = [bot_sit, bot_lie]
+        sa.posture_state = types.SimpleNamespace(body=types.SimpleNamespace(target=top_lie))
         game.instanced_sims = lambda: [sa, sb]
-        game.lot_objects = lambda: [bunk]
-        assert beds28.bed_units(bunk) == [top, bottom] and beds28.bed_units(bed1) == [bed1]
-        assert beds28.bed_unit(top) is top and beds28.bed_unit(bunk) is None and beds28.bed_unit(bed1) is bed1
+        game.lot_objects = lambda: [top, bottom]
+        assert beds28.bed_units(top) == [top] and beds28.bed_unit(top_sit) is top and beds28.bed_unit(bot_lie) is bottom
         st_a = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'S', 'suggest')
         st_b = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 1, 'S', 'suggest')
         r28.states = {1001: st_a, 1002: st_b}
-        r28._remember_bed(st_a, types.SimpleNamespace(affordance=aff_bs, target=bunk, sim=sa))   # whole bunk: from posture
-        assert st_a.bed_id == 21011, st_a.bed_id
+        r28._remember_bed(st_a, types.SimpleNamespace(affordance=aff_bs, target=top_lie, sim=sa))
+        assert st_a.bed_id == 2101, st_a.bed_id
+        del pushed28[:]
         r28._start_sleep(sb, st_b)
-        assert pushed28[-1] == (1002, 21012), pushed28
-        assert ab28._check_autonomy(aff_bs, bottom, types.SimpleNamespace(sim=sb, source=1)) is None   # not blocked
-        assert ab28._check_autonomy(aff_bs, top, types.SimpleNamespace(sim=sb, source=1)) is not None  # A's bunk
-        r28._remember_bed(st_b, types.SimpleNamespace(affordance=aff_bs, target=bottom, sim=sb))
-        assert st_b.bed_id == 21012 and r28.bed_owner(21011) == 1001 and r28.bed_owner(21012) == 1002
-        assert r28._bed_exists(21012) and not r28._bed_exists(2101 + 999)
+        assert pushed28 == [(1002, 2102)], pushed28           # the bottom bed, never the top bunk's sit part
+        assert ab28._check_autonomy(aff_bs, bot_lie, types.SimpleNamespace(sim=sb, source=1)) is None   # not blocked
+        assert ab28._check_autonomy(aff_bs, top_sit, types.SimpleNamespace(sim=sb, source=1)) is not None  # A's bunk
+        r28._remember_bed(st_b, types.SimpleNamespace(affordance=aff_bs, target=bot_lie, sim=sb))
+        assert st_b.bed_id == 2102 and r28.bed_owner(2101) == 1001 and r28.bed_owner(2102) == 1002
+        assert r28._bed_exists(2102) and not r28._bed_exists(2101 + 999)
         del sa.posture_state
         r28.states = {}
 
@@ -1637,6 +1644,25 @@ def run_tests():
         pushed28.clear()
         r28._handle(sa, st_bunk, {})
         assert st_bunk.status == 'cancelled' and pushed28 == [], (st_bunk.status, pushed28)
+
+        # Suggested sleep ends: only the sleep this module queued is dropped; a bed interaction the player queued
+        # themselves (e.g. cuddle in bed) stays.
+        ended = []
+        game.cancel = lambda si, reason, as_user=False: ended.append(si)
+        st_sg = r28m.TaskState((9, 0, 10, 'sleep', 'suggest'), 'sleep', 0, 'S', 'suggest')
+        class QSI:
+            def __init__(self, target):
+                self.affordance = aff_bs
+                self.target = target
+
+        mine = QSI(bed1)
+        players = QSI(bed2)
+        r28._mark_pushed(mine)
+        sa.si_state = []
+        sa.queue = [mine, players]
+        r28._end_block(sa, st_sg)
+        assert ended == [mine], ended
+        sa.queue = []
 
         # Forced, window-only sleep: after the window the Sim is woken, and the cancel is retried as the player's
         cancels = []

@@ -1427,7 +1427,7 @@ class Runner:
         seen = set()
         for whole in game.lot_objects():
             affs = list(game.object_affordances(whole, None))
-            for obj in beds.bed_units(whole):   # a bunk bed's top and bottom are two separate beds
+            for obj in beds.bed_units(whole):
                 oid = getattr(obj, 'id', None)
                 claimers = claimed.get(oid, [])
                 for aff in affs:
@@ -1554,10 +1554,6 @@ class Runner:
             if 'bed' not in obj_nm and not classify.is_bed_sleep_name(aff_nm):
                 return
             unit = beds.bed_unit(tgt)
-            if unit is None:   # the whole bunk bed: the bunk they lie in is their bed
-                unit = beds.unit_for_sim(getattr(si, 'sim', None), owner)
-                if unit is None:
-                    return
             bid = getattr(unit, 'id', None)
             if bid is None:
                 return
@@ -2365,9 +2361,11 @@ class Runner:
             # Block ended without carry-over -> clear eat-grab grace window so eating stops immediately!
             self._eat_grab_tick.pop(sim.sim_id, None)
         if st.mode != 'require':
+            # Only what this module queued: an interaction the player queued themselves (e.g. cuddle in bed) stays.
             running, queued = self._task_sis(sim, st)
             for si in queued:
-                game.cancel(si, 'SimSchedules: block ended')
+                if self._is_pushed(si):
+                    game.cancel(si, 'SimSchedules: block ended')
             return
         running, queued = self._task_sis(sim, st)
         for si in running + queued:
