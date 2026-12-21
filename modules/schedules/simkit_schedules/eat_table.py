@@ -1,4 +1,10 @@
-"""Activity setting: make eating SuperInteractions prefer dining tables."""
+"""Activity setting: make eating SuperInteractions prefer dining tables.
+
+The game scores a seat by its surface's preference tag when it has one (a chair at a table -> the table's tag) and
+by the seat's own tag only when it has no surface (posture_scoring: goal_surface_target first, else goal_body_target).
+So only the DINING_TABLE tag gets the bonus: also boosting SEATING_DINING gave a lone dining chair far away the same
+bonus as a seat at the table, and the closer lone chair won. Turning the setting off restores the original tuning.
+"""
 import services
 import sims4.resources
 
@@ -44,12 +50,10 @@ def apply(enabled):
     try:
         from postures import PostureTransitionTargetPreferenceTag as Tag
         table = Tag.DINING_TABLE
-        dining = Tag.SEATING_DINING
     except Exception:
         try:
             from postures.posture_graph import PostureTransitionTargetPreferenceTag as Tag
             table = Tag.DINING_TABLE
-            dining = Tag.SEATING_DINING
         except Exception as exc:
             log.error('eat_table tags failed: {}'.format(exc))
             return
@@ -62,11 +66,7 @@ def apply(enabled):
                 _orig[cls] = dict(cur) if hasattr(cur, 'items') else {}
             base = dict(_orig[cls])
             if enabled:
-                base[table] = 999
-                base[dining] = 999
-            else:
-                base.pop(table, None)
-                base.pop(dining, None)
+                base[table] = 999   # seats at a dining table only (see the note at the top)
             try:
                 from _sims4_collections import frozendict
                 cls.posture_target_preference = frozendict(base) if base else frozendict()

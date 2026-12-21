@@ -1637,6 +1637,32 @@ def run_tests():
             setattr(game, k, v)
         ab28._runner = o_ab_runner
 
+    # 28b. 要求市民在餐桌吃饭: only seats at a dining table get the bonus, never a lone dining chair; off -> original tuning
+    from simkit_schedules import eat_table as et28
+    m_post = types.ModuleType('postures')
+
+    class PrefTag:
+        DINING_TABLE = 'tag_dining_table'
+        SEATING_DINING = 'tag_seating_dining'
+    m_post.PostureTransitionTargetPreferenceTag = PrefTag
+    saved_post = sys.modules.get('postures')
+    sys.modules['postures'] = m_post
+    try:
+        EatCls = type('generic_consume_food', (), {'posture_target_preference': {'tag_sofa': 5}})
+        et28._classes = [EatCls]
+        et28._orig.clear()
+        et28.apply(True)
+        assert dict(EatCls.posture_target_preference) == {'tag_sofa': 5, 'tag_dining_table': 999}, EatCls.posture_target_preference
+        et28.apply(False)
+        assert dict(EatCls.posture_target_preference) == {'tag_sofa': 5}
+    finally:
+        et28._classes = None
+        et28._orig.clear()
+        if saved_post is None:
+            sys.modules.pop('postures', None)
+        else:
+            sys.modules['postures'] = saved_post
+
     # 29. Finish Homework Faster: extra progress = (speed - 1) x the game's own progress, only while doing homework
     from simkit_homework_faster import speed as hwf, config as hwf_cfg
     assert hwf_cfg.clamp_speed(0) == 1.0 and hwf_cfg.clamp_speed(12) == 10.0 and hwf_cfg.clamp_speed(9.7) == 9.5
