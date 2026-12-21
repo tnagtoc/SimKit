@@ -1,10 +1,10 @@
 {
-  "suite_version": "1.3.14",
+  "suite_version": "1.3.15",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
     "version": "1.3.1",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/SimKit_Panel.exe",
-    "sha256": "306b9df2946783d749f78eeca049d5234f4a76c2df579479b632f3c791bf0906",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/SimKit_Panel.exe",
+    "sha256": "9e756eea255477d491d2b63607e7b75118b3779dcc1ca6802e2556546fad8fe5",
     "size": 774144,
     "changelog": "v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
   },
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/SimKit_Core.ts4script",
-        "sha256": "b20fe8610118c966ab580671647f0fa99441564e9fba922ffc44750db984fcaf"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/SimKit_Core.ts4script",
+        "sha256": "df9accfcee50af1213d79e643ed82c53be78425b78bc2557cd7ea99a37f08504"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -92,10 +92,10 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/module_baby_care.zip",
-      "sha256": "b472f8a098744e2ed10a61b3382fa172762aa3c41a98d955fbe3ed47b7c484b2",
-      "size": 64619,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/icon_baby_care.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/module_baby_care.zip",
+      "sha256": "c3ef84d9a392d0fe99958a823347d1de6fd028761f2815b30bf9b2cc4c63d91b",
+      "size": 64622,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/icon_baby_care.png",
       "icon_sha256": "1e4a30232a6320d096158225716b13aa01239df00bccbf0a32154d0a9fd96bf9"
     },
     {
@@ -147,30 +147,30 @@
       "files": [
         "SimKit_Devoted.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/module_devoted.zip",
-      "sha256": "4fb0f99168af7789c0939168b543f5ec0f0cce6cfa2345506a47b93733230c86",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/module_devoted.zip",
+      "sha256": "2277f4af390a58b5add67be75c552ffae82c87c475e29ce509b6587e988e5913",
       "size": 35048,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/icon_devoted.png",
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/icon_devoted.png",
       "icon_sha256": "d8e033835e9baf041263e7fcbc9f7e31fb25797ea51fe1a29213f18e9fd8ca4c"
     },
     {
       "id": "diagnostics",
       "name": "运行诊断",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "tnagtoc",
       "icon": "diagnostics.png",
       "ui_type": "schema",
       "script_file": "SimKit_Diagnostics.ts4script",
       "description": "在后台记录最近约 30 分钟游戏里发生的事，保存在 SimKit 文件夹里的 SimKit_diagnostic.txt，模拟人卡住时可以用来查原因。",
-      "changelog": "v1.0.0：初始发布。",
+      "changelog": "v1.0.1：记录更准确。\nv1.0.0：初始发布。",
       "schema": [],
       "files": [
         "SimKit_Diagnostics.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/module_diagnostics.zip",
-      "sha256": "5c1bf895660c5ced76def4398ec633f8480f48f842cf3975abc8019a7cf5dd84",
-      "size": 15075,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/icon_diagnostics.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/module_diagnostics.zip",
+      "sha256": "b65280bf5652fcd1081b7b835fd192cbb09d743626a9aceb0cc0324e5e766380",
+      "size": 15147,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/icon_diagnostics.png",
       "icon_sha256": "3fd42b6080bf6acd2e42b098c314fc1d8b77e72e51ac4def5dcd4ac0ed5f186d"
     },
     {
@@ -207,29 +207,29 @@
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/module_homework_faster.zip",
-      "sha256": "e365a8431b2d793ea72a049caf6205d8d45f463d0cd534f1eef56cfc0ab3ce7a",
-      "size": 16213,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/icon_homework_faster.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/module_homework_faster.zip",
+      "sha256": "9044e4f9cf80e96ae56a5425e55ffd32ccbb9f9f3b9da1e977edcc332be49a45",
+      "size": 16215,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/icon_homework_faster.png",
       "icon_sha256": "2fff16801b7d505b35405d0cf5ff0fc6f4d074f13b0a2c3285fa46ddb96da791"
     },
     {
       "id": "schedules",
       "name": "模拟人日程表",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "author": "tnagtoc",
       "icon": "menu.png",
       "ui_type": "builtin_schedules",
       "config_file": "SimKit_Schedules_config.json",
       "script_file": "SimKit_Schedules.ts4script",
       "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
-      "changelog": "v1.0.7: 修复模拟人在去睡觉、吃饭等途中被打断，换个地方重新走，反复走不到的问题。\nv1.0.6: 修复「要求市民在餐桌吃饭」：之前单独摆在远处的餐椅和餐桌旁的座位加分一样，所以市民常跑去坐那把椅子；现在只有餐桌旁的座位优先。\nv1.0.5: 修复上下铺：强制睡觉时，下铺的模拟人不再被反复叫起来；上铺和下铺现在算两张独立的床，各睡各的。\nv1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
+      "changelog": "v1.0.8: 修复睡觉时间到了，正在聊天的模拟人一直停在原地、去不了床的问题。\nv1.0.7: 修复模拟人在去睡觉、吃饭等途中被打断，换个地方重新走，反复走不到的问题。\nv1.0.6: 修复「要求市民在餐桌吃饭」：之前单独摆在远处的餐椅和餐桌旁的座位加分一样，所以市民常跑去坐那把椅子；现在只有餐桌旁的座位优先。\nv1.0.5: 修复上下铺：强制睡觉时，下铺的模拟人不再被反复叫起来；上铺和下铺现在算两张独立的床，各睡各的。\nv1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/module_schedules.zip",
-      "sha256": "8c56846be96f66a23967b01d65e85b187bef5264a9f4f46d1c615c3bc364a6b8",
-      "size": 85421
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/module_schedules.zip",
+      "sha256": "17588ad9fb808ef52f450d21686906d4291f023fb9c36fd82651834d8af12746",
+      "size": 85531
     },
     {
       "id": "ww_relationship",
@@ -267,10 +267,10 @@
       "files": [
         "SimKit_WWRelationship.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/module_ww_relationship.zip",
-      "sha256": "6cae7c0227e858dd4b0c9195f8811fdc398c501bef6e7ff34c945ea3b09ad4bc",
-      "size": 19641,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.14/icon_ww_relationship.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/module_ww_relationship.zip",
+      "sha256": "fb7398e262e309d95a169f67b941e0ba18e27c49eb536ec1bd7b83c14928517e",
+      "size": 19646,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.15/icon_ww_relationship.png",
       "icon_sha256": "de89776d174a7e3344caf3ec9592c1cee78a936ea15edbe16fd1018579ca4b25"
     }
   ]
