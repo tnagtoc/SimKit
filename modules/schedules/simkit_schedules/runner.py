@@ -18,6 +18,15 @@ NEED_LOW = 0.3
 BABY_HUNGER_CRITICAL = 0.15
 BLADDER_SLEEP_WAKE = 0.15
 STUCK_TICKS = 20
+
+
+def _pos_key(sim):
+    """Where the Sim stands, to the nearest half metre (None if unknown)."""
+    try:
+        p = sim.position
+        return (round(float(p.x) * 2), round(float(p.z) * 2), getattr(sim, 'level', None))
+    except Exception:
+        return None
 # After a forced, window-only sleep ends: keep checking this many ticks that the Sim really got up.
 WAKE_FOLLOWUP_TICKS = 15
 # How long (ticks) a Sim keeps waiting for their own bed before giving it up and picking another.
@@ -67,6 +76,7 @@ class TaskState:
         self.helper_id = None
         self.stuck_sig = None
         self.stuck_ticks = 0
+        self.unstucks = 0
         self.toddler_last_name = ''
         self.toddler_bath_stage = False
         self.toddler_bath_done = False
@@ -830,15 +840,20 @@ class Runner:
         ints = list(game.sim_interactions(sim))
         all_run = [si for si, r in ints if r]
         mod_q = [si for si, r in ints if not r and self._is_pushed(si)]
-        sig = (st.status, st.attempts, len(running), len(queued), len(all_run), len(mod_q))
+        # A Sim who is still walking (to the bed, the plate, ...) is not stuck: their position is part of the
+        # signature, so a long walk no longer gets its task cancelled and pushed again to another target.
+        sig = (st.status, st.attempts, len(running), len(queued), len(all_run), len(mod_q), _pos_key(sim))
         if sig == st.stuck_sig:
             st.stuck_ticks += 1
         else:
             st.stuck_sig = sig
             st.stuck_ticks = 0
-        if st.stuck_ticks < STUCK_TICKS:
+        # Each time the same task had to be unstuck, wait twice as long before doing it again (20, 40, 80, 160
+        # sim minutes), so a Sim that cannot move does not get its task cancelled and pushed again every 20 minutes.
+        if st.stuck_ticks < STUCK_TICKS * (2 ** min(getattr(st, 'unstucks', 0), 3)):
             return
         st.stuck_ticks = 0
+        st.unstucks = getattr(st, 'unstucks', 0) + 1
         dropped = 0
         for si in mod_q:
             game.cancel(si, 'SimSchedules: stuck fix')
@@ -877,7 +892,7 @@ class Runner:
             if runs or not mq:
                 self._stale_q.pop(sid, None)
                 continue
-            sig = tuple(sorted(id(si) for si in mq))
+            sig = (tuple(sorted(id(si) for si in mq)), _pos_key(sim))
             prev = self._stale_q.get(sid)
             ticks = prev[1] + 1 if prev and prev[0] == sig else 0
             self._stale_q[sid] = (sig, ticks)

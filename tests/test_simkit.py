@@ -1720,6 +1720,45 @@ def run_tests():
             setattr(game, k, v)
         ab28._runner = o_ab_runner
 
+    # 28c. Watchdog: a Sim still walking to its task is not "stuck" (no cancel + re-push to another bed);
+    #      a Sim standing still with the same queue for STUCK_TICKS still gets unstuck.
+    from simkit_schedules import runner as r28c
+    rc = r28c.Runner()
+    saved28c = {k: getattr(game, k) for k in ('sim_interactions', 'cancel')}
+    o_tsis = rc._task_sis
+    o_pushed = rc._is_pushed
+    try:
+        q_si = types.SimpleNamespace(affordance=make_aff('bed_Sleep'))
+        cancelled28c = []
+        game.sim_interactions = lambda sim: [(q_si, False)]
+        game.cancel = lambda si, reason='': (cancelled28c.append(si), True)[1]
+        rc._task_sis = lambda sim, st: ([], [q_si])
+        rc._is_pushed = lambda si: True
+        walker = types.SimpleNamespace(sim_id=7001, level=0, position=types.SimpleNamespace(x=0.0, y=0.0, z=0.0),
+                                       sim_info=types.SimpleNamespace(sim_id=7001, first_name='W', last_name='K'))
+        st_w = r28c.TaskState((22, 0, 6, 'sleep', 'force'), 'sleep', 0, 'W', 'force')
+        st_w.status = 'pushed'
+        for i in range(r28c.STUCK_TICKS * 3):
+            walker.position = types.SimpleNamespace(x=i * 1.0, y=0.0, z=0.0)
+            rc._watchdog(walker, st_w)
+        assert not cancelled28c and st_w.status == 'pushed', (cancelled28c, st_w.status)
+        for i in range(r28c.STUCK_TICKS + 1):
+            rc._watchdog(walker, st_w)
+        assert cancelled28c == [q_si] and st_w.status == 'pending', (cancelled28c, st_w.status)
+        # Stuck again on the same task: the next unstuck waits twice as long
+        st_w.status = 'pushed'
+        for i in range(r28c.STUCK_TICKS + 1):
+            rc._watchdog(walker, st_w)
+        assert cancelled28c == [q_si] and st_w.status == 'pushed', (cancelled28c, st_w.status)
+        for i in range(r28c.STUCK_TICKS):
+            rc._watchdog(walker, st_w)
+        assert cancelled28c == [q_si, q_si] and st_w.status == 'pending', (cancelled28c, st_w.status)
+    finally:
+        rc._task_sis = o_tsis
+        rc._is_pushed = o_pushed
+        for k, v in saved28c.items():
+            setattr(game, k, v)
+
     # 28b. 要求市民在餐桌吃饭: only seats at a dining table get the bonus, never a lone dining chair; off -> original tuning
     from simkit_schedules import eat_table as et28
     m_post = types.ModuleType('postures')
