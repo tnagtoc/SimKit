@@ -88,6 +88,10 @@ def callers(skip=2):
         return names
     n = 0
     while f is not None and n < 80:
+        # Several script mods wrap the game's per-frame Zone.update (SimKit's core does too). Their frames sit
+        # outside it on every stack, so they say nothing about who asked for this: stop at the game's own update.
+        if f.f_code.co_name == 'update' and f.f_globals.get('__name__') == 'zone':
+            break
         fn = f.f_globals.get('__file__') or ''
         i = fn.lower().find('.ts4script')
         if i >= 0:

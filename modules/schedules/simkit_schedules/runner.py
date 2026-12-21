@@ -868,6 +868,11 @@ class Runner:
                 st.last_cand_key = None
             st.target_id = None
             st.target_part_id = None
+            # A conversation (sim_Chat) keeps running at the same priority as the queued task, and during a forced
+            # block the Sim may not leave it on their own: end it, or the task never starts.
+            for si in all_run:
+                if 'sim_chat' in game.affordance_name(getattr(si, 'affordance', None)).lower():
+                    game.cancel(si, 'SimSchedules: unstuck chat')
             # Also break out of stuck bed/seat postures (e.g. super_Bed_CrossLegged) that block lying down
             if st.task == 'sleep':
                 for si in all_run:

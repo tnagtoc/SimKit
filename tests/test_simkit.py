@@ -1730,7 +1730,8 @@ def run_tests():
     try:
         q_si = types.SimpleNamespace(affordance=make_aff('bed_Sleep'))
         cancelled28c = []
-        game.sim_interactions = lambda sim: [(q_si, False)]
+        chat_si = types.SimpleNamespace(affordance=make_aff('sim_Chat'))
+        game.sim_interactions = lambda sim: [(chat_si, True), (q_si, False)]
         game.cancel = lambda si, reason='': (cancelled28c.append(si), True)[1]
         rc._task_sis = lambda sim, st: ([], [q_si])
         rc._is_pushed = lambda si: True
@@ -1744,7 +1745,9 @@ def run_tests():
         assert not cancelled28c and st_w.status == 'pushed', (cancelled28c, st_w.status)
         for i in range(r28c.STUCK_TICKS + 1):
             rc._watchdog(walker, st_w)
-        assert cancelled28c == [q_si] and st_w.status == 'pending', (cancelled28c, st_w.status)
+        # The conversation that kept the queued task from starting is ended too
+        assert cancelled28c == [q_si, chat_si] and st_w.status == 'pending', (cancelled28c, st_w.status)
+        cancelled28c.remove(chat_si)
         # Stuck again on the same task: the next unstuck waits twice as long
         st_w.status = 'pushed'
         for i in range(r28c.STUCK_TICKS + 1):
@@ -1752,7 +1755,7 @@ def run_tests():
         assert cancelled28c == [q_si] and st_w.status == 'pushed', (cancelled28c, st_w.status)
         for i in range(r28c.STUCK_TICKS):
             rc._watchdog(walker, st_w)
-        assert cancelled28c == [q_si, q_si] and st_w.status == 'pending', (cancelled28c, st_w.status)
+        assert cancelled28c == [q_si, q_si, chat_si] and st_w.status == 'pending', (cancelled28c, st_w.status)
     finally:
         rc._task_sis = o_tsis
         rc._is_pushed = o_pushed
@@ -2295,6 +2298,14 @@ def run_tests():
         assert ns['res'] is True and q32.items == [si32]
         text = '\n'.join(t for _, t in dg._lines)
         assert 'queued A B: chickenCoop_ScatterFeed -> - [PIE_MENU] by TURBODRIVER_WickedWhims_Scripts.ts4script' in text, text
+        # Mods that only wrap the game's Zone.update (outside it on the stack) are not named
+        si32b = types.SimpleNamespace(affordance=make_aff('chickenCoop_ScatterFeed'), target=None,
+                                      context=types.SimpleNamespace(source=types.SimpleNamespace(name='PIE_MENU')))
+        ns_zone = {'__name__': 'zone', 'q': q32, 'si': si32b}
+        exec('def update():\n    return q.append(si)', ns_zone)
+        ns_wrap = {'__file__': 'C:\\Mods\\SimKit\\SimKit_Core.ts4script\\simkit_core\\hotkey.pyc', 'upd': ns_zone['update']}
+        exec('def wrapper():\n    return upd()\nres = wrapper()', ns_wrap)
+        assert dg._lines[-1][1].endswith('[PIE_MENU]'), dg._lines[-1][1]
 
         # Cancels: reason and caller recorded
         class FakeSI32:
