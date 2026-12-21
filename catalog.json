@@ -1,10 +1,10 @@
 {
-  "suite_version": "1.3.8",
+  "suite_version": "1.3.9",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
     "version": "1.3.1",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/SimKit_Panel.exe",
-    "sha256": "ee7e3606e1aa64d2942ec3cd545dbbba0c5e911fc94dfbb88eb8de5c2b2a6859",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/SimKit_Panel.exe",
+    "sha256": "24ad8060301458917650e12adfaa07b3734502e4bdec4d23851d9929e1dd53f7",
     "size": 774144,
     "changelog": "v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
   },
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/SimKit_Core.ts4script",
-        "sha256": "a46c391eaf47607dc919d1dae8dbf7dc4b166caeb246e7524881bb95a69fc896"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/SimKit_Core.ts4script",
+        "sha256": "31dc307ff4f59fc83c0d38d6bc11f9de77e34a6fd4037b64663c3a16d746c2de"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -92,10 +92,10 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/module_baby_care.zip",
-      "sha256": "335ca4fd431e856f8586ab059edde7ba2f5058c869f8da2002a5d00cead3c29f",
-      "size": 62119,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/icon_baby_care.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/module_baby_care.zip",
+      "sha256": "6f377cfd62d00ae99b2101d84c0033a057b0f28cdfb2812f4d9b288184307b63",
+      "size": 62128,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/icon_baby_care.png",
       "icon_sha256": "1e4a30232a6320d096158225716b13aa01239df00bccbf0a32154d0a9fd96bf9"
     },
     {
@@ -147,10 +147,10 @@
       "files": [
         "SimKit_Devoted.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/module_devoted.zip",
-      "sha256": "46c1fdee0be5f631603b33c2fceee12674d06d4f5ebc033dfde92d62b7bb1cc4",
-      "size": 35053,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/icon_devoted.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/module_devoted.zip",
+      "sha256": "a349a0f2759c7b2636dfb62ba162f6f39e690e3c649154ae1c49676ded0f2c48",
+      "size": 35057,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/icon_devoted.png",
       "icon_sha256": "d8e033835e9baf041263e7fcbc9f7e31fb25797ea51fe1a29213f18e9fd8ca4c"
     },
     {
@@ -187,29 +187,29 @@
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/module_homework_faster.zip",
-      "sha256": "fb829f5d6c7cf881ec598fdeefec7e56459a631367175f7ba0d375e706f13e9b",
-      "size": 15536,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/icon_homework_faster.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/module_homework_faster.zip",
+      "sha256": "257e7b6881ad7ad90386b7164f3da5ce4af4ace93ff6874807f53fec7e3a1336",
+      "size": 15537,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/icon_homework_faster.png",
       "icon_sha256": "2fff16801b7d505b35405d0cf5ff0fc6f4d074f13b0a2c3285fa46ddb96da791"
     },
     {
       "id": "schedules",
       "name": "模拟人日程表",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "author": "tnagtoc",
       "icon": "menu.png",
       "ui_type": "builtin_schedules",
       "config_file": "SimKit_Schedules_config.json",
       "script_file": "SimKit_Schedules.ts4script",
       "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
-      "changelog": "v1.0.5: 修复上下铺：强制睡觉时，下铺的模拟人不再被反复叫起来；上铺和下铺现在算两张独立的床，各睡各的。\nv1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
+      "changelog": "v1.0.6: 修复「要求市民在餐桌吃饭」：之前单独摆在远处的餐椅和餐桌旁的座位加分一样，所以市民常跑去坐那把椅子；现在只有餐桌旁的座位优先。\nv1.0.5: 修复上下铺：强制睡觉时，下铺的模拟人不再被反复叫起来；上铺和下铺现在算两张独立的床，各睡各的。\nv1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/module_schedules.zip",
-      "sha256": "808b388be63bfdb3e06738bfb89a34c863d56985c8b5bcab3456156e3829f3df",
-      "size": 84797
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/module_schedules.zip",
+      "sha256": "3e2854aa2e61dadb82fe3565c3977a9aef495731a501dbe0d33eff45551973cd",
+      "size": 85117
     },
     {
       "id": "ww_relationship",
@@ -247,10 +247,10 @@
       "files": [
         "SimKit_WWRelationship.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/module_ww_relationship.zip",
-      "sha256": "0b9b462d0e017c526660c921f5fa6ccbfb3aa9eb5fb97f389b6fa43d1b76b144",
-      "size": 19641,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.8/icon_ww_relationship.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/module_ww_relationship.zip",
+      "sha256": "24c2797a5ff475791606e496a51ad01d0ae6a3731f68b866ea08a2c6795cafa7",
+      "size": 19642,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.9/icon_ww_relationship.png",
       "icon_sha256": "de89776d174a7e3344caf3ec9592c1cee78a936ea15edbe16fd1018579ca4b25"
     }
   ]
