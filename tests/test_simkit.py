@@ -942,6 +942,66 @@ def run_tests():
         bcr.tick()
         assert bc_pushed[-1][1] == 'toddler_PutToBed', bc_pushed
 
+        # (h) Every need keeps failing (the game refuses all of it): after it is set aside, nothing is tried again
+        # until it is due, and each time it fails again it waits longer (no retrying on every check)
+        bcr.stop()
+        registry.clear_all_claims()
+        bcr = baby_care.BabyCareRunner()
+        bc_pushed.clear()
+        game.push = lambda sim, aff, tgt: (bc_pushed.append((sim.sim_id, aff.__name__, 0)), False)[1]
+        tries = []
+        for _ in range(40):
+            n0 = len(bc_pushed)
+            bcr.tick()
+            tries.append(len(bc_pushed) - n0)
+        assert tries[0] > 0 and tries[1] > 0, tries
+        assert sum(1 for t in tries if t) <= 8, tries          # only a few checks out of 40 try anything at all
+        st_h = bcr.states[912]
+        assert max(st_h.skip_len.values()) >= 20, st_h.skip_len  # waits longer each time
+        # the need is met -> the next failure starts over with a short wait
+        bc_motives.update({'motive_Hunger': 0.80, 'motive_Energy': 0.80})
+        bcr.tick()
+        assert st_h.skip_len == {} and st_h.skip_until == {}
+
+        # (i) Asleep in their crib: energy is low while they sleep, but nobody is sent to put them to bed again
+        bcr.stop()
+        registry.clear_all_claims()
+        bcr = baby_care.BabyCareRunner()
+        game.push = lambda sim, aff, tgt: (bc_pushed.append((sim.sim_id, aff.__name__, 0)), True)[1]
+        crib = types.SimpleNamespace(id=960, definition=types.SimpleNamespace(name='crib_Wooden'))
+        sleep_si = types.SimpleNamespace(affordance=make_aff('crib_Sleep'), target=crib)
+        bc_baby.si_state = [sleep_si]
+        bc_baby.posture_state = types.SimpleNamespace(body=types.SimpleNamespace(target=crib))
+        bc_motives['motive_Energy'] = 0.05
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed == [], bc_pushed
+        assert baby_care.in_bed(bc_baby)
+        # Passed out on the floor (not in a crib or bed) -> still put to bed
+        bc_baby.posture_state = types.SimpleNamespace(body=types.SimpleNamespace(target=None))
+        bc_baby.si_state = [types.SimpleNamespace(affordance=make_aff('toddler_PassOut_Sleep'), target=None)]
+        assert not baby_care.in_bed(bc_baby)
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][1] == 'toddler_PutToBed', bc_pushed
+        bc_baby.si_state = []
+        del bc_baby.posture_state
+
+        # (j) The player sent someone to the toddler: nobody else is sent to get in their way
+        bcr.stop()
+        registry.clear_all_claims()
+        bcr = baby_care.BabyCareRunner()
+        bc_motives['motive_Energy'] = 0.80
+        bc_motives['motive_Hunger'] = 0.10
+        ordered = types.SimpleNamespace(affordance=make_aff('toddler_Feed_Player'), target=bc_baby, is_user_directed=True)
+        bc_other.si_state = [ordered]
+        bc_pushed.clear()
+        bcr.tick()
+        assert bc_pushed == [], bc_pushed
+        bc_other.si_state = []                  # their order is done and the toddler is still hungry -> care again
+        bcr.tick()
+        assert bc_pushed and bc_pushed[-1][1] == 'infant_Feed_Bottle', bc_pushed
+        bc_motives['motive_Hunger'] = 0.80
+
         bcr.stop()
         registry.clear_all_claims()
     finally:

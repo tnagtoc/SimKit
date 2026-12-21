@@ -10,6 +10,7 @@ Driven directly by each infant/toddler's own needs:
 """
 import random
 import re
+import time
 
 import alarms
 import date_and_time
@@ -22,7 +23,47 @@ CLAIM_PRIORITY = 100  # Higher than Schedules (50)
 MAX_ATTEMPTS = 5
 COOLDOWN_TICKS = 8
 MISSES_BEFORE_SKIP = 2   # care for a need failed this many times in a row -> set it aside ...
-SKIP_TICKS = 10          # ... for this many checks, so the next need is cared for
+SKIP_TICKS = 10          # ... for this many checks (doubling each time it fails again, up to MAX_SKIP_TICKS)
+MAX_SKIP_TICKS = 60
+LOT_CACHE_SECONDS = 3.0  # the lot's objects and their interactions are read at most once per this many seconds
+
+_lot_cache = {'t': -1.0, 'items': []}
+
+
+def lot_affordances():
+    """[(obj, [affordances])] for every lot object, read once and reused for a few seconds: scanning a big lot's
+    objects and interactions for every need of every baby on every check was heavy enough to stutter the game."""
+    now = time.time()
+    if 0 <= now - _lot_cache['t'] < LOT_CACHE_SECONDS:
+        return _lot_cache['items']
+    items = []
+    for obj in game.lot_objects():
+        try:
+            items.append((obj, list(game.object_affordances(obj, None))))
+        except Exception:
+            continue
+    _lot_cache['t'] = now
+    _lot_cache['items'] = items
+    return items
+
+
+def in_bed(baby):
+    """True while the infant/toddler lies in a crib or bed (asleep there): energy stays low while they sleep, so
+    'put to bed' or play would only be refused again and again. A toddler passed out on the floor is NOT in bed."""
+    asleep = False
+    for si, running in game.sim_interactions(baby):
+        nm = game.affordance_name(getattr(si, 'affordance', None)).lower()
+        if running and ('sleep' in nm or 'nap' in nm):
+            asleep = True
+            break
+    if not asleep:
+        return False
+    for tgt in game._posture_targets(baby):
+        owner = getattr(tgt, 'part_owner', None) or tgt
+        n = _norm_name(getattr(getattr(owner, 'definition', None), 'name', '') or type(owner).__name__)
+        if any(w in n for w in ('crib', 'bed', 'bassinet', 'cradle')):
+            return True
+    return False
 
 _TOKEN_RE = re.compile('[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+')
 
@@ -144,7 +185,7 @@ def find_usable_highchair_baby_food(helper, baby):
     if not can_eat_baby_food(getattr(baby, 'sim_info', None)):
         return []
     usable_chairs = []
-    for obj in game.lot_objects():
+    for obj, _affs in lot_affordances():
         if _is_highchair_obj(obj) and not game.in_use(obj):
             usable_chairs.append(obj)
     if not usable_chairs:
@@ -272,10 +313,10 @@ def find_care_affordances(kind, helper, baby):
 
     # Lot objects (e.g. bathtub for bath, changing table for diaper, crib/toddler bed for sleep, playmat for fun)
     if kind in ('bath', 'diaper', 'sleep', 'fun', 'feed'):
-        for obj in game.lot_objects():
+        for obj, affs in lot_affordances():
             if kind in ('bath', 'diaper', 'sleep') and game.in_use(obj):
                 continue
-            for aff in game.object_affordances(obj, None):
+            for aff in affs:
                 if _is_picker(aff):
                     continue
                 r = _rank(game.affordance_name(aff), on_baby=False)
@@ -304,6 +345,8 @@ class BabyCareState:
         self.last_mode = ''       # e.g. 'baby_food', 'bottle', 'diaper', 'bath'
         self.misses = {}          # need -> times its care ended (or was refused) with the need still unmet
         self.skip_until = {}      # need -> tick until which this need is set aside so the next need gets care
+        self.skip_len = {}        # need -> how long it was set aside last time (doubles while it keeps failing)
+        self.waiting_note = ''    # why nobody is sent right now (logged once when it changes)
 
 
 class BabyCareRunner:
@@ -516,9 +559,33 @@ class BabyCareRunner:
         st.misses[need] = n
         if n >= MISSES_BEFORE_SKIP:
             st.misses[need] = 0
-            st.skip_until[need] = self._tick_no + SKIP_TICKS
-            log.info('[baby_care] {}: {} for {} ({}x); caring for their other needs first'.format(
-                game.sim_name(baby.sim_info), why, need, n))
+            first = need not in st.skip_len
+            length = min(MAX_SKIP_TICKS, st.skip_len.get(need, SKIP_TICKS // 2) * 2)
+            st.skip_len[need] = length
+            st.skip_until[need] = self._tick_no + length
+            if first:   # once per streak, not on every retry
+                log.info('[baby_care] {}: {} for {}; set aside for now, other needs first'.format(
+                    game.sim_name(baby.sim_info), why, need))
+
+    def _note(self, baby, st, note):
+        if note != st.waiting_note:
+            st.waiting_note = note
+            if note:
+                log.info('[baby_care] {}: {}'.format(game.sim_name(baby.sim_info), note))
+
+    def _someone_else_caring(self, baby, st):
+        """A Sim the player sent to this baby/toddler (an ordered interaction with them that this module did not
+        push): leave the baby to them instead of sending another caregiver, who would get in their way."""
+        for s in game.instanced_sims():
+            if s is baby or getattr(s, 'sim_id', None) == baby.sim_id:
+                continue
+            for si, _running in game.sim_interactions(s):
+                if getattr(si, 'target', None) is not baby or not game.is_user_directed(si):
+                    continue
+                if s.sim_id == st.helper_id and getattr(si, 'affordance', None) in st.pushed_affs:
+                    continue
+                return s
+        return None
 
     def _push_care(self, helper, baby, kind, st, cfg):
         """Push the appropriate care interaction (including 50% highchair baby food roll for feed)."""
@@ -646,15 +713,33 @@ class BabyCareRunner:
             if self._tick_no < st.cooldown_until:
                 continue
 
+            # Asleep in their crib / bed: nothing to do (energy stays low while they sleep).
+            if in_bed(baby):
+                self._note(baby, st, 'asleep in bed; no care needed')
+                continue
+            other = self._someone_else_caring(baby, st)
+            if other is not None:
+                self._note(baby, st, '{} is taking care of them (your order); not sending anyone'.format(
+                    game.sim_name(other.sim_info)))
+                continue
+
             all_needs = self._determine_needs(baby, st, cfg)
+            for k in list(st.skip_len):
+                if k not in all_needs:   # that need is met now: next time it fails, start over
+                    st.skip_len.pop(k, None)
+                    st.skip_until.pop(k, None)
+                    st.misses.pop(k, None)
             if not all_needs:
                 st.attempts = 0
-                st.misses.clear()
-                st.skip_until.clear()
+                self._note(baby, st, '')
                 continue
             # A need whose care keeps failing (e.g. a passed-out toddler cannot be fed) is set aside for a while so
             # the next need (e.g. putting them to bed) is cared for instead of retrying the same thing forever.
-            needs = [k for k in all_needs if self._tick_no >= st.skip_until.get(k, 0)] or all_needs
+            # When every need is set aside, nothing is tried until one is due again.
+            needs = [k for k in all_needs if self._tick_no >= st.skip_until.get(k, 0)]
+            if not needs:
+                continue
+            self._note(baby, st, '')
 
             helper = self._pick_caregiver(baby, exclude_ids=claimed_helpers, cfg=cfg)
             if helper is None:

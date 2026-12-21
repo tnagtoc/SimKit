@@ -3,7 +3,7 @@ from simkit_core import log, registry
 
 MODULE_ID = 'baby_care'
 MODULE_NAME = '更好的婴幼儿照顾'
-MODULE_VERSION = '1.0.2'
+MODULE_VERSION = '1.0.3'
 
 try:
     from simkit_baby_care import config
