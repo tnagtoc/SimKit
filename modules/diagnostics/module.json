@@ -6,7 +6,7 @@
   "icon": "diagnostics.png",
   "ui_type": "schema",
   "script_file": "SimKit_Diagnostics.ts4script",
-  "description": "模拟人卡住、不动时，用来查原因。装上后自动在后台记录，不用设置。卡住时，把 SimKit 文件夹里的 SimKit_diagnostic.txt 发给作者即可。",
+  "description": "在后台记录最近约 30 分钟游戏里发生的事，保存在 SimKit 文件夹里的 SimKit_diagnostic.txt，模拟人卡住时可以用来查原因。",
   "changelog": "v1.0.0：初始发布。",
   "schema": []
 }
