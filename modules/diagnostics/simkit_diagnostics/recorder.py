@@ -7,7 +7,9 @@ Nothing here judges whether a Sim is stuck. It only records, all the time:
   * every cancel of a super interaction, with its reason and the script mods that asked for it;
   * every 10 real seconds: game time, clock speed, and for every Sim on the lot where they stand, what they are
     doing and what is queued;
-  * the game's own exception reports and production log lines (the ones the released game still makes).
+  * the game's own exception reports and production log lines (the ones the released game still makes);
+  * while a Sim is asleep: every broadcaster that reaches them (noise, smell, ... with the object or Sim making it
+    and what that Sim is doing), every buff they get, and their energy when their sleep ends on its own.
 Lines older than KEEP_SECONDS are dropped and the file is rewritten every WRITE_EVERY seconds, so it stays small and
 always holds the latest minutes, whenever the Sims get stuck.
 """
@@ -30,6 +32,8 @@ OWN_SCRIPT = 'simkit_diagnostics.ts4script'
 _lines = collections.deque()      # (real time, text)
 BY_ATTR = '_simkit_diag_by'           # set on an interaction: the script mods that queued it
 _state = {'installed': False, 'last_snap': 0.0, 'last_write': 0.0}
+_seen_broadcasts = {}             # (sim id, broadcaster type, object id) -> real time last written
+BROADCAST_REPEAT = 60
 
 
 def file_path():
@@ -150,6 +154,24 @@ def _position(sim):
         return '?'
 
 
+def _asleep(sim):
+    try:
+        for si, is_running in game.sim_interactions(sim):
+            if is_running and 'sleep' in game.affordance_name(getattr(si, 'affordance', None)).lower():
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _energy(sim):
+    try:
+        pct = game.motive_percent(sim.sim_info, 'motive_Energy')
+        return '?' if pct is None else '{}%'.format(int(round(pct * 100)))
+    except Exception:
+        return '?'
+
+
 def snapshot():
     try:
         import services
@@ -210,14 +232,62 @@ def _wrap_cancel(orig):
                 if reason is None and len(args) > 1:
                     reason = args[1]
                 mods = callers()
-                add('cancel {}: {} reason="{}"{}'.format(
-                    _sim_name(getattr(self, 'sim', None)), si_text(self), reason,
+                sim = getattr(self, 'sim', None)
+                extra = ''
+                if 'exit naturally' in str(reason).lower() and \
+                        'sleep' in game.affordance_name(getattr(self, 'affordance', None)).lower():
+                    extra = ' energy=' + _energy(sim)
+                add('cancel {}: {} reason="{}"{}{}'.format(
+                    _sim_name(sim), si_text(self), reason, extra,
                     ' by ' + ' < '.join(mods) if mods else ''))
             except Exception:
                 pass
         return orig(self, *args, **kwargs)
     cancel._simkit_diag = True
     return cancel
+
+
+def _wrap_broadcast(orig):
+    def apply_broadcaster_effect(self, affected_object, *args, **kwargs):
+        if _enabled():
+            try:
+                if getattr(affected_object, 'is_sim', False) and _asleep(affected_object):
+                    obj = getattr(self, 'broadcasting_object', None)
+                    key = (getattr(affected_object, 'sim_id', None), type(self).__name__, getattr(obj, 'id', None))
+                    now = time.time()
+                    if now - _seen_broadcasts.get(key, 0) >= BROADCAST_REPEAT:
+                        if len(_seen_broadcasts) > 2000:
+                            _seen_broadcasts.clear()
+                        _seen_broadcasts[key] = now
+                        si = getattr(self, 'interaction', None)
+                        effects = ', '.join(type(e).__name__ for e in (getattr(self, 'effects', None) or ()))
+                        add('reaches sleeping {}: {} from {}{} effects: {}'.format(
+                            _sim_name(affected_object), type(self).__name__, _obj_text(obj),
+                            ' ({}: {})'.format(_sim_name(getattr(si, 'sim', None)), si_text(si)) if si is not None else '',
+                            effects or '-'))
+            except Exception:
+                pass
+        return orig(self, affected_object, *args, **kwargs)
+    apply_broadcaster_effect._simkit_diag = True
+    return apply_broadcaster_effect
+
+
+def _wrap_add_buff(orig):
+    def add_buff(self, buff_type, *args, **kwargs):
+        if _enabled():
+            try:
+                info = getattr(self, 'owner', None)
+                sim = info.get_sim_instance() if info is not None and hasattr(info, 'get_sim_instance') else None
+                if sim is not None and _asleep(sim):
+                    src = kwargs.get('buff_source')
+                    add('buff on sleeping {}: {}{}'.format(
+                        _sim_name(sim), getattr(buff_type, '__name__', str(buff_type)),
+                        ' from ' + (si_text(src) if hasattr(src, 'affordance') else str(src)[:120]) if src is not None else ''))
+            except Exception:
+                pass
+        return orig(self, buff_type, *args, **kwargs)
+    add_buff._simkit_diag = True
+    return add_buff
 
 
 def _wrap_error_callback(prev):
@@ -267,6 +337,16 @@ def install():
         _patch(SuperInteraction, 'cancel', _wrap_cancel)
     except Exception:
         log.error('[diagnostics] could not watch cancels')
+    try:
+        from broadcasters.broadcaster import Broadcaster
+        _patch(Broadcaster, 'apply_broadcaster_effect', _wrap_broadcast)
+    except Exception:
+        log.error('[diagnostics] could not watch broadcasters')
+    try:
+        from objects.components.buff_component import BuffComponent
+        _patch(BuffComponent, 'add_buff', _wrap_add_buff)
+    except Exception:
+        log.error('[diagnostics] could not watch buffs')
     try:
         import sims4.log
         prev = getattr(sims4.log, 'callback_on_error_or_exception', None)

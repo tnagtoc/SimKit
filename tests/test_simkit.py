@@ -2390,6 +2390,57 @@ def run_tests():
         assert 'A B @ (1.0,2.0) L0 | doing: chickenCoop_ScatterFeed' in dg._lines[-1][1], dg._lines[-1][1]
         assert 'queued: bed_Sleep -> - [SCRIPT]' in dg._lines[-1][1]
 
+        # While a Sim is asleep: what reaches them (broadcaster, who makes it and doing what), buffs they get,
+        # and their energy when sleep ends on its own. Awake Sims are not recorded; a repeat is written once a minute.
+        sleeping = [(types.SimpleNamespace(affordance=make_aff('bed_Sleep'), target=None,
+                                           context=types.SimpleNamespace(source=types.SimpleNamespace(name='PIE_MENU'))), True)]
+        game.sim_interactions = lambda sim: sleeping
+        sim32.is_sim = True
+        sim32.sim_info.get_sim_instance = lambda: sim32
+        loud_si = types.SimpleNamespace(sim=types.SimpleNamespace(sim_info=types.SimpleNamespace(first_name='C', last_name='D')),
+                                        affordance=make_aff('bunkBed_ClimbUp'), target=None,
+                                        context=types.SimpleNamespace(source=types.SimpleNamespace(name='PIE_MENU')))
+
+        class Broadcaster_Noise_Loud:
+            broadcasting_object = 'object_bedSingle_BunkBed_Top'
+            interaction = loud_si
+            effects = [type('BroadcasterEffectAffordance', (), {})()]
+
+            def apply_broadcaster_effect(self, affected_object):
+                return 'applied'
+
+        dg._patch(Broadcaster_Noise_Loud, 'apply_broadcaster_effect', dg._wrap_broadcast)
+        dg._seen_broadcasts.clear()
+        assert Broadcaster_Noise_Loud().apply_broadcaster_effect(sim32) == 'applied'
+        assert ('reaches sleeping A B: Broadcaster_Noise_Loud from object_bedSingle_BunkBed_Top '
+                '(C D: bunkBed_ClimbUp -> - [PIE_MENU]) effects: BroadcasterEffectAffordance') in dg._lines[-1][1], dg._lines[-1][1]
+        n_b = len(dg._lines)
+        Broadcaster_Noise_Loud().apply_broadcaster_effect(sim32)
+        assert len(dg._lines) == n_b
+
+        class BuffComponent:
+            owner = sim32.sim_info
+
+            def add_buff(self, buff_type, buff_reason=None, buff_source=None):
+                return True
+
+        dg._patch(BuffComponent, 'add_buff', dg._wrap_add_buff)
+        BuffComponent().add_buff(make_aff('buff_Sleep_WokenUp'))
+        assert 'buff on sleeping A B: buff_Sleep_WokenUp' in dg._lines[-1][1], dg._lines[-1][1]
+
+        old_mp32 = game.motive_percent
+        game.motive_percent = lambda info, name: 0.42 if name == 'motive_Energy' else None
+        FakeSI32().cancel(1, 'Conditional Action: Exit Naturally')
+        assert 'reason="Conditional Action: Exit Naturally" energy=42%' in dg._lines[-1][1], dg._lines[-1][1]
+        game.motive_percent = old_mp32
+
+        game.sim_interactions = lambda sim: []
+        n_b = len(dg._lines)
+        dg._seen_broadcasts.clear()
+        Broadcaster_Noise_Loud().apply_broadcaster_effect(sim32)
+        BuffComponent().add_buff(make_aff('buff_Happy'))
+        assert len(dg._lines) == n_b
+
         # Old lines are dropped, the file holds the rest
         dg._lines.appendleft((0.0, 'very old line'))
         dg.write()
