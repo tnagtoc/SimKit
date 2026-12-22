@@ -2461,6 +2461,108 @@ def run_tests():
             else:
                 sys.modules[k] = v
 
+    # 33. 防卡住: a Sim who has not moved, whose progress, needs and skills have not gone up for 30 game minutes is
+    #     reset; needs going down does not count as change; moving, or any of those going up, starts the clock again.
+    sys.path.insert(0, os.path.join(PROJ, 'modules', 'anti_stuck'))
+    from simkit_anti_stuck import watcher as aw
+    saved33 = {k: getattr(game, k) for k in ('instanced_sims', 'sim_interactions')}
+    saved_oe33 = sys.modules.get('objects.object_enums')
+    o_now33 = aw._now_minutes
+    try:
+        clock33 = [0.0]
+        aw._now_minutes = lambda: clock33[0]
+        m_oe = types.ModuleType('objects.object_enums')
+        m_oe.ResetReason = types.SimpleNamespace(RESET_EXPECTED='expected')
+        sys.modules['objects.object_enums'] = m_oe
+
+        class Stat33:
+            def __init__(self, name, value):
+                self.stat_type = type(name, (), {})
+                self.value = value
+
+            def get_value(self):
+                return self.value
+
+        hunger = Stat33('motive_Hunger', 50.0)
+        fun = Stat33('motive_Fun', 20.0)
+        cooking = Stat33('statistic_Skill_AdultMajor_HomestyleCooking', 3.0)
+        info33 = types.SimpleNamespace(sim_id=3301, first_name='S', last_name='K', age=None,
+                                       commodity_tracker=[hunger, fun], statistic_tracker=[],
+                                       all_skills=lambda: [cooking])
+        resets = []
+        sim33 = types.SimpleNamespace(sim_id=3301, sim_info=info33, level=0,
+                                      position=types.SimpleNamespace(x=5.0, z=5.0),
+                                      reset=lambda reason, source, cause: resets.append(reason))
+        dish_progress = Stat33('statistic_Crafting_Progress', 0.1)
+        dish = types.SimpleNamespace(id=77, statistic_tracker=[dish_progress], commodity_tracker=None)
+        cook_si = types.SimpleNamespace(affordance=make_aff('stove_Cook'), target=None,
+                                        crafting_process=types.SimpleNamespace(current_ico=dish))
+        game.instanced_sims = lambda: [sim33]
+        game.sim_interactions = lambda sim: [(cook_si, True)]
+        w = aw.Watcher()
+
+        def step(minutes):
+            clock33[0] += minutes
+            w.tick()
+
+        step(0)
+        # Needs only going down for 29 minutes: not yet
+        for _ in range(29):
+            hunger.value -= 0.5
+            step(1)
+        assert resets == []
+        # The dish getting closer to done starts the clock again
+        dish_progress.value = 0.2
+        step(1)
+        for _ in range(29):
+            step(1)
+        assert resets == []
+        # A need going up starts it again too; so does a skill; so does moving
+        fun.value += 1
+        step(1)
+        for _ in range(29):
+            step(1)
+        cooking.value += 0.01
+        step(1)
+        for _ in range(29):
+            step(1)
+        sim33.position = types.SimpleNamespace(x=8.0, z=5.0)
+        step(1)
+        for _ in range(29):
+            step(1)
+        assert resets == [], resets
+        # 30 minutes with none of it: reset once, then the clock starts again
+        step(1)
+        assert resets == ['expected'], resets
+        for _ in range(29):
+            step(1)
+        assert resets == ['expected']
+        # Babies are left alone
+        saved_sit33 = {k: sys.modules.get(k) for k in ('sims', 'sims.sim_info_types')}
+        m_sit = types.ModuleType('sims.sim_info_types')
+        m_sit.Age = types.SimpleNamespace(BABY='baby', TODDLER='toddler')
+        sys.modules.setdefault('sims', types.ModuleType('sims'))
+        sys.modules['sims.sim_info_types'] = m_sit
+        info33.age = 'baby'
+        w.clear()
+        del resets[:]
+        for _ in range(40):
+            step(1)
+        assert resets == []
+        for k, v in saved_sit33.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+    finally:
+        aw._now_minutes = o_now33
+        for k, v in saved33.items():
+            setattr(game, k, v)
+        if saved_oe33 is None:
+            sys.modules.pop('objects.object_enums', None)
+        else:
+            sys.modules['objects.object_enums'] = saved_oe33
+
     print('ALL SIMKIT TESTS PASSED!')
 
 
