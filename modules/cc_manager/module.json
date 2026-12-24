@@ -1,0 +1,12 @@
+{
+  "id": "cc_manager",
+  "name": "CC 管理",
+  "version": "1.0.0",
+  "author": "tnagtoc",
+  "icon": "cc_manager.png",
+  "ui_type": "schema",
+  "script_file": "SimKit_CCManager.ts4script",
+  "description": "点击模拟人，选择不想要的衣服、五官、皮肤细节等 CC，关闭游戏后自动移到回收站，30 天后删除。",
+  "changelog": "v1.0.0：初始发布。",
+  "schema": []
+}

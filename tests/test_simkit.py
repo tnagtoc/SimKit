@@ -3001,6 +3001,175 @@ def run_tests():
         assert (os.path.isfile(os.path.join(PROJ, 'modules', 'schedules', a['icon']))
                 or os.path.isfile(os.path.join(PROJ, 'assets', 'icons', a['icon']))), a['icon']
 
+    # 36. CC 管理: finds CAS files, puts chosen ones in the bin through the panel's after-game list, 30 days, restore
+    import shutil
+    import struct
+    import tempfile
+    import zlib
+    sys.path.insert(0, os.path.join(PROJ, 'modules', 'cc_manager'))
+    from simkit_cc_manager import library as cclib, package as ccpkg, recycle as ccbin, worn as ccworn
+
+    def casp36(version, body_type, item, age_gender=0x2030):
+        name = 'yfHair_测试'.encode('utf-16-be')
+        d = struct.pack('<III', version, 0, 0) + bytes([len(name)]) + name + struct.pack('<fHIIB', 1.0, 0, item, 0, 0)
+        d += b'\0' if version >= 39 else b''
+        d += b'\0\0' if version >= 50 else b''
+        d += struct.pack('<I2Q', 2, 1, 2) if version >= 51 else b'\0' * (16 if version >= 41 else 8)
+        d += b'\0' * (8 if version > 36 else 4)
+        d += struct.pack('<I', 3) + b'\7' * (3 * (6 if version >= 37 else 4))
+        d += b'\0' * (12 + (4 if version >= 43 else 0) + 1)
+        return d + struct.pack('<III', body_type, 0, age_gender) + b'\0' * 40
+
+    def package36(path, entries, shared_group=False):
+        """entries: [(type, instance, data)]"""
+        body, index = b'', struct.pack('<I', 2 if shared_group else 0) + (struct.pack('<I', 0) if shared_group else b'')
+        for kind, inst, data in entries:
+            packed = zlib.compress(data)
+            index += struct.pack('<I', kind) + (b'' if shared_group else struct.pack('<I', 0))
+            index += struct.pack('<IIIIIHH', inst >> 32, inst & 0xFFFFFFFF, 96 + len(body),
+                                 len(packed) | 0x80000000, len(data), 0x5A42, 1)
+            body += packed
+        head = bytearray(96)
+        head[:4] = b'DBPF'
+        struct.pack_into('<I', head, 4, 2)
+        struct.pack_into('<I', head, 36, len(entries))
+        struct.pack_into('<I', head, 44, len(index))
+        struct.pack_into('<Q', head, 64, 96 + len(body))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(bytes(head) + body + index)
+
+    for v36 in (27, 36, 37, 41, 43, 49, 50, 51):
+        assert ccpkg.parse_casp(casp36(v36, 38, 77)) == (38, 77, 0x2030), v36
+
+    tmp36 = tempfile.mkdtemp()
+    base36, saved_watcher = paths._base, ccbin.start_watcher
+    try:
+        user36 = os.path.join(tmp36, 'mods', 'The Sims 4')
+        mods36 = os.path.join(user36, 'Mods')
+        sk36 = os.path.join(mods36, 'SimKit')
+        os.makedirs(sk36)
+        open(os.path.join(user36, 'Options.ini'), 'w').close()
+        paths._base = sk36
+        assert cclib.mods_root() == mods36
+        P1, P2, P3 = 0xF000000000000001, 0xF000000000000002, 0xF000000000000003
+        hair = os.path.join('CC', '头发.package')
+        package36(os.path.join(mods36, hair), [(ccpkg.CASP, P1, casp36(49, 2, 5)), (ccpkg.CASP, P2, casp36(49, 2, 5))], True)
+        package36(os.path.join(mods36, 'merged.package'), [(ccpkg.CASP, P3, casp36(51, 6, 1)), (ccpkg.CASP, 9, casp36(51, 38, 2)),
+                                                          (ccpkg.SKINTONE, 10, b'x')])
+        package36(os.path.join(mods36, 'nose.package'), [(ccpkg.SCULPT, 11, b'x')])
+        package36(os.path.join(mods36, 'sofa.package'), [(0xC0DB5AE7, 12, b'x'), (0x015A1849, 13, b'x')])
+        package36(os.path.join(mods36, 'BigMod', 'BigMod_Tuning.package'), [(ccpkg.CASP, 14, casp36(49, 6, 1))])
+        open(os.path.join(mods36, 'BigMod', 'BigMod.ts4script'), 'w').close()
+        package36(os.path.join(sk36, 'own.package'), [(ccpkg.CASP, 15, casp36(49, 6, 1))])
+        for bad, data in (('empty', b''), ('cut', b'DBPF' + struct.pack('<I', 2) + b'\1' * 100)):
+            with open(os.path.join(mods36, bad + '.package'), 'wb') as f:
+                f.write(data)
+
+        def scan36():
+            lib = cclib.Library()
+            lib.start()
+            for _ in range(2000):
+                lib.step()
+            assert lib.ready
+            return lib
+        lib36 = scan36()
+        assert set(lib36.files) == {hair, 'merged.package', 'nose.package'}, lib36.files
+        assert lib36.files[hair]['groups'] == ['hair'] and lib36.files[hair]['items'] == 1 and lib36.files[hair]['colours'] == 2
+        assert lib36.files['merged.package']['groups'] == ['clothes', 'skin'] and lib36.files['merged.package']['items'] == 3
+        assert lib36.files['nose.package']['groups'] == ['preset']
+        # The second session takes unchanged files from the saved list
+        real_read, reads36 = cclib.Library._read, []
+        cclib.Library._read = lambda self, full: reads36.append(full) or real_read(self, full)
+        try:
+            assert scan36().files == lib36.files and not reads36
+        finally:
+            cclib.Library._read = real_read
+
+        class Msg36:
+            def __init__(self, *v):
+                self.v = v
+
+            def ListFields(self):
+                return [(None, x) for x in self.v]
+        info36 = types.SimpleNamespace(
+            get_all_outfits=lambda: [(0, [types.SimpleNamespace(part_ids=[1, P2]), types.SimpleNamespace(part_ids=[P1])])],
+            skin_tone=10, genetic_data=Msg36([Msg36(7, 1.5)]), facial_attributes=Msg36(Msg36([11])))
+        assert sorted(f for f, _ in ccworn.files_on(info36, lib36)) == sorted([hair, 'merged.package', 'nose.package'])
+
+        def close_game36():
+            """What ModuleManager.ApplyPendingUpdates does with copy and delete."""
+            pend = os.path.join(sk36, '_pending_updates')
+            if not os.path.exists(ccbin.pending_path()):
+                return
+            with open(ccbin.pending_path(), encoding='utf-8') as f:
+                acts = json.load(f)['actions']
+            for a in acts:
+                if a['kind'] == 'copy' and os.path.exists(os.path.join(pend, a['staged'])):
+                    shutil.copyfile(os.path.join(pend, a['staged']), os.path.join(sk36, a['target']))
+                elif a['kind'] == 'delete' and os.path.exists(os.path.join(sk36, a['target'])):
+                    os.remove(os.path.join(sk36, a['target']))
+            shutil.rmtree(pend)
+        started36 = []
+        ccbin.start_watcher = lambda: started36.append(1)
+        full36 = os.path.join(mods36, hair)
+        original36 = open(full36, 'rb').read()
+        # The panel's own waiting update stays in the list, before and after
+        os.makedirs(os.path.dirname(ccbin.pending_path()))
+        mine36 = {'kind': 'set_core_version', 'version': '9'}
+        ccbin._save(ccbin.pending_path(), {'actions': [mine36]})
+        assert ccbin.add([(hair, 'a'), ('merged.package', 'b')]) == 2 and started36
+        assert ccbin.add([(hair, 'a')]) == 0
+        assert os.path.exists(full36) and len(ccbin.waiting()) == 2 and not ccbin.binned()
+        assert ccbin._pending_actions()[0] == mine36 and len(ccbin._pending_actions()) == 5
+        # Taking one off the list
+        assert ccbin.cancel([i['id'] for i in ccbin.waiting() if i['file'] == 'merged.package']) == 1
+        assert len(ccbin._pending_actions()) == 3
+        close_game36()
+        ccbin.refresh()
+        assert not os.path.exists(full36) and os.path.exists(os.path.join(mods36, 'merged.package'))
+        assert not os.path.exists(ccbin.pending_path()) and not ccbin.waiting()
+        item36 = ccbin.binned()[0]
+        assert os.path.isfile(os.path.join(user36, 'SimKit_RecycleBin', item36['bin'])) and ccbin.days_left(item36) == 30
+        # The same CC downloaded again is a new file: it is not cleaned up a second time, and a restore keeps both
+        with open(full36, 'wb') as f:
+            f.write(b'new')
+        ccbin.refresh()
+        assert not ccbin.waiting() and len(ccbin.binned()) == 1
+        assert ccbin.restore([item36['id']]) == 1 and not ccbin.binned()
+        assert open(full36, 'rb').read() == b'new'
+        assert open(full36[:-8] + ' (2).package', 'rb').read() == original36
+        # Gone after 30 days, not before
+        assert ccbin.add([(hair, 'a')]) == 1
+        close_game36()
+        gone36 = os.path.join(user36, 'SimKit_RecycleBin', ccbin.binned()[0]['bin'])
+        import time as time36
+        ccbin.refresh(now=time36.time() + 29.9 * 86400)
+        assert os.path.exists(gone36)
+        ccbin.refresh(now=time36.time() + 30.1 * 86400)
+        assert not os.path.exists(gone36) and not ccbin.binned()
+        # Cancelling everything leaves nothing for the panel to do
+        ccbin.add([('merged.package', 'b')])
+        ccbin.cancel([i['id'] for i in ccbin.waiting()])
+        assert not os.path.exists(os.path.dirname(ccbin.pending_path()))
+        # An unreadable list stops the change instead of losing track of the bin
+        with open(ccbin.list_path(), 'w') as f:
+            f.write('{')
+        try:
+            ccbin.add([('merged.package', 'b')])
+            raise AssertionError('added with an unreadable list')
+        except ValueError:
+            pass
+    finally:
+        paths._base, ccbin.start_watcher = base36, saved_watcher
+        shutil.rmtree(tmp36, ignore_errors=True)
+    # The click option's package holds the interaction the script looks for
+    with open(os.path.join(PROJ, 'modules', 'cc_manager', 'SimKit_CCManager.package'), 'rb') as f:
+        idx36 = ccpkg.read_index(f)
+        f.seek(idx36[0][2])
+        xml36 = f.read(idx36[0][3]).decode('utf-8')
+    assert len(idx36) == 1 and idx36[0][:2] == (0xE882D22F, 0xB4E2A91C7D3F5082) and 's="{}"'.format(0xB4E2A91C7D3F5082) in xml36
+
     print('ALL SIMKIT TESTS PASSED!')
 
 
