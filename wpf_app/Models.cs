@@ -22,6 +22,11 @@ namespace SimKitPanel
         public string Kind;
         public Color Accent;
         public Color Bg;
+        /// <summary>suggest, require, suggest_carry, suggest_window, require_carry, require_window</summary>
+        public Dictionary<string, string> Hints = new Dictionary<string, string>();
+        /// <summary>Optional extra tick box: ticked = that autonomy switch is off.</summary>
+        public string SwitchKey;
+        public string SwitchLabel;
     }
 
     public class AutonomyMeta
@@ -37,7 +42,7 @@ namespace SimKitPanel
     public static class AppMeta
     {
         public const string WindowTitle = "SimKit 模组中心";
-        public const string PanelVersion = "1.3.1";
+        public const string PanelVersion = "1.4.0";
         public const string RepoUrl = "https://github.com/tnagtoc/SimKit";
 
         public static readonly string[] DefaultCatalogUrls =
@@ -67,7 +72,60 @@ namespace SimKitPanel
             Tuple.Create("pl",    "Polski"),
         };
 
-        public static readonly List<TaskMeta> Tasks = new List<TaskMeta>
+        /// <summary>The activities of the installed schedules module (its module.json).</summary>
+        public static List<TaskMeta> Tasks { get { return _moduleTasks ?? BuiltInTasks; } }
+        private static volatile List<TaskMeta> _moduleTasks;
+        private static volatile Dictionary<string, string> _moduleNotes;
+
+        public static void LoadActivities(Dictionary<string, object> moduleMeta)
+        {
+            var tasks = new List<TaskMeta>();
+            var notes = new Dictionary<string, string>();
+            if (moduleMeta != null)
+            {
+                foreach (var a in JsonHelper.EnsureList(moduleMeta, "activities").OfType<Dictionary<string, object>>())
+                {
+                    try
+                    {
+                        var tm = new TaskMeta
+                        {
+                            Key = JsonHelper.GetStr(a, "key"),
+                            Label = JsonHelper.GetStr(a, "label"),
+                            IconName = JsonHelper.GetStr(a, "icon"),
+                            Kind = JsonHelper.GetStr(a, "kind"),
+                            Accent = Hex(JsonHelper.GetStr(a, "accent", "#8A8F98")),
+                            Bg = Hex(JsonHelper.GetStr(a, "bg", "#CCF1F2F4"))
+                        };
+                        if (string.IsNullOrEmpty(tm.Key)) continue;
+                        foreach (var kv in JsonHelper.EnsureDict(a, "hints"))
+                            tm.Hints[kv.Key] = kv.Value != null ? kv.Value.ToString() : "";
+                        var sw = a.ContainsKey("switch") ? a["switch"] as Dictionary<string, object> : null;
+                        if (sw != null)
+                        {
+                            tm.SwitchKey = JsonHelper.GetStr(sw, "key");
+                            tm.SwitchLabel = JsonHelper.GetStr(sw, "label");
+                        }
+                        tasks.Add(tm);
+                    }
+                    catch { }
+                }
+                foreach (var kv in JsonHelper.EnsureDict(moduleMeta, "notes"))
+                    notes[kv.Key] = kv.Value != null ? kv.Value.ToString() : "";
+            }
+            _moduleTasks = tasks.Count > 0 ? tasks : null;
+            _moduleNotes = notes;
+        }
+
+        public static string NoteText(string note)
+        {
+            string s;
+            var notes = _moduleNotes;
+            if (notes != null && notes.TryGetValue(note, out s)) return s;
+            return NoteCn.TryGetValue(note, out s) ? s : note;
+        }
+
+        // Used while a schedules module older than 1.1.0 (without its own list) is installed.
+        private static readonly List<TaskMeta> BuiltInTasks = new List<TaskMeta>
         {
             new TaskMeta { Key = "sleep",    Label = "睡觉", IconName = "sleep.png",    Kind = "sleeping",  Accent = Hex("#8575E6"), Bg = Hex("#CCF3F0FF") },
             new TaskMeta { Key = "eat",      Label = "吃饭", IconName = "eat.png",      Kind = "eating",    Accent = Hex("#DF8450"), Bg = Hex("#CCFFF3EB") },
@@ -153,7 +211,8 @@ namespace SimKitPanel
 
         public static TaskMeta GetTask(string key)
         {
-            return Tasks.FirstOrDefault(t => t.Key == key) ?? Tasks[1];
+            return Tasks.FirstOrDefault(t => t.Key == key)
+                ?? new TaskMeta { Key = key, Label = key, IconName = "menu.png", Kind = key, Accent = Hex("#8A8F98"), Bg = Hex("#CCF1F2F4") };
         }
 
         public static Color Hex(string hex)

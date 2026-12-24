@@ -18,7 +18,8 @@ import sys
 import zipfile
 
 SUITE_VERSION = '1.3.19'
-PANEL_CHANGELOG = 'v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
+PANEL_CHANGELOG = 'v1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
+STARTER_MODULE_IDS = {'schedules'}
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
 
@@ -166,6 +167,7 @@ def build_catalog():
     installed_modules = {}
     built_module_files = []
 
+    starter_pictures = []
     for mod_name in sorted(os.listdir(MODULES_DIR)):
         if mod_name.startswith('_'):
             continue
@@ -191,8 +193,10 @@ def build_catalog():
             icon_name = meta.get('icon') or ''
             icon_src = os.path.join(mod_path, icon_name) if icon_name else ''
             has_icon = bool(icon_name) and os.path.isfile(icon_src)
-            if has_icon:
-                zf.write(icon_src, icon_name)
+            # so do its other pictures (activity icons)
+            pictures = [os.path.basename(x) for x in sorted(glob.glob(os.path.join(mod_path, '*.png')))]
+            for pic in pictures:
+                zf.write(os.path.join(mod_path, pic), pic)
 
         entry = dict(meta)
         entry['files'] = files_in_mod
@@ -204,6 +208,17 @@ def build_catalog():
             shutil.copy2(icon_src, os.path.join(REPO_DIST, icon_asset))
             entry['icon_url'] = REPO_RELEASE_BASE + icon_asset
             entry['icon_sha256'] = sha256_file(icon_src)
+        for pic in pictures:
+            if pic == icon_name:
+                continue
+            asset = 'icon_{}_{}'.format(mid, pic)
+            shutil.copy2(os.path.join(mod_path, pic), os.path.join(REPO_DIST, asset))
+            entry.setdefault('extra_icons', []).append({
+                'icon': pic, 'icon_url': REPO_RELEASE_BASE + asset,
+                'icon_sha256': sha256_file(os.path.join(mod_path, pic)),
+            })
+            if mid in STARTER_MODULE_IDS:
+                starter_pictures.append((os.path.join(mod_path, pic), 'SimKit_icons/' + pic))
         catalog_modules.append(entry)
 
         inst_entry = dict(meta)
@@ -248,9 +263,8 @@ def build_catalog():
 
     # Basic release edition: only Core + Panel + Schedules preinstalled; other modules (e.g. baby_care)
     # stay in the online Module Center for users to install on demand.
-    starter_module_ids = {'schedules'}
     release_installed_modules = {
-        mid: entry for mid, entry in installed_modules.items() if mid in starter_module_ids
+        mid: entry for mid, entry in installed_modules.items() if mid in STARTER_MODULE_IDS
     }
     release_installed_manifest = {
         'core_version': CORE_VERSION,
@@ -269,7 +283,7 @@ def build_catalog():
         (panel_exe, 'SimKit_Panel.exe'),
         (release_inst_tmp, 'SimKit_installed.json'),
         (os.path.join(PROJ, 'README.md'), 'README.txt'),
-    ] + [(src, name) for mid, src, name in built_module_files if mid in starter_module_ids]
+    ] + [(src, name) for mid, src, name in built_module_files if mid in STARTER_MODULE_IDS] + starter_pictures
 
     with zipfile.ZipFile(release_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
         for src, dst_name in release_files:

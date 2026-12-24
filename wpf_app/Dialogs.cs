@@ -255,9 +255,11 @@ namespace SimKitPanel
         public Dictionary<string, object> ResultBlock { get; private set; }
         public string ResultAutonomyKind { get; private set; }
         public bool ResultAutonomyOn { get; private set; }
-        public bool? ResultCookingOn { get; private set; }
+        public string ResultSwitchKey { get; private set; }
+        public bool ResultSwitchOn { get; private set; }
 
         private string _selectedTask;
+        private readonly List<TaskMeta> _tasks = AppMeta.Tasks;
         private bool _autonomyOn;
         private readonly string _initExistingMode;
         private readonly bool? _initExistingCarry;
@@ -293,7 +295,7 @@ namespace SimKitPanel
             var stack = new StackPanel { Margin = new Thickness(20, 14, 20, 18) };
             stack.Children.Add(SectionLabel("1. 选择活动类型"));
             var taskRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 12) };
-            foreach (var tm in AppMeta.Tasks)
+            foreach (var tm in _tasks)
             {
                 var key = tm.Key;
                 var b = UiFactory.MakeButton(tm.Label, Theme.GlassSubCard, Theme.InkPrimary, true, 13, 7, Theme.BorderSubCard, tm.IconName, 20, 14);
@@ -342,8 +344,6 @@ namespace SimKitPanel
 
             _banCookQuickBox = new CheckBox
             {
-                Content = "同时禁止自主做饭与吃优格/麦片等一切速食（强制吃饭只吃现成餐盘或冰箱剩菜）",
-                IsChecked = !JsonHelper.GetBool(_schedAuto, "cooking", true),
                 FontFamily = UiFactory.MainFont, FontSize = 11.5, Foreground = AppMeta.Brush(Theme.WarnFg),
                 Margin = new Thickness(0, 0, 0, 10)
             };
@@ -420,7 +420,7 @@ namespace SimKitPanel
         private void SelectTask(string key, bool isInitial)
         {
             _selectedTask = key;
-            foreach (var tm in AppMeta.Tasks)
+            foreach (var tm in _tasks)
             {
                 Button b = _taskButtons[tm.Key];
                 if (tm.Key == key)
@@ -457,7 +457,20 @@ namespace SimKitPanel
                     _carryOverBox.IsChecked = DefaultCarryFor(key, _autonomyOn);
             }
             UpdateCarryHint();
-            _banCookQuickBox.Visibility = key == "eat" ? Visibility.Visible : Visibility.Collapsed;
+            var meta = AppMeta.GetTask(key);
+            bool hasSwitch = !string.IsNullOrEmpty(SwitchKeyOf(meta));
+            _banCookQuickBox.Visibility = hasSwitch ? Visibility.Visible : Visibility.Collapsed;
+            if (hasSwitch)
+            {
+                _banCookQuickBox.Content = meta.SwitchLabel ?? "同时禁止自主做饭与吃优格/麦片等一切速食（强制吃饭只吃现成餐盘或冰箱剩菜）";
+                _banCookQuickBox.IsChecked = !JsonHelper.GetBool(_schedAuto, SwitchKeyOf(meta), true);
+            }
+        }
+
+        private static string SwitchKeyOf(TaskMeta meta)
+        {
+            // Older schedules modules do not list their activities
+            return meta.SwitchKey ?? (meta.Hints.Count == 0 && meta.Key == "eat" ? "cooking" : null);
         }
 
         private bool DefaultCarryFor(string taskKey, bool autoOn)
@@ -471,6 +484,14 @@ namespace SimKitPanel
         {
             if (_carryHint == null || _carryOverBox == null) return;
             bool on = _carryOverBox.IsChecked == true;
+            string hint;
+            string hintKey = (_autonomyOn ? "suggest" : "require") + (on ? "_carry" : "_window");
+            if (AppMeta.GetTask(_selectedTask).Hints.TryGetValue(hintKey, out hint))
+            {
+                _carryHint.Text = hint;
+                _carryHint.Foreground = AppMeta.Brush(on ? Theme.PrimaryDark : Theme.InkSecondary);
+                return;
+            }
             bool isSleep = _selectedTask == "sleep";
             if (on)
             {
@@ -528,11 +549,11 @@ namespace SimKitPanel
             }
             var meta = AppMeta.GetTask(_selectedTask);
             var item = AppMeta.AutonomyItems.FirstOrDefault(a => a.Key == meta.Kind);
-            if (item != null)
-            {
-                _autoHint.Text = autoOn ? item.DescOn : item.DescOff;
-                _autoHint.Foreground = AppMeta.Brush(autoOn ? Theme.InkSecondary : Theme.ForcedFg);
-            }
+            string hint;
+            if (!meta.Hints.TryGetValue(autoOn ? "suggest" : "require", out hint))
+                hint = item != null ? (autoOn ? item.DescOn : item.DescOff) : "";
+            _autoHint.Text = hint;
+            _autoHint.Foreground = AppMeta.Brush(autoOn ? Theme.InkSecondary : Theme.ForcedFg);
             if (!_carryUserTouched && _carryOverBox != null)
                 _carryOverBox.IsChecked = DefaultCarryFor(_selectedTask, autoOn);
             UpdateCarryHint();
@@ -573,7 +594,8 @@ namespace SimKitPanel
             ResultBlock = block;
             ResultAutonomyKind = AppMeta.GetTask(_selectedTask).Kind;
             ResultAutonomyOn = _autonomyOn;
-            ResultCookingOn = _selectedTask == "eat" ? (bool?)(_banCookQuickBox.IsChecked != true) : null;
+            ResultSwitchKey = SwitchKeyOf(AppMeta.GetTask(_selectedTask));
+            ResultSwitchOn = _banCookQuickBox.IsChecked != true;
             DialogResult = true;
             Close();
         }

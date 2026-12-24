@@ -1,5 +1,5 @@
 """Changes to the schedules in the config dict (no game imports). Enforces one schedule per Sim."""
-from simkit_schedules.schedule import AUTONOMY_KINDS, TASK_ALIASES, norm_name, parse_days, parse_time, fmt_time
+from simkit_schedules.schedule import AUTONOMY_KINDS, TASK_ALIASES, TASKS, norm_name, parse_days, parse_time, fmt_time
 
 PRESET_NAMES = [
     'Adults', 'Kids', 'Teens', 'Toddlers', 'Elders', 'Young Adults', 'Day shift', 'Night shift',
@@ -130,7 +130,7 @@ def fill_member_id(cfg, sim_id, name):
 def make_block(task, start, end, days=None):
     t = TASK_ALIASES.get(str(task).lower())
     if not t:
-        raise ValueError('unknown activity "{}" (use sleep, eat, shower, work, homework)'.format(task))
+        raise ValueError('unknown activity "{}" (use {})'.format(task, ', '.join(TASKS)))
     raw = {'task': t, 'start': fmt_time(parse_time(start)), 'end': fmt_time(parse_time(end))}
     if days not in (None, '', 'everyday'):
         parse_days(days)

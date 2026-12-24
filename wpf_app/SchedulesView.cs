@@ -433,6 +433,12 @@ namespace SimKitPanel
             }
         }
 
+        /// <summary>The schedules module (and with it the activity list or its icons) was updated.</summary>
+        public void RefreshActivities()
+        {
+            RenderSelectedSchedule();
+        }
+
         private void RenderSelectedSchedule()
         {
             var sch = SelectedSchedule();
@@ -819,8 +825,8 @@ namespace SimKitPanel
             if (dlg.ShowDialog() == true && dlg.ResultBlock != null)
             {
                 JsonHelper.EnsureList(sch, "blocks").Add(dlg.ResultBlock);
-                if (dlg.ResultCookingOn.HasValue)
-                    auto["cooking"] = dlg.ResultCookingOn.Value;
+                if (!string.IsNullOrEmpty(dlg.ResultSwitchKey))
+                    auto[dlg.ResultSwitchKey] = dlg.ResultSwitchOn;
                 SaveConfig("已添加时段与独立自主性设置");
                 RenderSelectedSchedule();
                 RenderSidebar();
@@ -835,8 +841,8 @@ namespace SimKitPanel
             if (dlg.ShowDialog() == true && dlg.ResultBlock != null)
             {
                 blocks[idx] = dlg.ResultBlock;
-                if (dlg.ResultCookingOn.HasValue)
-                    auto["cooking"] = dlg.ResultCookingOn.Value;
+                if (!string.IsNullOrEmpty(dlg.ResultSwitchKey))
+                    auto[dlg.ResultSwitchKey] = dlg.ResultSwitchOn;
                 SaveConfig("已更新时段与独立自主性设置");
                 RenderSelectedSchedule();
             }

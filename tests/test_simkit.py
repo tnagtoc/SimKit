@@ -2563,6 +2563,350 @@ def run_tests():
         else:
             sys.modules['objects.object_enums'] = saved_oe33
 
+    # 34. Cooking, recreation and animal care follow the same mandatory / recommended rules as the older activities
+    from simkit_schedules import activities, i18n
+    import weakref
+    saved34 = {k: getattr(game, k) for k in ('instanced_sims', 'sim_interactions', 'lot_objects', 'object_affordances',
+                                             'inventory_objects', 'push', 'cancel', 'motive_percent', 'distance',
+                                             'age_name', 'in_active_household', 'active_household_infos', '_stat_type',
+                                             'active_sim')}
+    saved_fun34 = activities.push_fun
+    saved_ci = {k: sys.modules.get(k) for k in ('crafting', 'crafting.crafting_interactions')}
+    saved_occ34 = getattr(sys.modules['services'], 'animal_service', None)
+    try:
+        for t in activities.TASKS:
+            # Rules in the schedule itself
+            kind = schedule.TASK_KIND[t]
+            for mode in ('require', 'suggest'):
+                ss, errs = schedule.parse_schedules([{'id': 1, 'name': 'S', 'members': [], 'autonomy': {},
+                                                      'blocks': [{'task': t, 'start': '10:00', 'end': '12:00', 'mode': mode}]}])
+                assert not errs and ss[0].block_mode(ss[0].blocks[0]) == mode
+                # 'require': never on their own outside the block; 'suggest': free to
+                assert ss[0].autonomy_on(kind, dow=1, minute=900) == (mode == 'suggest')
+                assert ss[0].block_carry_over(ss[0].blocks[0]) == (mode == 'suggest')
+            for lang in i18n.TABLES:
+                assert 'act_' + t in i18n.TABLES[lang], (lang, t)
+        # The cooking switch (with quick meals) is not touched by a mandatory cooking block
+        ss, _ = schedule.parse_schedules([{'id': 1, 'members': [], 'autonomy': {'cooking': True},
+                                           'blocks': [{'task': 'cooking', 'start': '10:00', 'end': '12:00', 'mode': 'require'}]}])
+        assert ss[0].autonomy_on('cooking')
+
+        class FunStat:
+            pass
+
+        motives = {'motive_Fun': 0.3}
+        game._stat_type = lambda name: FunStat if name == 'motive_Fun' else None
+        game.motive_percent = lambda info, name: motives.get(name)
+        game.distance = lambda a, b: 1.0
+        game.in_active_household = lambda info: True
+        game.age_name = lambda info: getattr(info, 'age_n', 'adult')
+        autonomy_block.clear_cache()
+
+        def sim34(sid, age='adult'):
+            info = types.SimpleNamespace(sim_id=sid, first_name='A', last_name=str(sid), age_n=age, age=None,
+                                         species=types.SimpleNamespace(name='HUMAN'))
+            return types.SimpleNamespace(sim_id=sid, id=sid, sim_info=info, position=None, level=0)
+
+        queues = {}
+        cancelled = []
+        game.sim_interactions = lambda sim: list(queues.get(sim.sim_id, []))
+        game.cancel = lambda si, reason, as_user=False: cancelled.append(si)
+
+        def si34(aff, target=None, source=2, **kw):
+            d = dict(affordance=aff, target=target, context=types.SimpleNamespace(source=source), visible=True,
+                     has_been_canceled=False, user_canceled=False, is_user_directed=source == 2)
+            d.update(kw)
+            class S:
+                pass
+            s = S()
+            s.__dict__.update(d)
+            return s
+
+        pushed = []
+
+        def push34(sim, aff, obj):
+            if aff in refuse:
+                return False
+            pushed.append((sim.sim_id, aff.__name__, getattr(obj, 'id', None)))
+            queues.setdefault(sim.sim_id, []).append((si34(aff, obj), False))
+            return True
+        refuse = set()
+        game.push = push34
+
+        def state34(task, mode, sid=1, carry=False):
+            key = (1, ('carry', 0) if carry else 0, 5, task, mode)
+            st = runner.TaskState(key, task, 0, 'S', mode)
+            st.begin_tick = r._tick_no
+            r.states[sid] = st
+            return st
+
+        def run34(sim, st, start=True):
+            """What is queued starts running (or, start=False, everything is finished)."""
+            r._tick_no += 1
+            q = queues.get(sim.sim_id, [])
+            queues[sim.sim_id] = [(si, True) for si, _x in q] if start else []
+            r._handle(sim, st, {'give_up_after_failed_attempts': 6})
+
+        r.states = {}
+        r._pushed_sis = weakref.WeakSet()
+        r._tick_no = 100
+        S1, S2 = sim34(1), sim34(2)
+        game.instanced_sims = lambda: [S1, S2]
+
+        # --- animals
+        class Aff34(type):
+            pass
+
+        def chore_aff(name, allowed):
+            def pot(target, context, **kw):
+                return [types.SimpleNamespace(test=lambda ctx: allowed(target))]
+            return type(name, (object,), {'potential_interactions': staticmethod(pot)})
+
+        def obj34(oid, affs, **kw):
+            states = kw.pop('states', None)
+            o = types.SimpleNamespace(id=oid, affs=affs, **kw)
+            if states is not None:
+                o.state_component = types.SimpleNamespace(values=lambda: [type(n, (), {}) for n in o.states])
+                o.states = states
+            return o
+        a_clean = chore_aff('sI_AnimalObjects_LivestockPen_Inside_CleanShed', lambda o: True)
+        a_feed = chore_aff('sI_AnimalObjects_LivestockPen_Inside_RefillFeed', lambda o: not o.full)
+        a_coopclean = chore_aff('empty_Trash_AnimalObject_Home_Coop', lambda o: True)
+        a_scatter = chore_aff('sI_AnimalObjects_Chickens_Coop_FeedChickens', lambda o: True)
+        a_bowl = chore_aff('petBowl_FillBowl_CallPets', lambda o: not o.full)
+        a_bug = chore_aff('si_InsectFarm_Feed', lambda o: not o.full)
+        a_cheat = chore_aff('insectFarm_Feed_Cheat', lambda o: True)
+        pen = obj34(10, [a_clean, a_feed], states=['Dirty_Neutral'], full=False)
+        coop = obj34(11, [a_coopclean, a_scatter], states=['Dirty_Dirty', 'upgrade_X_NotStarted_Autofeed'])
+        bowl = obj34(12, [a_bowl], full=False)
+        farm = obj34(13, [a_cheat, a_bug], full=False)
+        lot = [pen, coop, bowl, farm]
+        game.lot_objects = lambda: list(lot)
+        game.inventory_objects = lambda sim: []
+        game.object_affordances = lambda obj, ctx: list(getattr(obj, 'affs', ()))
+        sys.modules['services'].animal_service = lambda: types.SimpleNamespace(get_current_occupancy=lambda oid: 1)
+        cat = types.SimpleNamespace(species=types.SimpleNamespace(name='CAT'))
+        game.active_household_infos = lambda: [S1.sim_info, cat]
+
+        def chores(sim):
+            return sorted(k for k, _o, _a in activities.chores_to_do(sim, lambda oid: False))
+        # A shed that is only slightly used is not cleaned; the dirty coop is
+        assert chores(S1) == [(10, 'shed_feed'), (11, 'coop_clean'), (11, 'coop_feed'), (12, 'bowl'), (13, 'insects')], chores(S1)
+        pen.states = ['Dirty_VeryDirty']
+        assert (10, 'shed_clean') in chores(S1)
+        pen.states = ['Dirty_Clean']
+        game.active_household_infos = lambda: [S1.sim_info]
+        assert (12, 'bowl') not in chores(S1)       # no cat or dog in the household
+        game.active_household_infos = lambda: [S1.sim_info, cat]
+        coop.states = ['Dirty_Clean', 'upgrade_X_Completed_Autofeed']
+        assert not [c for c in chores(S1) if c[0] == 11]
+        sys.modules['services'].animal_service = lambda: types.SimpleNamespace(get_current_occupancy=lambda oid: 0)
+        assert (10, 'shed_feed') not in chores(S1)  # empty barn
+        sys.modules['services'].animal_service = lambda: types.SimpleNamespace(get_current_occupancy=lambda oid: 1)
+        coop.states = ['Dirty_Clean']
+        lot[:] = [coop, farm]
+
+        # Two Sims with the same block split the chores; nobody follows the other to the coop; chickens fed once
+        st1, st2 = state34('animals', 'require', 1), state34('animals', 'require', 2)
+        run34(S1, st1); run34(S2, st2)
+        assert [(p[0], p[2]) for p in pushed] == [(1, 11), (2, 13)], pushed
+        farm.full = True
+        run34(S1, st1); run34(S2, st2)
+        assert st1.status == st2.status == 'running'
+        run34(S2, st2, start=False)
+        assert st2.status == 'done', (st2.status, st2.note)
+        run34(S1, st1, start=False)
+        assert st1.status == 'done' and len(pushed) == 2, (st1.status, pushed)
+        # Fed again in the next block
+        r._tick_no += 100
+        assert activities.chores_to_do(S1, lambda oid: r._fed_tick.get(oid, -1) >= r._tick_no)
+
+        # Mandatory stops what the Sim is doing; recommended waits for it
+        busy = si34(make_aff('computer_BrowseWeb'), source=1)
+        for mode in ('require', 'suggest'):
+            del pushed[:], cancelled[:]
+            queues[1] = [(busy, True)]
+            st1 = state34('animals', mode, 1)
+            r._handle(S1, st1, {})
+            if mode == 'require':
+                assert cancelled == [busy] and pushed and st1.status == 'queued', (cancelled, pushed, st1.status)
+            else:
+                assert not cancelled and not pushed and st1.status == 'waiting'
+        # Nothing to do: skipped. Refused forever: given up, not tried endlessly
+        lot[:] = [farm]
+        queues[1] = []
+        st1 = state34('animals', 'require', 1)
+        run34(S1, st1)
+        assert st1.status == 'skipped' and not pushed[1:]
+        farm.full = False
+        refuse.add(a_bug)
+        st1 = state34('animals', 'require', 1)
+        for _ in range(8):
+            run34(S1, st1)
+        assert st1.status in ('gave_up', 'skipped'), st1.status
+        refuse.clear()
+        # Too young
+        st1 = state34('animals', 'require', 1)
+        S1.sim_info.age_n = 'toddler'
+        run34(S1, st1)
+        assert st1.status == 'skipped' and st1.note == 'too young'
+        S1.sim_info.age_n = 'adult'
+
+        # --- cooking
+        ci = types.ModuleType('crafting.crafting_interactions')
+        ci.StartCraftingAutonomouslySuperInteraction = type('StartCraftingAutonomouslySuperInteraction', (), {})
+        sys.modules['crafting'] = types.ModuleType('crafting')
+        sys.modules['crafting.crafting_interactions'] = ci
+        base = ci.StartCraftingAutonomouslySuperInteraction
+        autonomy_block.clear_cache()
+        cook1 = type('fridge_CookAutonomously', (base,), {})
+        cookg = type('fridge_CookGroupMeal_Autonomously', (base,), {})
+        snack = type('fridge_GrabSnackAutonomously', (base,), {})
+        party = type('fridge_Cook_SpookyPartyFood_Autonomously', (base,), {})
+        lot[:] = [obj34(20, [snack, party, cook1, cookg])]
+        assert [a.__name__ for _r, _o, a in activities.cook_candidates(S1)] == ['fridge_CookGroupMeal_Autonomously', 'fridge_CookAutonomously']
+        game.instanced_sims = lambda: [S1]
+        assert activities.cook_candidates(S1)[0][2] is cook1
+        assert 'cooking' in autonomy_block.categories(cook1) and 'cooking' not in autonomy_block.categories(snack)
+        del pushed[:]
+        queues[1] = []
+        st1 = state34('cooking', 'suggest', 1)
+        run34(S1, st1)
+        assert pushed == [(1, 'fridge_CookAutonomously', 20)] and st1.status == 'queued'
+        run34(S1, st1)
+        assert st1.status == 'running'
+        # The gap between two steps of the dish is not the end of it, and no second meal is started
+        run34(S1, st1, start=False)
+        assert st1.status == 'pending'
+        recipe = types.SimpleNamespace(__name__='recipe_Food_Homestyle_Pasta', recipe_tags=())
+        queues[1] = [(si34(make_aff('counter_Assemble'), source=3, crafting_process=types.SimpleNamespace(recipe=recipe)), False)]
+        run34(S1, st1)
+        assert st1.status == 'running'
+        for _ in range(activities.NEXT_STEP_WAIT + 2):
+            run34(S1, st1, start=False)
+        assert st1.status == 'done' and len(pushed) == 1, (st1.status, pushed)
+        # Mandatory: an interrupted dish is taken up again (the Sim's own unfinished dish first)
+        st1 = state34('cooking', 'require', 1)
+        run34(S1, st1); run34(S1, st1)
+        st1.si.has_been_canceled = True
+        resume = make_aff('crafting_resume_SuperInteraction')
+        dish = obj34(21, [resume], crafting_component=object(),
+                     get_crafting_process=lambda: types.SimpleNamespace(is_complete=False, crafter_sim_id=1, recipe=recipe))
+        lot.append(dish)
+        run34(S1, st1, start=False)
+        assert st1.status == 'pending'
+        run34(S1, st1, start=False)
+        assert pushed[-1] == (1, 'crafting_resume_SuperInteraction', 21), pushed
+        lot[:] = []
+        queues[1] = []
+        st1 = state34('cooking', 'suggest', 1)
+        run34(S1, st1)
+        assert st1.status == 'skipped'
+
+        # --- recreation
+        tv = make_aff('tv_Watch_Comedy')
+        tv.commodity_flags = frozenset((FunStat,))
+        chat = make_aff('social_Chat')
+        chat.commodity_flags = frozenset((FunStat,))
+        chat.is_social = True
+        autonomy_block.clear_cache()
+        assert autonomy_block.categories(tv) == {'recreation'} and not autonomy_block.categories(chat)
+        found = [tv]
+
+        def fake_fun(sim, skipped):
+            if not found:
+                return None
+            s = si34(found[0], source=1)
+            queues.setdefault(sim.sim_id, []).append((s, False))
+            return s
+        activities.push_fun = fake_fun
+        for mode in ('require', 'suggest'):
+            del cancelled[:]
+            queues[1] = []
+            motives['motive_Fun'] = 0.3
+            st1 = state34('recreation', mode, 1)
+            run34(S1, st1)
+            assert st1.status == 'queued'
+            run34(S1, st1)
+            assert st1.status == 'running' and not cancelled
+            motives['motive_Fun'] = 0.6
+            run34(S1, st1, start=False)      # ended before Fun is full: another one
+            assert st1.status == 'queued', st1.status
+            run34(S1, st1)
+            motives['motive_Fun'] = 1.0
+            run34(S1, st1)
+            assert st1.status == 'done' and len(cancelled) == 1, (st1.status, cancelled)
+            # Not bored: recommended skips from 80%, mandatory only when full
+            queues[1] = []
+            motives['motive_Fun'] = 0.85
+            st1 = state34('recreation', mode, 1)
+            run34(S1, st1)
+            assert st1.status == ('skipped' if mode == 'suggest' else 'queued')
+        # The block ends: what the schedule started stops, what the player chose stays
+        for mine in (True, False):
+            del cancelled[:]
+            s = si34(tv, source=1 if mine else 2)
+            if mine:
+                r._mark_pushed(s)
+            queues[1] = [(s, True)]
+            r._end_block(S1, state34('recreation', 'require', 1))
+            assert cancelled == ([s] if mine else [])
+        # Outside a mandatory block Sims do not do it on their own; inside it they may
+        r.states = {}
+        r.schedules, _ = schedule.parse_schedules([{'id': 1, 'name': 'S', 'members': [{'id': 1, 'name': 'A 1'}], 'autonomy': {},
+                                                    'blocks': [{'task': 'recreation', 'start': '10:00', 'end': '12:00', 'mode': 'require'}]}])
+        r.any_autonomy_limits = True
+        queues[1] = []
+        assert autonomy_block.block_reason(tv, S1)
+        state34('recreation', 'require', 1)
+        assert not autonomy_block.block_reason(tv, S1)
+        # Nothing fun: does not search again every minute
+        found[:] = []
+        motives['motive_Fun'] = 0.2
+        st1 = state34('recreation', 'suggest', 1)
+        run34(S1, st1)
+        assert st1.status == 'waiting' and st1.step_wait_until > r._tick_no + 5
+        for _ in range(activities.FUN_RETRY * 7):
+            run34(S1, st1)
+        assert st1.status == 'gave_up', st1.status
+        # Autonomous cooking switched off: a cooking block still cooks, quick meals stay off
+        r.states = {}
+        r.schedules, _ = schedule.parse_schedules([{'id': 1, 'name': 'S', 'members': [{'id': 1, 'name': 'A 1'}],
+                                                    'autonomy': {'cooking': False},
+                                                    'blocks': [{'task': 'cooking', 'start': '10:00', 'end': '12:00', 'mode': 'suggest'}]}])
+        assert autonomy_block.block_reason(cook1, S1) and autonomy_block.block_reason(snack, S1)
+        state34('cooking', 'suggest', 1)
+        assert not autonomy_block.block_reason(cook1, S1)
+        assert autonomy_block.block_reason(snack, S1)
+    finally:
+        for k, v in saved_ci.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+        activities.push_fun = saved_fun34
+        for k, v in saved34.items():
+            setattr(game, k, v)
+        if saved_occ34 is None:
+            try:
+                del sys.modules['services'].animal_service
+            except AttributeError:
+                pass
+        r.states = {}
+        autonomy_block.clear_cache()
+
+    # 35. The activity list the panel shows comes with the schedules module and matches what the module can do
+    with open(os.path.join(PROJ, 'modules', 'schedules', 'module.json'), encoding='utf-8') as f:
+        meta35 = json.load(f)
+    acts35 = meta35['activities']
+    assert [a['key'] for a in acts35] == list(schedule.TASKS)
+    for a in acts35:
+        assert a['kind'] == schedule.TASK_KIND[a['key']]
+        assert a['label'] and a['accent'].startswith('#') and a['bg'].startswith('#')
+        assert set(a['hints']) == {'suggest', 'require', 'suggest_carry', 'suggest_window', 'require_carry', 'require_window'}
+        assert (os.path.isfile(os.path.join(PROJ, 'modules', 'schedules', a['icon']))
+                or os.path.isfile(os.path.join(PROJ, 'assets', 'icons', a['icon']))), a['icon']
+
     print('ALL SIMKIT TESTS PASSED!')
 
 

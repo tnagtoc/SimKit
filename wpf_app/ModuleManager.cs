@@ -90,8 +90,11 @@ namespace SimKitPanel
             try
             {
                 string selfExe = Process.GetCurrentProcess().MainModule.FileName;
-                string oldExe = selfExe + ".old";
-                if (File.Exists(oldExe)) File.Delete(oldExe);
+                foreach (string oldExe in Directory.GetFiles(Path.GetDirectoryName(selfExe), Path.GetFileName(selfExe) + ".old*"))
+                {
+                    // The background watcher may still be running from one of them
+                    try { File.Delete(oldExe); } catch { }
+                }
             }
             catch { }
         }
@@ -196,10 +199,18 @@ namespace SimKitPanel
                 }
             }
             catch { }
+            LoadActivities();
+        }
+
+        private void LoadActivities()
+        {
+            var mods = JsonHelper.EnsureDict(Installed, "modules");
+            AppMeta.LoadActivities(mods.ContainsKey("schedules") ? mods["schedules"] as Dictionary<string, object> : null);
         }
 
         public void SaveInstalled()
         {
+            LoadActivities();
             Installed["panel_version"] = AppMeta.PanelVersion;
             JsonHelper.SaveAtomic(InstalledPath, Installed);
         }
@@ -237,6 +248,45 @@ namespace SimKitPanel
         {
             if (!HasPendingUpdates() || IsSims4Running())
                 return null;
+            // The panel and the background watcher both wait for the game to close: one of them does it.
+            using (var gate = new System.Threading.Mutex(false, "SimKit_ApplyUpdates_Mutex"))
+            {
+                bool mine;
+                try { mine = gate.WaitOne(0); }
+                catch (System.Threading.AbandonedMutexException) { mine = true; }
+                if (!mine) return null;
+                try { return HasPendingUpdates() ? ApplyPendingUpdates() : null; }
+                finally { gate.ReleaseMutex(); }
+            }
+        }
+
+        /// <summary>Versions already downloaded and waiting for the game to close: module id (or "core") -> version.</summary>
+        private Dictionary<string, string> StagedVersions()
+        {
+            var res = new Dictionary<string, string>();
+            try
+            {
+                if (!File.Exists(PendingJsonPath)) return res;
+                foreach (var act in JsonHelper.EnsureList(JsonHelper.LoadDict(PendingJsonPath), "actions").OfType<Dictionary<string, object>>())
+                {
+                    string kind = JsonHelper.GetStr(act, "kind");
+                    var meta = act.ContainsKey("meta") ? act["meta"] as Dictionary<string, object> : null;
+                    if (kind == "register_module" && meta != null) res[JsonHelper.GetStr(meta, "id")] = JsonHelper.GetStr(meta, "version");
+                    else if (kind == "unregister_module") res.Remove(JsonHelper.GetStr(act, "id"));
+                    else if (kind == "set_core_version") res["core"] = JsonHelper.GetStr(act, "version");
+                }
+            }
+            catch { }
+            return res;
+        }
+
+        private static bool AlreadyStaged(Dictionary<string, string> staged, string key, string remoteVersion)
+        {
+            return staged.ContainsKey(key) && !VersionHelper.IsNewer(remoteVersion, staged[key]);
+        }
+
+        private string ApplyPendingUpdates()
+        {
             try
             {
                 int applied = 0;
@@ -382,7 +432,14 @@ namespace SimKitPanel
         /// <summary>Downloads icons of catalog modules that are missing or changed (checked by SHA-256).</summary>
         private void DownloadModuleIcons(Dictionary<string, object> cat)
         {
+            var all = new List<Dictionary<string, object>>();
             foreach (var m in JsonHelper.EnsureList(cat, "modules").OfType<Dictionary<string, object>>())
+            {
+                all.Add(m);
+                if (m.ContainsKey("extra_icons"))
+                    all.AddRange(JsonHelper.EnsureList(m, "extra_icons").OfType<Dictionary<string, object>>());
+            }
+            foreach (var m in all)
             {
                 string icon = JsonHelper.GetStr(m, "icon");
                 string url = JsonHelper.GetStr(m, "icon_url");
@@ -582,9 +639,8 @@ namespace SimKitPanel
             string id = JsonHelper.GetStr(meta, "id");
             string name = JsonHelper.GetStr(meta, "name", id);
             meta["files"] = extractedFiles.Select(f => (object)f.Item1).ToList();
-            string iconName = JsonHelper.GetStr(meta, "icon");
-            if (!string.IsNullOrEmpty(iconName) && pngs.ContainsKey(iconName))
-                SaveModuleIcon(iconName, pngs[iconName]);
+            foreach (var png in pngs)
+                SaveModuleIcon(png.Key, png.Value);
 
             if (!gameRunning)
             {
@@ -702,7 +758,11 @@ namespace SimKitPanel
                 string oldExe = selfExe + ".old";
 
                 File.WriteAllBytes(newExe, exeBytes);
-                if (File.Exists(oldExe)) File.Delete(oldExe);
+                if (File.Exists(oldExe))
+                {
+                    try { File.Delete(oldExe); }
+                    catch { oldExe = selfExe + ".old" + DateTime.Now.Ticks; }
+                }
                 File.Move(selfExe, oldExe);
                 File.Move(newExe, selfExe);
                 return selfExe;
@@ -735,6 +795,8 @@ namespace SimKitPanel
             var notes = new List<string>();
             bool gameRunning = IsSims4Running();
 
+            var staged = StagedVersions();
+
             // 1. Update already-installed modules
             var instMods = JsonHelper.EnsureDict(Installed, "modules");
             foreach (var o in JsonHelper.EnsureList(RemoteCatalog, "modules"))
@@ -746,7 +808,7 @@ namespace SimKitPanel
                 var lm = instMods[id] as Dictionary<string, object>;
                 string rVer = JsonHelper.GetStr(rm, "version");
                 string lVer = JsonHelper.GetStr(lm, "version", "0.0.0");
-                if (VersionHelper.IsNewer(rVer, lVer))
+                if (VersionHelper.IsNewer(rVer, lVer) && !AlreadyStaged(staged, id, rVer))
                 {
                     try
                     {
@@ -761,7 +823,8 @@ namespace SimKitPanel
 
             // 2. Update Core
             var coreSpec = RemoteCatalog.ContainsKey("core") ? RemoteCatalog["core"] as Dictionary<string, object> : null;
-            if (coreSpec != null && VersionHelper.IsNewer(JsonHelper.GetStr(coreSpec, "version"), JsonHelper.GetStr(Installed, "core_version", "1.0.0")))
+            if (coreSpec != null && VersionHelper.IsNewer(JsonHelper.GetStr(coreSpec, "version"), JsonHelper.GetStr(Installed, "core_version", "1.0.0"))
+                && !AlreadyStaged(staged, "core", JsonHelper.GetStr(coreSpec, "version")))
             {
                 try
                 {

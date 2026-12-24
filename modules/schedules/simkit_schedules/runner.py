@@ -6,7 +6,7 @@ import date_and_time
 import services
 
 from simkit_core import game, log
-from simkit_schedules import beds, classify, config, i18n, schedule, store, university, work
+from simkit_schedules import activities, beds, classify, config, i18n, schedule, store, university, work
 
 MAX_PUSH_TRIES_PER_TICK = 4
 MAX_EAT_SCAN_PER_TICK = 12
@@ -37,7 +37,7 @@ GRAB_TO_EAT_WAIT = 4
 NOTIFY_MAX_GAP_MINUTES = 30
 
 # Tasks that make sense to carry over if missed; sleep is strictly time-windowed so NEVER carries over.
-CARRYABLE_TASKS = frozenset({'eat', 'shower', 'homework', 'work'})
+CARRYABLE_TASKS = frozenset({'eat', 'shower', 'homework', 'work'} | set(activities.TASKS))
 
 _GRAB_SERVING_HINTS = (
     'grab_serving',
@@ -95,6 +95,14 @@ class TaskState:
         self.bed_part_id = None
         self.bed_wait = 0
         self.grab_wait_until = 0
+        # Cooking / recreation / animal care (activities.py)
+        self.begin_tick = 0
+        self.step_wait_until = 0
+        self.cooked = False
+        self.had_fun = False
+        self.did_chore = False
+        self.chore = None
+        self.chore_tries = {}
         # Every interaction seen for this task, to notice the player's cancel on any of them (e.g. bunk bed chains).
         self.seen_sis = weakref.WeakSet()
 
@@ -174,6 +182,8 @@ class Runner:
         self._logged = set()
         self._wake = {}
         self._last_clock = None
+        self._fed_tick = {}
+        self._fun_tick = -1
 
     def _is_pushed(self, si):
         try:
@@ -563,6 +573,7 @@ class Runner:
                 if not is_carry:
                     self._drop_carry_task(sid, chosen.id, task)
                 st = TaskState(key, task, self._order, chosen_name, mode)
+                st.begin_tick = self._tick_no
                 self._order += 1
                 self.states[sid] = st
             work_list.append((st.order, sid, sim, st))
@@ -918,13 +929,16 @@ class Runner:
             return self.classifier.matches(name, 'eat')
         if st.task == 'sleep':
             return self.classifier.matches(name, 'sleep')
+        if st.task in activities.TASKS:
+            return activities.matches(st.task, aff)
         return self.classifier.matches(name, st.task)
 
     def _task_sis(self, sim, st):
         running = []
         queued = []
         for si, is_running in list(game.sim_interactions(sim)):
-            if self._aff_matches(st, getattr(si, 'affordance', None)):
+            if (self._aff_matches(st, getattr(si, 'affordance', None))
+                    or (st.task == 'cooking' and activities.is_cooking_si(si))):
                 (running if is_running else queued).append(si)
         if st.helper_id is not None and st.helper_id != sim.sim_id:
             helper = self._sim_by_id(st.helper_id)
@@ -980,6 +994,10 @@ class Runner:
         # and their Energy/Hygiene/Hunger is already >= 80%, skip carrying it over!
         if sim is not None and st.task in ('sleep', 'shower', 'eat') and st.status not in ('running', 'queued'):
             pct = game.need_percent(sim, st.task)
+            if pct is not None and pct >= NEED_FULL:
+                return False
+        if sim is not None and st.task == 'recreation' and st.status not in ('running', 'queued'):
+            pct = activities.fun_percent(sim)
             if pct is not None and pct >= NEED_FULL:
                 return False
         return True
@@ -2347,6 +2365,8 @@ class Runner:
                                 game.keep_energy_below_full(sim)
                         else:
                             self._maybe_sleep_hunger_running(sim, st, running)
+                if st.task in activities.TASKS:
+                    activities.on_running(self, sim, st)
             return
         if st.task == 'sleep' and st.mode == 'suggest':
             if self._maybe_sleep_hunger_idle(sim, st):
@@ -2364,6 +2384,8 @@ class Runner:
             return self._handle_eat_idle(sim, st, was_active, give_up)
         if st.task == 'homework':
             return self._handle_homework_idle(sim, st, was_active, give_up)
+        if st.task in activities.TASKS:
+            return activities.handle_idle(self, sim, st, was_active, give_up)
 
     def _candidates(self, task):
         if task not in self._tick_cache:
@@ -2392,6 +2414,11 @@ class Runner:
             return
         running, queued = self._task_sis(sim, st)
         for si in running + queued:
+            # Something fun the player chose, or a dish the schedule did not start, stays.
+            if st.task == 'cooking' and not st.extra_affs:
+                continue
+            if st.task == 'recreation' and game.is_user_directed(si) and not self._is_pushed(si):
+                continue
             game.cancel(si, 'SimSchedules: block ended')
         if st.task == 'sleep' and not self._is_carry_key(st.key):
             # A forced sleep that may not carry over must really end: the game can defer or refuse the cancel

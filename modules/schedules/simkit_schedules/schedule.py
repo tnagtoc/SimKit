@@ -19,9 +19,14 @@ TASK_ALIASES = {
     'shower': 'shower', 'showering': 'shower', 'bath': 'shower', 'bathe': 'shower',
     'work': 'work', 'working': 'work', 'job': 'work',
     'homework': 'homework', 'study': 'homework',
+    'cooking': 'cooking', 'cook': 'cooking',
+    'recreation': 'recreation', 'fun': 'recreation',
+    'animals': 'animals',
 }
-TASKS = ('sleep', 'eat', 'shower', 'work', 'homework')
-AUTONOMY_KINDS = ('eating', 'sleeping', 'showering', 'cooking', 'working', 'homework')
+TASKS = ('sleep', 'eat', 'shower', 'work', 'homework', 'cooking', 'recreation', 'animals')
+# 'cooking' is the separate cooking + quick meals switch; 'cooking_task' follows the cooking blocks.
+AUTONOMY_KINDS = ('eating', 'sleeping', 'showering', 'cooking', 'working', 'homework',
+                  'cooking_task', 'recreation', 'animals')
 AUTONOMY_CATEGORY = {
     'eating': 'eat',
     'sleeping': 'sleep',
@@ -29,6 +34,9 @@ AUTONOMY_CATEGORY = {
     'cooking': 'cook',
     'working': 'work',
     'homework': 'homework',
+    'cooking_task': 'cooking',
+    'recreation': 'recreation',
+    'animals': 'animals',
 }
 CATEGORY_KIND = {v: k for k, v in AUTONOMY_CATEGORY.items()}
 TASK_KIND = {
@@ -37,6 +45,9 @@ TASK_KIND = {
     'shower': 'showering',
     'work': 'working',
     'homework': 'homework',
+    'cooking': 'cooking_task',
+    'recreation': 'recreation',
+    'animals': 'animals',
 }
 
 
@@ -155,7 +166,7 @@ def parse_block(index, raw):
         raise ValueError('activity must be an object')
     task = TASK_ALIASES.get(str(raw.get('task', '')).strip().lower())
     if not task:
-        raise ValueError('unknown activity "{}" (use sleep, eat, shower, work, homework)'.format(raw.get('task')))
+        raise ValueError('unknown activity "{}" (use {})'.format(raw.get('task'), ', '.join(TASKS)))
     raw_mode = raw.get('mode')
     if isinstance(raw_mode, str):
         raw_mode = raw_mode.strip().lower()

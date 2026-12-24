@@ -52,10 +52,13 @@ namespace SimKitPanel
         private TextBox _logBox;
 
         private readonly DispatcherTimer _pollTimer;
+        private readonly bool _smokeTest;
+        private bool _wasMinimized;
 
         public MainWindow(string modDir, bool smokeTest = false)
         {
             _modDir = modDir;
+            _smokeTest = smokeTest;
             _livePath = Path.Combine(_modDir, "SimKit_live.json");
             _logPath = Path.Combine(_modDir, "SimKit_log.txt");
             _mgr = new ModuleManager(_modDir);
@@ -136,6 +139,8 @@ namespace SimKitPanel
             StateChanged += (s, e) =>
             {
                 if (WindowState == WindowState.Minimized) Program.FocusSims4();
+                else if (_wasMinimized) OnReopened();
+                _wasMinimized = WindowState == WindowState.Minimized;
                 if (_outerBorder != null)
                 {
                     bool max = WindowState == WindowState.Maximized;
@@ -379,6 +384,7 @@ namespace SimKitPanel
         private void RebuildRail()
         {
             _railModulesPanel.Children.Clear();
+            _schedulesView.RefreshActivities();
             var mods = _mgr.GetInstalledModules();
             foreach (var m in mods)
             {
@@ -693,8 +699,22 @@ namespace SimKitPanel
             _pinBtn.Content = _pinnedTop ? "已置顶" : "置顶";
         }
 
+        private bool _autoUpdating;
+        private bool _hadPending;
+
+        /// <summary>The panel was opened again while it was already running (minimized or behind other windows).</summary>
+        private async void OnReopened()
+        {
+            if (_smokeTest || !JsonHelper.GetBool(_mgr.Hub, "auto_update", true)) return;
+            // Not while a pop-up is open: a panel update restarts the panel.
+            if (OwnedWindows.Cast<Window>().Any(w => w.IsVisible && !(w is MiniPanelWindow))) return;
+            await RunAutoUpdateAsync();
+        }
+
         private async System.Threading.Tasks.Task RunAutoUpdateAsync()
         {
+            if (_autoUpdating) return;
+            _autoUpdating = true;
             try
             {
                 var res = await _mgr.AutoUpdateAllAsync();
@@ -718,6 +738,7 @@ namespace SimKitPanel
                 }
             }
             catch { }
+            finally { _autoUpdating = false; }
         }
 
         private async System.Threading.Tasks.Task RefreshDownloadCountsAsync()
@@ -750,13 +771,24 @@ namespace SimKitPanel
 
         private void OnPollTick()
         {
+            if (Program.Reopened != null && Program.Reopened.WaitOne(0)) OnReopened();
+            bool pending = _mgr.HasPendingUpdates();
+            if (_hadPending && !pending)
+            {
+                // The background watcher replaced the files first: show the new versions here too.
+                _mgr.LoadInstalled();
+                RebuildRail();
+                if (_activePageKey == "store") _storeView.Render();
+            }
+            _hadPending = pending;
             // Automatically apply staged module updates as soon as Sims 4 closes!
-            if (_mgr.HasPendingUpdates() && !ModuleManager.IsSims4Running())
+            if (pending && !ModuleManager.IsSims4Running())
             {
                 string applied = _mgr.ApplyPendingUpdatesIfSafe();
                 if (!string.IsNullOrEmpty(applied))
                 {
                     ShowToast(applied);
+                    _hadPending = _mgr.HasPendingUpdates();
                     RebuildRail();
                     if (_activePageKey == "store") _storeView.Render();
                 }
@@ -814,7 +846,7 @@ namespace SimKitPanel
                 string status = JsonHelper.GetStr(s, "status", "free");
                 string note = JsonHelper.GetStr(s, "note");
                 string statusZh = AppMeta.StatusCn.ContainsKey(status) ? AppMeta.StatusCn[status] : status;
-                string noteZh = AppMeta.NoteCn.ContainsKey(note) ? AppMeta.NoteCn[note] : note;
+                string noteZh = AppMeta.NoteText(note);
                 string rightText = statusZh, rightCol = Theme.InkSecondary;
                 if (!string.IsNullOrEmpty(task))
                 {
@@ -873,6 +905,10 @@ namespace SimKitPanel
 
     public static class Program
     {
+        private const string ReopenedName = "SimKit_Panel_Reopened_Event";
+        /// <summary>Set by a second start of the panel, which only brings this one to the front.</summary>
+        public static EventWaitHandle Reopened;
+
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
         [DllImport("user32.dll")]
@@ -976,8 +1012,17 @@ namespace SimKitPanel
                 {
                     IntPtr h = FindWindow(null, AppMeta.WindowTitle);
                     if (h != IntPtr.Zero) { ShowWindow(h, 9); BringWindowToTop(h); SetForegroundWindow(h); }
-                    return;
+                    // After a panel update the old panel is still closing when the new one starts: wait for it.
+                    bool oldOneClosed;
+                    try { oldOneClosed = mutex.WaitOne(3000); }
+                    catch (AbandonedMutexException) { oldOneClosed = true; }
+                    if (!oldOneClosed)
+                    {
+                        try { using (var ev = EventWaitHandle.OpenExisting(ReopenedName)) ev.Set(); } catch { }
+                        return;
+                    }
                 }
+                Reopened = new EventWaitHandle(false, EventResetMode.AutoReset, ReopenedName);
                 string modDir = ResolveModDir(args);
                 bool smoke = args != null && args.Contains("--smoke-test");
                 string shotPath = null;

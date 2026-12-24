@@ -6,7 +6,7 @@ from event_testing.results import TestResult
 from interactions.base.super_interaction import SuperInteraction
 
 from simkit_core import game, log
-from simkit_schedules import beds, classify, config, schedule
+from simkit_schedules import activities, beds, classify, config, schedule
 from simkit_core.injector import inject_classmethod
 
 _cache = {}
@@ -38,6 +38,11 @@ def categories(affordance, instance=None):
             return cats
     c = _runner().classifier
     name = game.affordance_name(affordance)
+    if activities.chore_of(name) is not None:
+        cats = frozenset(('animals',))
+        if instance is None:
+            _cache[affordance] = cats
+        return cats
     if classify.is_noise_interaction(name):
         cats = frozenset()
         if instance is None:
@@ -57,6 +62,8 @@ def categories(affordance, instance=None):
 
     if is_cook:
         found.add('cook')
+        if not is_quick:
+            found.add('cooking')
     # Only tag pure eating interactions as 'eat'. Do NOT blindly tag cook/quick as 'eat',
     # OR if tagged as both, per-category exemption still enforces 'cook' strictly.
     if is_quick or c.matches(name, 'eat'):
@@ -65,6 +72,8 @@ def categories(affordance, instance=None):
     for cat in ('sleep', 'shower', 'work', 'homework'):
         if c.matches(name, cat):
             found.add(cat)
+    if not found and activities.is_fun(affordance):
+        found.add('recreation')
 
     cats = frozenset(found)
     if instance is None:
@@ -118,10 +127,14 @@ def _cat_exempt(sim, cat, affordance, instance=None):
     """Return True ONLY if this specific blocked category `cat` is legitimately exempted."""
     runner = _runner()
     # 1. Active scheduled task matches THIS exact category (e.g. 'eat' exempts 'eat', NEVER 'cook'!)
-    if runner.active_category(sim.sim_id) == cat:
+    active = runner.active_category(sim.sim_id)
+    if active == cat:
+        return True
+    # A cooking block may cook even when cooking on their own is switched off (quick meals stay off)
+    if cat == 'cook' and active == 'cooking' and 'cooking' in categories(affordance, instance=instance):
         return True
     # 2. Player-directed interaction currently running/queued for THIS exact category
-    if cat == 'cook':
+    if cat in ('cook', 'cooking'):
         return _player_cooking_handoff_active(sim, affordance, instance=instance)
     # For 'eat': allow chained generic_consume_food / Food_Eat right after grabbing leftovers/serving
     # (cleared immediately in _end_block when a block ends without carry-over!)

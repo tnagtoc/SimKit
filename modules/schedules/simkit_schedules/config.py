@@ -47,8 +47,6 @@ KEYWORDS = {
 _STALE_EAT_WORDS = {'food', 'snack', 'quick meal', 'quickmeal', 'grab snack'}
 _STALE_COOK_WORDS = {'stove'}
 
-TASKS = ('sleep', 'eat', 'shower', 'work', 'homework')
-
 DEFAULT_CONFIG = {
     '_help': [
         'Edit schedules easily with SimSchedules_Panel.exe (or click any Sim -> Sim Schedules in game).',
