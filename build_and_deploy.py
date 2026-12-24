@@ -17,7 +17,7 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.3.19'
+SUITE_VERSION = '1.4.0'
 PANEL_CHANGELOG = 'v1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
 STARTER_MODULE_IDS = {'schedules'}
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
