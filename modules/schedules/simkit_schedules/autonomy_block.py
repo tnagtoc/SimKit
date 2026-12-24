@@ -72,8 +72,11 @@ def categories(affordance, instance=None):
     for cat in ('sleep', 'shower', 'work', 'homework'):
         if c.matches(name, cat):
             found.add(cat)
-    if not found and activities.is_fun(affordance):
-        found.add('recreation')
+    if not found:
+        if activities.is_exercise(affordance):
+            found.add('exercise')
+        if activities.is_fun(affordance):
+            found.add('recreation')
 
     cats = frozenset(found)
     if instance is None:
@@ -132,6 +135,9 @@ def _cat_exempt(sim, cat, affordance, instance=None):
         return True
     # A cooking block may cook even when cooking on their own is switched off (quick meals stay off)
     if cat == 'cook' and active == 'cooking' and 'cooking' in categories(affordance, instance=instance):
+        return True
+    # Swimming and the like are both: a block for one of them is enough
+    if {cat, active} == {'exercise', 'recreation'} and active in categories(affordance, instance=instance):
         return True
     # 2. Player-directed interaction currently running/queued for THIS exact category
     if cat in ('cook', 'cooking'):

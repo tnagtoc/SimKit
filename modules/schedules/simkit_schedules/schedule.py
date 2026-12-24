@@ -22,11 +22,12 @@ TASK_ALIASES = {
     'cooking': 'cooking', 'cook': 'cooking',
     'recreation': 'recreation', 'fun': 'recreation',
     'animals': 'animals',
+    'exercise': 'exercise', 'workout': 'exercise',
 }
-TASKS = ('sleep', 'eat', 'shower', 'work', 'homework', 'cooking', 'recreation', 'animals')
+TASKS = ('sleep', 'eat', 'shower', 'work', 'homework', 'cooking', 'recreation', 'animals', 'exercise')
 # 'cooking' is the separate cooking + quick meals switch; 'cooking_task' follows the cooking blocks.
 AUTONOMY_KINDS = ('eating', 'sleeping', 'showering', 'cooking', 'working', 'homework',
-                  'cooking_task', 'recreation', 'animals')
+                  'cooking_task', 'recreation', 'animals', 'exercise')
 AUTONOMY_CATEGORY = {
     'eating': 'eat',
     'sleeping': 'sleep',
@@ -37,6 +38,7 @@ AUTONOMY_CATEGORY = {
     'cooking_task': 'cooking',
     'recreation': 'recreation',
     'animals': 'animals',
+    'exercise': 'exercise',
 }
 CATEGORY_KIND = {v: k for k, v in AUTONOMY_CATEGORY.items()}
 TASK_KIND = {
@@ -48,6 +50,7 @@ TASK_KIND = {
     'cooking': 'cooking_task',
     'recreation': 'recreation',
     'animals': 'animals',
+    'exercise': 'exercise',
 }
 
 

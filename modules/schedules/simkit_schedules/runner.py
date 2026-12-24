@@ -95,7 +95,7 @@ class TaskState:
         self.bed_part_id = None
         self.bed_wait = 0
         self.grab_wait_until = 0
-        # Cooking / recreation / animal care (activities.py)
+        # Cooking / recreation / animal care / exercise (activities.py)
         self.begin_tick = 0
         self.step_wait_until = 0
         self.cooked = False
@@ -2417,7 +2417,7 @@ class Runner:
             # Something fun the player chose, or a dish the schedule did not start, stays.
             if st.task == 'cooking' and not st.extra_affs:
                 continue
-            if st.task == 'recreation' and game.is_user_directed(si) and not self._is_pushed(si):
+            if st.task in ('recreation', 'exercise') and game.is_user_directed(si) and not self._is_pushed(si):
                 continue
             game.cancel(si, 'SimSchedules: block ended')
         if st.task == 'sleep' and not self._is_carry_key(st.key):

@@ -1,4 +1,4 @@
-"""Cooking, recreation and animal care: what counts as doing them, and how to start them.
+"""Cooking, recreation, animal care and exercise: what counts as doing them, and how to start them.
 
 They follow the same rules as the older activities (runner.py does the common part):
   * 'require': other things are stopped, an interruption is resumed, the activity ends with the block, and Sims do not
@@ -10,18 +10,19 @@ import services
 from simkit_core import game, log
 from simkit_schedules import classify
 
-TASKS = ('cooking', 'recreation', 'animals')
+TASKS = ('cooking', 'recreation', 'animals', 'exercise')
 NEED_FULL = 0.8
 NEED_MAX = 0.98
-# After a cooking step ends, wait this many ticks for the next step of the same dish.
+# After a cooking (or climbing) step ends, wait this many ticks for the next step.
 NEXT_STEP_WAIT = 4
-# Looking for something fun again after nothing was found (ticks).
+# Looking for something fun (or a workout) again after nothing was found (ticks).
 FUN_RETRY = 8
 MAX_CHORE_TRIES = 3
 TOO_YOUNG = {
     'cooking': ('baby', 'infant', 'toddler'),
     'recreation': ('baby', 'infant'),
     'animals': ('baby', 'infant', 'toddler'),
+    'exercise': ('baby', 'infant', 'toddler'),
 }
 
 # ---------------------------------------------------------------- cooking
@@ -126,31 +127,74 @@ def fun_percent(sim):
 
 
 def push_fun(sim, skipped):
-    """Let the game's own autonomy choose the best fun thing on the lot for this Sim, and start it.
+    fun = game._stat_type('motive_Fun')
+    return push_best(sim, skipped, 'recreation', commodity_list=[fun]) if fun is not None else None
+
+
+def push_best(sim, skipped, task, **wanted):
+    """Let the game's own autonomy choose the best thing on the lot for this Sim, and start it.
     Returns the interaction, or None."""
     from autonomy.autonomy_modes import FullAutonomy
     from autonomy.autonomy_request import AutonomyRequest
     from interactions.aop import AffordanceObjectPair
     from interactions.context import InteractionContext
-    fun = game._stat_type('motive_Fun')
-    if fun is None:
-        return None
     request = AutonomyRequest(
-        sim, autonomy_mode=FullAutonomy, commodity_list=[fun],
-        object_list=game.lot_objects() + game.inventory_objects(sim),
+        sim, autonomy_mode=FullAutonomy,
+        object_list=game.lot_objects() + game.inventory_objects(sim) + [sim],
         skipped_affordance_list=list(skipped) or None,
         context=game.make_context(sim, InteractionContext.SOURCE_AUTONOMY),
-        autonomy_mode_label_override='SimKitRecreation')
+        autonomy_mode_label_override='SimKitSchedules', **wanted)
     si = services.autonomy_service().find_best_action(request)
     if si is None:
         return None
-    if not matches('recreation', si.affordance):
+    if not matches(task, si.affordance):
         skipped.add(si.affordance)
         return None
     if not AffordanceObjectPair.execute_interaction(si):
         skipped.add(si.affordance)
         return None
     return si
+
+
+# --------------------------------------------------------------- exercise
+
+# What the game itself marks as exercise: treadmill, weights, punching bag, climbing wall, push-ups, yoga, swimming.
+_EXERCISE_COMMODITIES = ('StaticCommodity_Excercise', 'staticCommodity_Wellness_PracticeYoga', 'staticCommodity_Swim')
+# The same things under the names used when the player starts them, or as a later step of them.
+_EXERCISE_NAMES = ('climbingwall_climb', 'yoga_routine', 'yoga_practice', 'tv_watch_workout', 'jogoff', 'goforjog')
+_EXERCISE_EXACT = ('pool-swim', 'ocean-swim_swimaround')
+_commodities = {}
+
+
+def exercise_commodities():
+    if not _commodities:
+        try:
+            import sims4.resources
+            manager = services.get_instance_manager(sims4.resources.Types.STATIC_COMMODITY)
+            for t in manager.types.values():
+                if getattr(t, '__name__', '') in _EXERCISE_COMMODITIES:
+                    _commodities[t.__name__] = t
+        except Exception:
+            game.warn_once('exercise', 'could not find the exercise commodities')
+    return list(_commodities.values())
+
+
+def is_exercise(aff):
+    low = game.affordance_name(aff).lower()
+    try:
+        if getattr(aff, 'is_social', False) or not getattr(aff, 'is_super', True):
+            return False
+        if low in _EXERCISE_EXACT or any(n in low for n in _EXERCISE_NAMES):
+            return True
+        flags = getattr(aff, 'commodity_flags', None) or ()
+        return any(c in flags for c in exercise_commodities())
+    except Exception:
+        return False
+
+
+def push_exercise(sim, skipped):
+    wanted = exercise_commodities()
+    return push_best(sim, skipped, 'exercise', static_commodity_list=wanted) if wanted else None
 
 
 # ------------------------------------------------------------ animal care
@@ -256,7 +300,10 @@ def matches(task, aff):
 
 
 def interrupted(st):
-    return bool(st.si is not None and getattr(st.si, 'has_been_canceled', False))
+    if st.si is None or not getattr(st.si, 'has_been_canceled', False):
+        return False
+    # The game ends a workout this way when the Sim is hurt or almost starving: do not send them back to it.
+    return not (st.task == 'exercise' and 'CONDITIONAL_EXIT' in str(getattr(st.si, 'finishing_type', '')))
 
 
 def on_running(runner, sim, st):
@@ -302,6 +349,8 @@ def handle_idle(runner, sim, st, was_active, give_up):
         return
     if st.task == 'cooking':
         return _cooking_idle(runner, sim, st, was_active, past_window)
+    if st.task == 'exercise':
+        return _exercise_idle(runner, sim, st, was_active, past_window)
     if past_window:
         st.status, st.note = 'done', ''
         return
@@ -310,22 +359,29 @@ def handle_idle(runner, sim, st, was_active, give_up):
     return _animals_idle(runner, sim, st, was_active)
 
 
-def _cooking_idle(runner, sim, st, was_active, past_window):
+def _after_step(runner, st, was_active, past_window):
+    """Done once per block: a step ended and no next one came. Returns True when there is nothing to start now."""
     tick = runner._tick_no
     if was_active:
         if interrupted(st) and st.mode == 'require' and not past_window:
-            st.status, st.note, st.si = 'pending', 'resuming interrupted cooking', None
-            return
+            st.status, st.note, st.si = 'pending', 'resuming interrupted ' + st.task, None
+            return True
         st.step_wait_until = tick + NEXT_STEP_WAIT
         st.cooked = True
         st.status, st.note = 'pending', ''
-        return
+        return True
     if st.cooked:
         if tick >= st.step_wait_until:
             st.status, st.note = 'done', ''
-        return
+        return True
     if past_window:
         st.status, st.note = 'done', ''
+        return True
+    return False
+
+
+def _cooking_idle(runner, sim, st, was_active, past_window):
+    if _after_step(runner, st, was_active, past_window):
         return
     cands = cook_candidates(sim)
     if not cands:
@@ -352,6 +408,16 @@ def _recreation_idle(runner, sim, st, was_active):
     if was_active:
         st.had_fun = True
         st.status, st.si = 'pending', None
+    _start_best(runner, sim, st, push_fun, 'nothing fun to do')
+
+
+def _exercise_idle(runner, sim, st, was_active, past_window):
+    """One workout per block: the game ends it after a good workout or when the Sim is worn out."""
+    if not _after_step(runner, st, was_active, past_window):
+        _start_best(runner, sim, st, push_exercise, 'nothing to exercise on')
+
+
+def _start_best(runner, sim, st, push, nothing_note):
     # One search per tick for the whole household: the game scores everything on the lot for it.
     if runner._tick_no < st.step_wait_until or runner._fun_tick == runner._tick_no:
         st.status = 'waiting'
@@ -363,9 +429,9 @@ def _recreation_idle(runner, sim, st, was_active):
     before = set(skipped)
     si = None
     try:
-        si = push_fun(sim, skipped)
+        si = push(sim, skipped)
     except Exception:
-        log.error('looking for something fun failed')
+        log.error('looking for something to do failed')
     for aff in skipped - before:
         st.failed_cands.add((None, aff))
     if si is None and skipped != before:
@@ -375,7 +441,7 @@ def _recreation_idle(runner, sim, st, was_active):
         # Not forever: each search in a mandatory block stops what the Sim is doing meanwhile.
         st.attempts += 1
         st.step_wait_until = runner._tick_no + FUN_RETRY
-        st.status, st.note = 'waiting', 'nothing fun to do'
+        st.status, st.note = 'waiting', nothing_note
         return
     runner._mark_pushed(si)
     _started(st, sim, (None, si.affordance), si.affordance)

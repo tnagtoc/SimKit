@@ -2803,6 +2803,99 @@ def run_tests():
         run34(S1, st1)
         assert st1.status == 'skipped'
 
+        # --- exercise
+        class Exercise34:
+            pass
+        activities._commodities['StaticCommodity_Excercise'] = Exercise34
+        autonomy_block.clear_cache()
+
+        def gym(name, *flags, **kw):
+            a = make_aff(name)
+            a.commodity_flags = frozenset(flags)
+            for k, v in kw.items():
+                setattr(a, k, v)
+            return a
+        tread = gym('treadmill_Workout', Exercise34)
+        weights = gym('WorkoutMachine_Workout_HighSkill', Exercise34)
+        climb = gym('treadmill_Rock_ClimbingWall_Climb_2')
+        swim = gym('pool-swim', FunStat)
+        for a in (tread, weights, climb, gym('si_Yoga_Routine_ChildFriendly'), gym('punchingBag_Box', Exercise34)):
+            assert autonomy_block.categories(a) == {'exercise'}, (a.__name__, autonomy_block.categories(a))
+        assert autonomy_block.categories(swim) == {'exercise', 'recreation'}
+        for n in ('pool-swim_Dog', 'pool-swim_Mermaid_Sunbathe', 'treadmill_Rock_ClimbingWall_Watch', 'mentor_Treadmill'):
+            assert 'exercise' not in autonomy_block.categories(gym(n)), n
+        gear = [tread]
+        saved_ex34 = activities.push_exercise
+
+        def fake_gym(sim, skipped):
+            if not gear:
+                return None
+            s = si34(gear[0], source=1)
+            queues.setdefault(sim.sim_id, []).append((s, False))
+            return s
+        activities.push_exercise = fake_gym
+        try:
+            for mode in ('require', 'suggest'):
+                # Mandatory stops what they are doing, recommended waits for it
+                del cancelled[:]
+                queues[1] = [(busy, True)]
+                st1 = state34('exercise', mode, 1)
+                r._handle(S1, st1, {})
+                assert (cancelled == [busy] and st1.status == 'queued') if mode == 'require' else (
+                    not cancelled and st1.status == 'waiting'), (mode, st1.status)
+                queues[1] = []
+                st1 = state34('exercise', mode, 1)
+                run34(S1, st1); run34(S1, st1)
+                assert st1.status == 'running', st1.status
+                # Setting up the climbing wall ends, climbing follows: still the same workout
+                run34(S1, st1, start=False)
+                queues[1] = [(si34(climb, source=3), False)]
+                run34(S1, st1)
+                assert st1.status == 'running'
+                # The game ends the workout: done, not started again
+                for _ in range(activities.NEXT_STEP_WAIT + 3):
+                    run34(S1, st1, start=False)
+                assert st1.status == 'done' and not queues[1], st1.status
+                # Interrupted: mandatory goes back to it
+                st1 = state34('exercise', mode, 1)
+                run34(S1, st1); run34(S1, st1)
+                st1.si.has_been_canceled = True
+                for _ in range(activities.NEXT_STEP_WAIT + 3):
+                    if queues[1] and not queues[1][0][1]:
+                        break
+                    run34(S1, st1, start=False)
+                assert st1.status == ('queued' if mode == 'require' else 'done'), (mode, st1.status)
+            # Hurt or almost starving: the game stops the workout, and they are not sent back to it
+            queues[1] = []
+            st1 = state34('exercise', 'require', 1)
+            run34(S1, st1); run34(S1, st1)
+            st1.si.has_been_canceled = True
+            st1.si.finishing_type = 'FinishingType.CONDITIONAL_EXIT'
+            for _ in range(activities.NEXT_STEP_WAIT + 3):
+                run34(S1, st1, start=False)
+            assert st1.status == 'done', st1.status
+            gear[:] = []
+            queues[1] = []
+            st1 = state34('exercise', 'require', 1)
+            for _ in range(activities.FUN_RETRY * 7):
+                run34(S1, st1)
+            assert st1.status == 'gave_up', st1.status
+        finally:
+            activities.push_exercise = saved_ex34
+        # Not on their own outside a mandatory block; swimming is fine in a block for either
+        r.states = {}
+        r.schedules, _ = schedule.parse_schedules([{'id': 1, 'name': 'S', 'members': [{'id': 1, 'name': 'A 1'}], 'autonomy': {},
+                                                    'blocks': [{'task': t, 'start': '10:00', 'end': '12:00', 'mode': 'require'}
+                                                               for t in ('exercise', 'recreation')]}])
+        r.any_autonomy_limits = True
+        queues[1] = []
+        assert autonomy_block.block_reason(tread, S1) and autonomy_block.block_reason(swim, S1)
+        for t in ('exercise', 'recreation'):
+            state34(t, 'require', 1)
+            assert not autonomy_block.block_reason(swim, S1), t
+            assert bool(autonomy_block.block_reason(tread, S1)) == (t == 'recreation')
+        r.states = {}
+
         # --- recreation
         tv = make_aff('tv_Watch_Comedy')
         tv.commodity_flags = frozenset((FunStat,))
@@ -2885,6 +2978,7 @@ def run_tests():
             else:
                 sys.modules[k] = v
         activities.push_fun = saved_fun34
+        activities._commodities.clear()
         for k, v in saved34.items():
             setattr(game, k, v)
         if saved_occ34 is None:
