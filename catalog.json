@@ -1,12 +1,12 @@
 {
-  "suite_version": "1.3.19",
+  "suite_version": "1.4.0",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
-    "version": "1.3.1",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/SimKit_Panel.exe",
-    "sha256": "867b0befe88cf687a9a3f0bb68b3339a4b1683ee7c8355c03fb893d7a7500ac4",
-    "size": 774144,
-    "changelog": "v1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
+    "version": "1.4.0",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/SimKit_Panel.exe",
+    "sha256": "7ef1a278df5ccbcb37158b8bcc280316f8ca19f0f4d47a71ca8c3a73a988eb99",
+    "size": 779264,
+    "changelog": "v1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
   },
   "core": {
     "version": "1.0.3",
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/SimKit_Core.ts4script",
-        "sha256": "ef2bf5668810c5264c323e1451fcf3c0d71b85b8bd7e6bd57c51991bdf13e12d"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/SimKit_Core.ts4script",
+        "sha256": "3742c4ea7fa11d68c4e14109322c45dee897c784d78779f95b1900b725891568"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -39,10 +39,10 @@
       "files": [
         "SimKit_AntiStuck.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/module_anti_stuck.zip",
-      "sha256": "ecee68b53305291967dd5ad395d4d9f76a8b1fbdd6b86e903f01d3c064d0c234",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/module_anti_stuck.zip",
+      "sha256": "715c66550990a45c9390c80ac5215e5ea9a741fc8d70d50621e65c406507544e",
       "size": 18719,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/icon_anti_stuck.png",
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/icon_anti_stuck.png",
       "icon_sha256": "d36104fbb2253bb1c3d2f477a1bce29efd7deba507647c15755666bdfebadf23"
     },
     {
@@ -112,10 +112,10 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/module_baby_care.zip",
-      "sha256": "e5797ccabf69386443b3653806c518a81702a4f7cdcc37f925e4db43f134b66d",
-      "size": 64619,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/icon_baby_care.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/module_baby_care.zip",
+      "sha256": "42608796ef37f3030d9a524c98f29a11995e2be1ddd94078f2017aab3c249764",
+      "size": 64622,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/icon_baby_care.png",
       "icon_sha256": "1e4a30232a6320d096158225716b13aa01239df00bccbf0a32154d0a9fd96bf9"
     },
     {
@@ -167,10 +167,10 @@
       "files": [
         "SimKit_Devoted.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/module_devoted.zip",
-      "sha256": "55449093706f70c67e7b8f915b740f2932c19906fa3d6bc427f7be7ff6f9e4ea",
-      "size": 35052,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/icon_devoted.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/module_devoted.zip",
+      "sha256": "314b0cb15e25267029f95d32f9afc4a833a94ca63cbe0cb8cb9debe842a8abf1",
+      "size": 35041,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/icon_devoted.png",
       "icon_sha256": "d8e033835e9baf041263e7fcbc9f7e31fb25797ea51fe1a29213f18e9fd8ca4c"
     },
     {
@@ -187,10 +187,10 @@
       "files": [
         "SimKit_Diagnostics.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/module_diagnostics.zip",
-      "sha256": "e077acc6faec70a4cf20221a677d4de9c128b2ece3b6bb829739cabae1ca7e69",
-      "size": 16465,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/icon_diagnostics.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/module_diagnostics.zip",
+      "sha256": "bcf9ae9ba876f28796542a8e178e7811687ccc7e786b2809d7e8a53d94cced67",
+      "size": 16472,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/icon_diagnostics.png",
       "icon_sha256": "3fd42b6080bf6acd2e42b098c314fc1d8b77e72e51ac4def5dcd4ac0ed5f186d"
     },
     {
@@ -227,29 +227,184 @@
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/module_homework_faster.zip",
-      "sha256": "cf4bc8196cb8f653a83e9eb9ad78bc11b6805f5b341af1b2d750ad9844e9ccd5",
-      "size": 16212,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/icon_homework_faster.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/module_homework_faster.zip",
+      "sha256": "5c4105981e6e4a074d4bd7911d475a0dbd852cc0a1073d5a857bf8df53e0796d",
+      "size": 16216,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/icon_homework_faster.png",
       "icon_sha256": "2fff16801b7d505b35405d0cf5ff0fc6f4d074f13b0a2c3285fa46ddb96da791"
     },
     {
       "id": "schedules",
       "name": "模拟人日程表",
-      "version": "1.0.10",
+      "version": "1.1.0",
       "author": "tnagtoc",
       "icon": "menu.png",
       "ui_type": "builtin_schedules",
       "config_file": "SimKit_Schedules_config.json",
       "script_file": "SimKit_Schedules.ts4script",
-      "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作与作业，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
-      "changelog": "v1.0.10: 修复模拟人做饭做到一半被停下、进度条卡住的问题。\nv1.0.9: 修复上下铺：每个铺位算一张床，不再把模拟人安排到错误的位置。修复上完厕所还没起身就被安排去睡觉，坐在马桶上卡住的问题。睡觉时间结束时，不再取消你手动安排的床上动作。\nv1.0.8: 修复睡觉时间到了，正在聊天的模拟人一直停在原地、去不了床的问题。\nv1.0.7: 修复模拟人在去睡觉、吃饭等途中被打断，换个地方重新走，反复走不到的问题。\nv1.0.6: 修复「要求市民在餐桌吃饭」：之前单独摆在远处的餐椅和餐桌旁的座位加分一样，所以市民常跑去坐那把椅子；现在只有餐桌旁的座位优先。\nv1.0.5: 修复上下铺：强制睡觉时，下铺的模拟人不再被反复叫起来；上铺和下铺现在算两张独立的床，各睡各的。\nv1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
+      "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作、作业、做饭、休闲娱乐与照顾动物，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
+      "changelog": "v1.1.0: 新增三种活动：做饭、休闲娱乐、照顾动物（猫狗、牛和羊驼、鸡、昆虫农场）。\nv1.0.10: 修复模拟人做饭做到一半被停下、进度条卡住的问题。\nv1.0.9: 修复上下铺：每个铺位算一张床，不再把模拟人安排到错误的位置。修复上完厕所还没起身就被安排去睡觉，坐在马桶上卡住的问题。睡觉时间结束时，不再取消你手动安排的床上动作。\nv1.0.8: 修复睡觉时间到了，正在聊天的模拟人一直停在原地、去不了床的问题。\nv1.0.7: 修复模拟人在去睡觉、吃饭等途中被打断，换个地方重新走，反复走不到的问题。\nv1.0.6: 修复「要求市民在餐桌吃饭」：之前单独摆在远处的餐椅和餐桌旁的座位加分一样，所以市民常跑去坐那把椅子；现在只有餐桌旁的座位优先。\nv1.0.5: 修复上下铺：强制睡觉时，下铺的模拟人不再被反复叫起来；上铺和下铺现在算两张独立的床，各睡各的。\nv1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
+      "activities": [
+        {
+          "key": "sleep",
+          "label": "睡觉",
+          "icon": "sleep.png",
+          "kind": "sleeping",
+          "accent": "#8575E6",
+          "bg": "#CCF3F0FF",
+          "hints": {
+            "suggest": "日程表会建议模拟市民在时段内睡觉，模拟市民会根据自身状态选择是否睡觉（精力低于80%），其他活动也可能拖延睡眠",
+            "require": "关闭：强制按点睡觉、不提前醒来，且禁止平时自主睡觉/打盹。",
+            "suggest_carry": "已开启：若时段结束时仍在睡觉不会打断；若错过时段且精力低于 80%，空闲时会补觉（精力 ≥80% 自动跳过，平时困了仍可自由休息）。",
+            "suggest_window": "已关闭：时段结束后模组不再提醒，平时困了模拟人仍可自由选择休息。",
+            "require_carry": "已开启：若起床时间到了还没睡完，不会强行叫醒，会继续睡到模拟人自己选择起床（醒来后模组不会在时段外重新强制睡觉）。",
+            "require_window": "已关闭：强制活动会在活动时间段结束时立即强制停止。"
+          }
+        },
+        {
+          "key": "eat",
+          "label": "吃饭",
+          "icon": "eat.png",
+          "kind": "eating",
+          "accent": "#DF8450",
+          "bg": "#CCFFF3EB",
+          "hints": {
+            "suggest": "开启：建议按点吃饭（饥饿低于 80% 才吃），平时可自由进食。",
+            "require": "关闭：强制按点吃饭，且禁止平时自主偷吃。",
+            "suggest_carry": "已开启：若本时段因故遗忘未做（如错过洗澡），空闲时会自动补做（卫生/饱食度 ≥80% 时自动跳过）。",
+            "suggest_window": "已关闭：若本时段因故错过，时段结束后模组不再提醒补做（不影响模拟人自己自主选择）。",
+            "require_carry": "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束（其余时间仍禁止自主进行）。",
+            "require_window": "已关闭：强制活动会在活动时间段结束时立即强制停止。"
+          },
+          "switch": {
+            "key": "cooking",
+            "label": "同时禁止自主做饭与吃优格/麦片等一切速食（强制吃饭只吃现成餐盘或冰箱剩菜）"
+          }
+        },
+        {
+          "key": "shower",
+          "label": "洗澡",
+          "icon": "shower.png",
+          "kind": "showering",
+          "accent": "#459CE0",
+          "bg": "#CCECF6FF",
+          "hints": {
+            "suggest": "开启：建议按点洗澡（卫生低于 80% 才洗），平时可自由洗澡。",
+            "require": "关闭：强制排队洗澡，且禁止平时自主洗澡/泡澡。",
+            "suggest_carry": "已开启：若本时段因故遗忘未做（如错过洗澡），空闲时会自动补做（卫生/饱食度 ≥80% 时自动跳过）。",
+            "suggest_window": "已关闭：若本时段因故错过，时段结束后模组不再提醒补做（不影响模拟人自己自主选择）。",
+            "require_carry": "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束（其余时间仍禁止自主进行）。",
+            "require_window": "已关闭：强制活动会在活动时间段结束时立即强制停止。"
+          }
+        },
+        {
+          "key": "work",
+          "label": "工作",
+          "icon": "work.png",
+          "kind": "working",
+          "accent": "#3A9B6D",
+          "bg": "#CCECF8F2",
+          "hints": {
+            "suggest": "开启：上班时间外仅建议完成职业任务。",
+            "require": "关闭：强制按点上班并完成未完成的职业每日/晋升任务。",
+            "suggest_carry": "已开启：若本时段因故遗忘未做（如错过洗澡），空闲时会自动补做（卫生/饱食度 ≥80% 时自动跳过）。",
+            "suggest_window": "已关闭：若本时段因故错过，时段结束后模组不再提醒补做（不影响模拟人自己自主选择）。",
+            "require_carry": "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束（其余时间仍禁止自主进行）。",
+            "require_window": "已关闭：强制活动会在活动时间段结束时立即强制停止。"
+          }
+        },
+        {
+          "key": "homework",
+          "label": "作业",
+          "icon": "homework.png",
+          "kind": "homework",
+          "accent": "#D86AA0",
+          "bg": "#CCFDEFF6",
+          "hints": {
+            "suggest": "开启：建议按点写作业。",
+            "require": "关闭：强制按点写作业。",
+            "suggest_carry": "已开启：若本时段因故遗忘未做（如错过洗澡），空闲时会自动补做（卫生/饱食度 ≥80% 时自动跳过）。",
+            "suggest_window": "已关闭：若本时段因故错过，时段结束后模组不再提醒补做（不影响模拟人自己自主选择）。",
+            "require_carry": "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束（其余时间仍禁止自主进行）。",
+            "require_window": "已关闭：强制活动会在活动时间段结束时立即强制停止。"
+          }
+        },
+        {
+          "key": "cooking",
+          "label": "做饭",
+          "icon": "cook.png",
+          "kind": "cooking_task",
+          "accent": "#C98A1B",
+          "bg": "#CCFFF7E0",
+          "hints": {
+            "suggest": "开启：建议按点做一顿饭，平时可自由做饭。",
+            "require": "关闭：强制按点做一顿饭，且禁止平时自主做饭。",
+            "suggest_carry": "已开启：若本时段因故错过，空闲时会自动补做。",
+            "suggest_window": "已关闭：若本时段因故错过，时段结束后模组不再提醒补做（不影响模拟人自己自主选择）。",
+            "require_carry": "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束（其余时间仍禁止自主进行）。",
+            "require_window": "已关闭：强制活动会在活动时间段结束时立即强制停止。"
+          }
+        },
+        {
+          "key": "recreation",
+          "label": "休闲娱乐",
+          "icon": "activity_recreation.png",
+          "kind": "recreation",
+          "accent": "#4C7BD9",
+          "bg": "#CCEAF0FF",
+          "hints": {
+            "suggest": "开启：建议按点娱乐（趣味低于 80% 才去），平时可自由娱乐。",
+            "require": "关闭：强制按点娱乐，且禁止平时自主娱乐。",
+            "suggest_carry": "已开启：若本时段因故错过，空闲时会自动补做（趣味 ≥80% 时自动跳过）。",
+            "suggest_window": "已关闭：若本时段因故错过，时段结束后模组不再提醒补做（不影响模拟人自己自主选择）。",
+            "require_carry": "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束（其余时间仍禁止自主进行）。",
+            "require_window": "已关闭：强制活动会在活动时间段结束时立即强制停止。"
+          }
+        },
+        {
+          "key": "animals",
+          "label": "照顾动物",
+          "icon": "activity_animals.png",
+          "kind": "animals",
+          "accent": "#9A7048",
+          "bg": "#CCFBF1E6",
+          "hints": {
+            "suggest": "开启：建议按点照顾动物，平时可自由照顾。",
+            "require": "关闭：强制按点照顾动物，且禁止平时自主照顾。",
+            "suggest_carry": "已开启：若本时段因故错过，空闲时会自动补做。",
+            "suggest_window": "已关闭：若本时段因故错过，时段结束后模组不再提醒补做（不影响模拟人自己自主选择）。",
+            "require_carry": "已开启：若时段结束时强制活动尚未完成，不会强行中断，会继续直到结束（其余时间仍禁止自主进行）。",
+            "require_window": "已关闭：强制活动会在活动时间段结束时立即强制停止。"
+          }
+        }
+      ],
+      "notes": {
+        "resuming interrupted cooking": "正在继续被打断的烹饪",
+        "nothing to cook with": "没有可用的冰箱或烤架",
+        "not bored": "不无聊（已跳过）",
+        "nothing fun to do": "暂时没有可玩的东西",
+        "no animal needs care": "没有需要照顾的动物（已跳过）",
+        "someone else is taking care of it": "其他人正在照顾",
+        "too young": "年龄太小（已跳过）"
+      },
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/module_schedules.zip",
-      "sha256": "46e105bfec4bb5212454b11a22b3e4c11095ca44a8f4917809c7bef7fa452bf5",
-      "size": 85643
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/module_schedules.zip",
+      "sha256": "b95229fee14325f65e89a3e36a1d36beee89c986fc7e6cf51a901edaff11348a",
+      "size": 151953,
+      "extra_icons": [
+        {
+          "icon": "activity_animals.png",
+          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/icon_schedules_activity_animals.png",
+          "icon_sha256": "062c362c90cf91109fd04537a34cadd8b0ff033455d70ff8e7e930fbc8824494"
+        },
+        {
+          "icon": "activity_recreation.png",
+          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/icon_schedules_activity_recreation.png",
+          "icon_sha256": "fe00d7ceac595371d02804a37e15ed8b6f8f93bc8d063228d6ff38a50f0607a9"
+        }
+      ]
     },
     {
       "id": "ww_relationship",
@@ -287,10 +442,10 @@
       "files": [
         "SimKit_WWRelationship.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/module_ww_relationship.zip",
-      "sha256": "ecad0f655553d44dcbb258afc73ddba6ac4ade99fd8eeadb54d625722a35f66e",
-      "size": 19640,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.3.19/icon_ww_relationship.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/module_ww_relationship.zip",
+      "sha256": "6a0f111c408a46010f8a67b2898cbba64d297eacc298bbac1c7e819eaf5d43a9",
+      "size": 19642,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.0/icon_ww_relationship.png",
       "icon_sha256": "de89776d174a7e3344caf3ec9592c1cee78a936ea15edbe16fd1018579ca4b25"
     }
   ]
