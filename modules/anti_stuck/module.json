@@ -1,12 +1,12 @@
 {
   "id": "anti_stuck",
   "name": "防卡住",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "tnagtoc",
   "icon": "anti_stuck.png",
   "ui_type": "schema",
   "script_file": "SimKit_AntiStuck.ts4script",
   "description": "模拟人卡住不动时，自动让 ta 恢复，并按日程和需求重新安排活动。",
-  "changelog": "v1.0.0：初始发布。",
+  "changelog": "v1.0.1：判定卡住的时间从 30 分钟缩短到 15 分钟（游戏时间）。\nv1.0.0：初始发布。",
   "schema": []
 }

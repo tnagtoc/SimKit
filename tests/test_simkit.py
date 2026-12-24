@@ -2461,7 +2461,7 @@ def run_tests():
             else:
                 sys.modules[k] = v
 
-    # 33. 防卡住: a Sim who has not moved, whose progress, needs and skills have not gone up for 30 game minutes is
+    # 33. 防卡住: a Sim who has not moved, whose progress, needs and skills have not gone up for 15 game minutes is
     #     reset; needs going down does not count as change; moving, or any of those going up, starts the clock again.
     sys.path.insert(0, os.path.join(PROJ, 'modules', 'anti_stuck'))
     from simkit_anti_stuck import watcher as aw
@@ -2506,35 +2506,35 @@ def run_tests():
             w.tick()
 
         step(0)
-        # Needs only going down for 29 minutes: not yet
-        for _ in range(29):
+        # Needs only going down for 14 minutes: not yet
+        for _ in range(14):
             hunger.value -= 0.5
             step(1)
         assert resets == []
         # The dish getting closer to done starts the clock again
         dish_progress.value = 0.2
         step(1)
-        for _ in range(29):
+        for _ in range(14):
             step(1)
         assert resets == []
         # A need going up starts it again too; so does a skill; so does moving
         fun.value += 1
         step(1)
-        for _ in range(29):
+        for _ in range(14):
             step(1)
         cooking.value += 0.01
         step(1)
-        for _ in range(29):
+        for _ in range(14):
             step(1)
         sim33.position = types.SimpleNamespace(x=8.0, z=5.0)
         step(1)
-        for _ in range(29):
+        for _ in range(14):
             step(1)
         assert resets == [], resets
-        # 30 minutes with none of it: reset once, then the clock starts again
+        # 15 minutes with none of it: reset once, then the clock starts again
         step(1)
         assert resets == ['expected'], resets
-        for _ in range(29):
+        for _ in range(14):
             step(1)
         assert resets == ['expected']
         # Babies are left alone

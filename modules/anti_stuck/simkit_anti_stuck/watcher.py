@@ -15,7 +15,7 @@ Infants and babies are left alone: they cannot move or fill their needs by thems
 """
 from simkit_core import game, log
 
-STUCK_MINUTES = 30
+STUCK_MINUTES = 15
 RISE = 1e-4
 
 
