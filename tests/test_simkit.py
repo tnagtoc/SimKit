@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import sys
+import time
 import types
 
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -3676,7 +3677,7 @@ def run_tests():
         assert not os.path.exists(full36) and os.path.exists(os.path.join(mods36, 'merged.package'))
         assert not os.path.exists(ccbin.pending_path()) and not ccbin.waiting()
         item36 = ccbin.binned()[0]
-        assert os.path.isfile(os.path.join(user36, 'SimKit_RecycleBin', item36['bin'])) and ccbin.days_left(item36) == 30
+        assert os.path.isfile(os.path.join(user36, 'SimKit_RecycleBin', item36['bin'])) and ccbin.days_left(item36, time.time() + 1) == 30
         # The same CC downloaded again is a new file: it is not cleaned up a second time, and a restore keeps both
         with open(full36, 'wb') as f:
             f.write(b'new')
