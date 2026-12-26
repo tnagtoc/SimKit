@@ -561,7 +561,15 @@ namespace SimKitPanel
                 });
                 r1.Children.Add(MakePill("SimKit 官方", Theme.TonalBg, Theme.TonalFg));
                 if (isInstalled)
+                {
                     r1.Children.Add(MakePill("已安装 v" + localVer, Theme.GlassWell, Theme.PrimaryDark));
+                    // Modules installed before versions were marked do not say it themselves: look it up by version
+                    string channel = release != null && JsonHelper.GetStr(release, "version") == localVer ? "正式版"
+                        : test != null && JsonHelper.GetStr(test, "version") == localVer ? "测试版"
+                        : JsonHelper.GetStr(local, "channel", "");
+                    if (channel != "")
+                        r1.Children.Add(MakePill(channel, channel == "正式版" ? Theme.SuccessBg : Theme.ForcedBg, channel == "正式版" ? Theme.SuccessFg : Theme.ForcedFg));
+                }
                 if (loadedInGame.Contains(id))
                     r1.Children.Add(MakePill("● 游戏中运行", Theme.SuccessBg, Theme.SuccessFg));
                 if (_mgr.ModuleDownloadCounts != null && _mgr.ModuleDownloadCounts.ContainsKey(id))
@@ -579,8 +587,10 @@ namespace SimKitPanel
                 }
                 if (remote != null)
                 {
-                    info.Children.Add(MakeVersionRow("最新正式版", release, isInstalled, hasRelease));
-                    info.Children.Add(MakeVersionRow("最新测试版", test, isInstalled, hasTest));
+                    var versions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+                    versions.Children.Add(MakeVersion("最新正式版", release, isInstalled, hasRelease));
+                    versions.Children.Add(MakeVersion("最新测试版", test, isInstalled, hasTest));
+                    info.Children.Add(versions);
                 }
                 string cl = JsonHelper.GetStr(hasRelease ? release : test, "changelog", "");
                 if (hasUpdate && !string.IsNullOrEmpty(cl))
@@ -875,20 +885,21 @@ namespace SimKitPanel
         }
 
         /// <summary>"最新正式版 v1.0.0  [更新]"; version is null when the module has none of that kind.</summary>
-        private StackPanel MakeVersionRow(string label, Dictionary<string, object> version, bool isInstalled, bool isNewer)
+        private StackPanel MakeVersion(string label, Dictionary<string, object> version, bool isInstalled, bool isNewer)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 20, 0) };
             row.Children.Add(new TextBlock
             {
                 Text = label + "  " + (version != null ? "v" + JsonHelper.GetStr(version, "version") : "暂无"),
-                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                FontFamily = UiFactory.MainFont, FontSize = 10.5, FontWeight = FontWeights.SemiBold,
                 Foreground = AppMeta.Brush(version != null ? Theme.InkPrimary : Theme.InkSecondary),
-                VerticalAlignment = VerticalAlignment.Center, MinWidth = 130, MinHeight = 18
+                VerticalAlignment = VerticalAlignment.Center
             });
             if (version != null && (!isInstalled || isNewer))
             {
-                var btn = UiFactory.MakeButton(isInstalled ? "更新" : "安装", Theme.Primary, "#FFFFFF", true, 12, 3.5, null, null, 16, 12);
-                btn.Margin = new Thickness(10, 0, 0, 0);
+                var btn = UiFactory.MakeButton(isInstalled ? "更新" : "安装", Theme.Primary, "#FFFFFF", true, 9, 2.5, null, null, 16, 10);
+                btn.FontSize = 10.5;
+                btn.Margin = new Thickness(7, 0, 0, 0);
                 btn.Click += async (s, e) => await DoInstallOrUpdate(btn, version);
                 row.Children.Add(btn);
             }
