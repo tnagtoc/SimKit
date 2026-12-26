@@ -1336,6 +1336,79 @@ def run_tests():
         r25._handle_sleep_idle(sim25, st25, was_active=False)
         assert r25.in_toilet_trip(902) is False
         assert slept_25 == [902], slept_25
+
+        # A pressing need goes before any task, whatever the mode, and catching up on a missed one included
+        from simkit_schedules import runner as rm25
+        saved_n = {k: getattr(game, k) for k in ('sim_interactions', 'cancel', 'is_infant', 'is_toddler', 'was_user_canceled')}
+        needs = {}
+        on_sim = []
+        done_n = []
+        try:
+            game.motive_percent = lambda info, m: needs.get({'motive_Bladder': 'bladder', 'motive_Hunger': 'eat'}.get(m), 0.5)
+            game.need_percent = lambda s, t: needs.get(t, 0.5)
+            game.sim_interactions = lambda s: list(on_sim)
+            game.is_infant = game.is_toddler = lambda info: False
+            game.was_user_canceled = lambda si: False
+            game.cancel = lambda si, reason, as_user=False: done_n.append('cancel')
+            r25._push = lambda s, a, o: (done_n.append(a.__name__), True)[1]
+            r25._push_eat_candidate = lambda s: (done_n.append('food'), True)[1]
+            r25._start_eat = lambda s, st, g: done_n.append('meal')
+            r25._sleep_candidates = lambda s: [(0, 0, 0, 0, fake_toilet, fake_toilet, type('bed_Sleep', (), {}))]
+
+            def go(task, mode, carry=False, st=None, **low):
+                needs.clear()
+                needs.update(low)
+                del done_n[:]
+                r25._toilet_trip.clear()
+                r25._eat_budget = 4
+                if st is None:
+                    key = (1, ('carry', 0) if carry else 0, 5, task, mode)
+                    st = rm25.TaskState(key, task, 0, 'S', mode)
+                    r25._tick_no += 100
+                r25.states[902] = st
+                r25._handle(sim25, st, {})
+                return st
+
+            toilet = 'toilet-use-sitting'
+            for mode in ('suggest', 'require'):
+                go('eat', mode, bladder=0.2)
+                assert done_n == [toilet], (mode, done_n)
+                go('eat', mode)
+                assert done_n == ['meal'], (mode, done_n)
+                # Woken by the bladder while hungry too: the toilet, not food
+                go('sleep', mode, bladder=0.2, eat=0.2)
+                assert done_n == [toilet], (mode, done_n)
+                go('sleep', mode, eat=0.1)
+                assert done_n == ['food'], (mode, done_n)
+                go('eat', mode, sleep=0.1)
+                assert done_n == ['bed_Sleep'], (mode, done_n)
+                go('eat', mode, sleep=0.1, eat=0.05)            # hungrier than tired
+                assert done_n == ['meal'], (mode, done_n)
+            go('eat', 'suggest', carry=True, bladder=0.2)
+            assert done_n == [toilet], done_n
+            # Already on the way to the toilet: left alone; afterwards the meal starts
+            st_n = go('eat', 'require', bladder=0.2)
+            on_sim.append((types.SimpleNamespace(affordance=aff_toilet_sit, target=fake_toilet), True))
+            go('eat', 'require', st=st_n, bladder=0.6)
+            assert done_n == [] and st_n.status == 'waiting', done_n
+            del on_sim[:]
+            go('eat', 'require', st=st_n, bladder=0.9)
+            assert done_n == ['meal'], done_n
+            # A toilet that keeps refusing them does not hold the meal up for ever
+            st_n = go('eat', 'require', bladder=0.2)
+            for _ in range(3):
+                go('eat', 'require', st=st_n, bladder=0.2)
+            assert done_n == ['meal'], done_n
+            # Nor does having no toilet at all
+            game.lot_objects = lambda: []
+            st_n = go('eat', 'require', bladder=0.2)
+            assert done_n == [] and st_n.note == 'waiting for toilet'
+            r25._tick_no += rm25.TEND_WAIT_TICKS + 1
+            go('eat', 'require', st=st_n, bladder=0.2)
+            assert done_n == ['meal'], done_n
+        finally:
+            for k, v in saved_n.items():
+                setattr(game, k, v)
     finally:
         autonomy_block._runner = old_r25
         autonomy_block.clear_cache()

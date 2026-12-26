@@ -17,7 +17,12 @@ NEED_RESUME = 0.75
 NEED_MAX = 0.98
 NEED_LOW = 0.3
 BABY_HUNGER_CRITICAL = 0.15
-BLADDER_SLEEP_WAKE = 0.15
+BLADDER_URGENT = 0.25          # the game's own bar is in the red from here
+NEED_URGENT = 0.15
+TEND_TRIES = 3
+TEND_WAIT_TICKS = 20
+TEND_NOTES = {'bladder': 'using toilet', 'eat': 'going to eat because hungry',
+              'sleep': 'sleeping because exhausted', 'shower': 'showering because filthy'}
 STUCK_TICKS = 20
 
 
@@ -96,6 +101,10 @@ class TaskState:
         self.bed_part_id = None
         self.bed_wait = 0
         self.grab_wait_until = 0
+        # A need more pressing than this task, being seen to first
+        self.tending = None
+        self.tend_tries = 0
+        self.tend_since = 0
         # Cooking / recreation / animal care / exercise (activities.py)
         self.begin_tick = 0
         self.step_wait_until = 0
@@ -1353,7 +1362,108 @@ class Runner:
                 return True
         return False
 
+    def _urgent_need(self, sim, task):
+        """The need this Sim must see to before starting the task, or None: the bladder first, then whichever is lowest."""
+        if game.is_infant(sim.sim_info):
+            return None
+        bladder = game.motive_percent(sim.sim_info, 'motive_Bladder')
+        if bladder is not None and bladder < BLADDER_URGENT:
+            return 'bladder'
+        if game.is_toddler(sim.sim_info):
+            return None
+        low = []
+        for need in ('eat',) if task == 'work' else ('eat', 'sleep', 'shower'):
+            pct = game.need_percent(sim, need)
+            if pct is not None and pct < NEED_URGENT:
+                low.append((pct, need != task, need))
+        need = min(low)[2] if low else None
+        return None if need == task else need
+
+    def _seeing_to(self, sim, need):
+        if need == 'bladder':
+            return self._on_toilet(sim)
+        if need == 'eat' and self.eat_grab_recent(sim.sim_id):
+            return True
+        return any(self.classifier.matches(game.affordance_name(getattr(si, 'affordance', None)), need)
+                   for si, _r in list(game.sim_interactions(sim)))
+
+    def _push_need(self, sim, need):
+        if need == 'bladder':
+            return self._push_toilet(sim)
+        if need == 'eat':
+            return self._push_eat_candidate(sim)
+        if need == 'sleep':
+            for _tier, _ap, _rank, _dist, tgt, obj, aff in self._sleep_candidates(sim)[:MAX_PUSH_TRIES_PER_TICK]:
+                if self._push(sim, aff, tgt) or (tgt is not obj and self._push(sim, aff, obj)):
+                    return True
+            return False
+        options = self._shower_options(sim)
+        free = [(obj, aff) for oid, (obj, aff) in options.items()
+                if not game.in_use(obj) and self.showers.held_for(oid) in (None, sim.sim_id)
+                and not self._shower_room_busy(obj, options, sim.sim_id)]
+        free.sort(key=lambda c: game.distance(sim, c[0]))
+        return any(self._push(sim, aff, obj) for obj, aff in free[:MAX_PUSH_TRIES_PER_TICK])
+
+    def _tend_first(self, sim, st):
+        """Before a task starts (catching up on a missed one included): a need that is more pressing goes first.
+        Returns True while the task has to wait. When nothing can be done about the need, the task goes ahead."""
+        if self._is_carry_key(st.key) and st.mode == 'require':
+            return False
+        if st.status == 'queued' or (st.status == 'running' and st.task != 'sleep'):
+            return False
+        if st.cooked or st.helper_id is not None or self._tick_no < st.grab_wait_until \
+                or self._is_helper_for_other(sim.sim_id):
+            return False
+        own = game.need_percent(sim, st.task)
+        if own is not None and own >= (NEED_FULL if st.mode == 'suggest' else NEED_MAX):
+            return False
+        need = self._urgent_need(sim, st.task)
+        # Once they are seeing to it, let them finish, except sleeping on while this task's own need got pressing
+        if st.tending is not None and need in (None, st.tending) and self._seeing_to(sim, st.tending) \
+                and not (st.tending == 'sleep' and need is None and own is not None and own < NEED_URGENT):
+            st.status, st.note = 'waiting', TEND_NOTES[st.tending]
+            return True
+        if need != st.tending:
+            st.tending, st.tend_tries, st.tend_since = need, 0, self._tick_no
+        if need is None:
+            return False
+        others = self._other_sis(sim, st)
+        if others and self._player_others(sim, st):
+            return False
+        if self._seeing_to(sim, need):
+            if need == 'bladder':
+                self.note_toilet_trip(sim.sim_id)
+            st.status, st.note = 'waiting', TEND_NOTES[need]
+            return True
+        if st.tend_tries >= TEND_TRIES or self._tick_no - st.tend_since > TEND_WAIT_TICKS:
+            return False
+        if others and st.mode == 'suggest':
+            st.status, st.note = 'waiting', 'finishing what they are doing'
+            return True
+        if need == 'eat':
+            if getattr(self, '_eat_budget', 0) <= 0:
+                st.status, st.note = 'waiting', 'waiting for a turn to eat'
+                return True
+            self._eat_budget -= 1
+        if need == 'bladder':
+            self.note_toilet_trip(sim.sim_id)
+        if self._push_need(sim, need):
+            for si in others:
+                game.cancel(si, 'SimSchedules: urgent need first')
+            st.tend_tries += 1
+            st.status, st.note = 'waiting', TEND_NOTES[need]
+            log.info('{} first for {} (before {})'.format(need, game.sim_name(sim.sim_info), st.task))
+            return True
+        if need == 'bladder':
+            st.status, st.note = 'waiting', 'waiting for toilet'
+            return True
+        st.tend_tries += 1
+        return False
+
     def _maybe_sleep_hunger_running(self, sim, st, running):
+        bladder = game.motive_percent(sim.sim_info, 'motive_Bladder')
+        if bladder is not None and bladder < BLADDER_URGENT:
+            return      # they are about to get up for the toilet: food comes after that
         hunger = game.motive_percent(sim.sim_info, 'motive_Hunger')
         if hunger is None or hunger >= NEED_LOW or self.eat_grab_recent(sim.sim_id):
             return
@@ -1430,17 +1540,9 @@ class Runner:
                 st.status, st.note = 'waiting', 'finishing what they are doing'
                 return
             game.cancel_others(sim, [], 'SimSchedules: time to sleep')
-        # If the Sim woke up during sleep because Bladder < 15% (and hasn't queued a toilet yet),
-        # actively send them to a free toilet instead of forcing them straight back into another bed!
-        if not game.is_infant(sim.sim_info):
-            bl = game.motive_percent(sim.sim_info, 'motive_Bladder')
-            if bl is not None and bl < BLADDER_SLEEP_WAKE:
-                self.note_toilet_trip(sim.sim_id)
-                if self._push_toilet(sim):
-                    st.status, st.note = 'waiting', 'using toilet'
-                    return
-                st.status, st.note = 'waiting', 'waiting for toilet'
-                return
+        # Woken up by a need (the bladder most of all): see to it instead of going straight back to bed.
+        if self._tend_first(sim, st):
+            return
         self.clear_toilet_trip(sim.sim_id)
         if game.is_toddler(sim.sim_info):
             if was_active:
@@ -2378,6 +2480,8 @@ class Runner:
                 return
             st.status, st.note = 'cancelled', 'cancelled by player'
             log.info('player cancelled {} for {}'.format(st.task, game.sim_name(sim.sim_info)))
+            return
+        if not running and not queued and self._tend_first(sim, st):
             return
         if st.task == 'shower':
             return self._handle_shower(sim, st, running, queued, give_up)
