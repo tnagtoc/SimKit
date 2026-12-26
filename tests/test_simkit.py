@@ -1825,6 +1825,26 @@ def run_tests():
                 assert 'cook' in ab28.categories(aff_c), aff_c.__name__
                 r28.note_player_cook(1009)          # the player just cooked something
                 assert not ab28._player_cooking_handoff_active(sim_c, aff_c), aff_c.__name__
+            # Another mod's food made at the fridge, with names that say nothing: still cooking when they start it
+            odd = auto_cook('Somebody_Make_Autonomous', 'Somebody_Sandwich')
+            fridge_c = FakeObj(3100, 'object_fridge1x1_Test', [])
+            assert 'cook' not in ab28.categories(odd)
+            assert 'cook' in ab28._categories_on(odd, fridge_c)
+            assert 'cook' not in ab28._categories_on(odd, FakeObj(3101, 'object_easel_Test', []))
+            assert 'cook' not in ab28._categories_on(make_aff('fridge_Upgrade'), fridge_c)
+            sched_c = types.SimpleNamespace(enabled=True, name='S', autonomy_on=lambda kind, dow=None, minute=None: kind != 'cooking')
+            lim, sfor = r28.any_autonomy_limits, r28.schedules_for
+            r28.any_autonomy_limits, r28.schedules_for = True, lambda s: [sched_c]
+            try:
+                assert ab28.block_reason(odd, sim_c, target=fridge_c)
+                si_c = types.SimpleNamespace(affordance=odd, target=fridge_c)
+                assert ab28.block_reason(odd, sim_c, instance=si_c)
+                r28.schedules_for = lambda s: []
+                assert ab28.block_reason(odd, sim_c, target=fridge_c) is None
+                ab28._log_fridge(sim_c, odd, fridge_c)
+                assert (1009, 'Somebody_Make_Autonomous', 'fridge') in ab28._logged_food
+            finally:
+                r28.any_autonomy_limits, r28.schedules_for = lim, sfor
             # a player's own cooking step right after picking a recipe is still allowed
             assert ab28._player_cooking_handoff_active(sim_c, make_aff('stove_Cook_Pancakes'))
         finally:

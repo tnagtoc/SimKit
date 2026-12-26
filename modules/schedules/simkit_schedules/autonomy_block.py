@@ -84,6 +84,31 @@ def categories(affordance, instance=None):
     return cats
 
 
+def _categories_on(affordance, target, instance=None):
+    """categories(), plus 'cook' for anything a Sim decides to make at a fridge by themselves: other mods name their
+    interactions and recipes any way they like."""
+    cats = categories(affordance, instance=instance)
+    if 'cook' not in cats and target is not None and classify.is_autonomous_cook_start(affordance) \
+            and game.is_fridge(getattr(target, 'part_owner', None) or target):
+        return cats | {'cook'}
+    return cats
+
+
+def _log_fridge(sim, affordance, target):
+    """Once per Sim and interaction: what they were let do at a fridge by themselves, and whether a schedule covers them."""
+    owner = getattr(target, 'part_owner', None) or target
+    if 'fridge' not in (getattr(getattr(owner, 'definition', None), 'name', '') or '').lower():
+        return
+    key = (sim.sim_id, game.affordance_name(affordance), 'fridge')
+    if key in _logged_food:
+        return
+    _logged_food.add(key)
+    log.info('fridge action allowed: {} [{}] for {} ({})'.format(
+        game.affordance_name(affordance), ', '.join(c.__name__ for c in getattr(affordance, '__mro__', ())[1:3]),
+        game.sim_name(sim.sim_info),
+        'in a schedule' if any(s.enabled for s in _runner().schedules_for(sim)) else 'not in any schedule'))
+
+
 def _player_cooking_handoff_active(sim, affordance, instance=None):
     """Allow mid-process cooking continuations (chopping, stirring, stove/oven phases, recipe-picker handoff)
     when the player explicitly initiated cooking — NEVER allow autonomous StartCraftingAutonomously,
@@ -266,7 +291,7 @@ def block_reason(affordance, sim, instance=None, target=None):
     scheds = [s for s in runner.schedules_for(sim) if s.enabled]
     if not scheds:
         return None
-    cats = categories(affordance, instance=instance)
+    cats = _categories_on(affordance, target if target is not None else getattr(instance, 'target', None), instance)
     if not cats:
         return None
 
@@ -452,7 +477,9 @@ def backstop(sims):
                 continue
             if _cooking_underway(aff, getattr(si, 'context', None)):
                 continue
-            cats = categories(aff, instance=si)
+            cats = _categories_on(aff, getattr(si, 'target', None), si)
+            if not cats:
+                _log_fridge(sim, aff, getattr(si, 'target', None))
             if not cats and not req_sleep and not (req_task and classify.is_baby_care_interaction(game.affordance_name(aff))):
                 continue
             reason = block_reason(aff, sim, instance=si, target=getattr(si, 'target', None))
@@ -462,6 +489,7 @@ def backstop(sims):
                 _ensure_early_block(aff)
                 game.cancel(si, 'SimSchedules: autonomy disabled')
             elif cats & {'eat', 'cook'}:
+                _log_fridge(sim, aff, getattr(si, 'target', None))
                 if len(_logged_food) > _MAX_LOG_KEYS:
                     _logged_food.clear()
                 key = (sim.sim_id, game.affordance_name(aff))
