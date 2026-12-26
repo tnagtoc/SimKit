@@ -1,13 +1,13 @@
 {
   "id": "diagnostics",
   "name": "运行诊断",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "channel": "测试版",
   "author": "tnagtoc",
   "icon": "diagnostics.png",
   "ui_type": "schema",
   "script_file": "SimKit_Diagnostics.ts4script",
   "description": "在后台记录最近约 30 分钟游戏里发生的事，保存在 SimKit 文件夹里的 SimKit_diagnostic.txt，模拟人卡住时可以用来查原因。",
-  "changelog": "v1.0.2：记录更详细。\nv1.0.1：记录更准确。\nv1.0.0：初始发布。",
+  "changelog": "v1.0.3：增加卫生值的记录。\nv1.0.2：记录更详细。\nv1.0.1：记录更准确。\nv1.0.0：初始发布。",
   "schema": []
 }

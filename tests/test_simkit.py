@@ -2661,6 +2661,24 @@ def run_tests():
         assert 'A B @ (1.0,2.0) L0 | doing: chickenCoop_ScatterFeed' in dg._lines[-1][1], dg._lines[-1][1]
         assert 'queued: bed_Sleep -> - [SCRIPT]' in dg._lines[-1][1]
 
+        # Hygiene, how fast it falls, and the buffs when that is faster than usual
+        saved_hyg = (game._stat_type, game.motive_percent)
+        try:
+            hyg = types.SimpleNamespace(max_value=100, min_value=-100, decay_rate=0.0694, times=1.0)
+            hyg.get_decay_rate_modifier = lambda: hyg.times
+            hyg.get_change_rate = lambda: -0.0694 * hyg.times
+            game._stat_type = lambda name: name
+            game.motive_percent = lambda info, name: 0.5
+            sim32.sim_info.commodity_tracker = types.SimpleNamespace(get_statistic=lambda t: hyg)
+            sim32.sim_info.Buffs = [types.SimpleNamespace(buff_type=make_aff('buff_Sweaty'))]
+            dg.snapshot()
+            assert dg._lines[-1][1].endswith('| hygiene: 50.0% (-2.1% per hour, decay x1)'), dg._lines[-1][1]
+            hyg.times = 5.0
+            dg.snapshot()
+            assert dg._lines[-1][1].endswith('decay x5) buffs: buff_Sweaty'), dg._lines[-1][1]
+        finally:
+            game._stat_type, game.motive_percent = saved_hyg
+
         # While a Sim is asleep: what reaches them (broadcaster, who makes it and doing what), buffs they get,
         # and their energy when sleep ends on its own. Awake Sims are not recorded; a repeat is written once a minute.
         sleeping = [(types.SimpleNamespace(affordance=make_aff('bed_Sleep'), target=None,
@@ -3044,6 +3062,21 @@ def run_tests():
                 step(1)
             assert (len(resets), len(asked33)) == want, (doing, moving, resets, asked33)
             assert len(aw.tasks(sim33)) == (0 if len(doing) == 1 else 1)
+        # Shaving is one looping animation until its timer ends it: left alone while the timer runs, even with something
+        # queued behind it; found once the timer is over or it was already cancelled
+        cond33 = types.SimpleNamespace(_interval=60, _handle=object(), satisfied=False)
+
+        class Group33(list):
+            conditional_action = types.SimpleNamespace(interaction_action=types.SimpleNamespace(name='EXIT_NATURALLY'))
+        shave_si = types.SimpleNamespace(affordance=make_aff('mirror_PubertyChanges_Shave_Face'), target=None,
+                                         _conditional_action_manager=[Group33([cond33])], is_finishing=False)
+        for handle, finishing, want in ((object(), False, 0), (None, False, 1), (object(), True, 1)):
+            cond33._handle, shave_si.is_finishing = handle, finishing
+            game.sim_interactions = lambda sim: [(stand_si, True), (shave_si, True), (shave_si, False), (nap_si, False)]
+            fresh()
+            quiet(16)
+            assert len(resets) == want, (handle, finishing, resets)
+        assert [t.name for t in aw.tasks(sim33)] == ['mirror_PubertyChanges_Shave_Face', 'bed_Nap']
         # A WickedWhims scene that is playing is left alone; one that is only queued is not
         ww_si = types.SimpleNamespace(affordance=make_aff('TURBODRIVER:WickedWhims_Sex_Animation_Default'), target=None)
         for running, want in ((True, 0), (False, 1)):

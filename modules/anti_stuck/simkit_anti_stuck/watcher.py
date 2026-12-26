@@ -27,8 +27,11 @@ Infants and babies are left alone: they cannot move or fill their needs by thems
 
 Animations: a stuck Sim has a blank face, because the game sends them no more animations (the face itself is only known to
 the graphics side of the game, but every animation it is sent passes through here). So a new animation counts as doing
-something, unless the Sim has something queued that does not start. A Sim who is animated but has nothing at all to do is
+something, unless the Sim is doing nothing while something queued does not start. A Sim who is animated but has nothing at all to do is
 not reset: only their autonomy is asked to run.
+
+Timers: many activities (shaving takes 10 to 120 minutes) are one looping animation, during which nothing changes, and
+end when the game's own timer for them runs out. While that timer runs, the Sim is not stuck.
 
 The whole game standing still: all Sims share one timeline. If one of them keeps it busy at the same moment without end,
 time stands still for everybody while the game clock goes on. After FROZEN_SECONDS of that, whoever keeps it busy is reset
@@ -314,13 +317,31 @@ def _in_ww_scene(sim):
 
 
 def _kept_waiting(sim):
-    """True if something queued has not started."""
+    """True if the Sim is doing nothing while something queued has not started."""
     try:
-        both = list(game.sim_interactions(sim))
-        started = set(id(si) for si, running in both if running)
-        return any(not running and id(si) not in started and _is_task(si) for si, running in both)
+        both = [(si, running) for si, running in game.sim_interactions(sim) if _is_task(si)]
+        return bool(both) and not any(running for _si, running in both)
     except Exception:
         return False
+
+
+def _on_timer(sim):
+    """True while something the Sim is doing has a timer running that will end it."""
+    try:
+        for si, running in game.sim_interactions(sim):
+            if not running or getattr(si, 'is_finishing', False) or \
+                    _posture_only(game.affordance_name(getattr(si, 'affordance', None))):
+                continue
+            for group in getattr(si, '_conditional_action_manager', None) or ():
+                action = getattr(getattr(group, 'conditional_action', None), 'interaction_action', None)
+                if 'EXIT' not in str(getattr(action, 'name', action)):
+                    continue
+                for cond in group:
+                    if hasattr(cond, '_interval') and getattr(cond, '_handle', None) is not None and not cond.satisfied:
+                        return True
+    except Exception:
+        game.warn_once('anti_stuck_timer', '[anti_stuck] could not read the timer of an activity')
+    return False
 
 
 def _start(sim, task, aff, target, params):
@@ -456,7 +477,7 @@ class Watcher(object):
         orders = set(t.key for t in todo if t.by_player)
         rec = self.seen.get(sid)
         if (rec is None or now < rec['since'] or pos != rec['pos'] or _went_up(rec['vals'], vals)
-                or _went_on(rec['acts'], acts) or orders - rec['orders'] or _in_ww_scene(sim)
+                or _went_on(rec['acts'], acts) or orders - rec['orders'] or _in_ww_scene(sim) or _on_timer(sim)
                 or (todo and shown != rec['shown'] and not _kept_waiting(sim))):
             self.seen[sid] = {'since': now, 'real': self.real, 'pos': pos, 'vals': vals, 'acts': acts, 'orders': orders,
                               'shown': shown, 'first_shown': shown}

@@ -172,6 +172,24 @@ def _energy(sim):
         return '?'
 
 
+def _hygiene(sim):
+    """How clean they are, how fast that changes, and which buffs they have when it changes faster than usual."""
+    try:
+        info = sim.sim_info
+        pct = game.motive_percent(info, 'motive_Hygiene')
+        if pct is None:
+            return ''
+        stat = info.commodity_tracker.get_statistic(game._stat_type('motive_Hygiene'))
+        span = float(stat.max_value) - float(stat.min_value)
+        rate, times = float(stat.get_change_rate()), float(stat.get_decay_rate_modifier())
+        out = ' | hygiene: {:.1f}% ({:+.1f}% per hour, decay x{:g})'.format(pct * 100, rate * 6000 / span, times)
+        if times > 1 or rate < -1.5 * float(stat.decay_rate):
+            out += ' buffs: ' + ', '.join(sorted(game.affordance_name(b.buff_type) for b in info.Buffs))
+        return out
+    except Exception:
+        return ''
+
+
 def snapshot():
     try:
         import services
@@ -185,8 +203,8 @@ def snapshot():
         running, queued = [], []
         for si, is_running in game.sim_interactions(sim):
             (running if is_running else queued).append(si_text(si))
-        add('  {} @ {} | doing: {} | queued: {}'.format(
-            _sim_name(sim), _position(sim), '; '.join(running) or '-', '; '.join(queued) or '-'))
+        add('  {} @ {} | doing: {} | queued: {}{}'.format(
+            _sim_name(sim), _position(sim), '; '.join(running) or '-', '; '.join(queued) or '-', _hygiene(sim)))
 
 
 def poll():

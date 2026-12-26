@@ -3,7 +3,7 @@ from simkit_core import log, registry
 
 MODULE_ID = 'diagnostics'
 MODULE_NAME = '运行诊断'
-MODULE_VERSION = '1.0.2'
+MODULE_VERSION = '1.0.3'
 
 try:
     from simkit_diagnostics import recorder
