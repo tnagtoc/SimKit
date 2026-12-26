@@ -2136,6 +2136,170 @@ def run_tests():
         for k, v in saved_rel.items():
             setattr(dv_rel, k, v)
 
+    def devoted_110():
+        # 30a2. Jealousy no longer takes romance; proposing at 100; meeting a rival; always accepting
+        from simkit_devoted import social as dv_soc
+        saved_s = {k: getattr(dv_soc, k) for k in ('propose', 'fight', 'stop_fight')}
+        saved_g = {k: getattr(game, k) for k in ('instanced_sims', 'sim_name', 'sim_interactions', 'distance', 'room_id')}
+        saved_r = {k: getattr(dv_rel, k) for k in ('scores', 'set_romance', 'is_jealous', 'romantic_partner_ids', 'add_buff',
+                                                   'notify_from', 'ask_yes_no')}
+        saved_state, saved_rnd = dv_cfg.save_state, dv.random
+        try:
+            info = {i: types.SimpleNamespace(sim_id=i) for i in (1, 2, 8)}
+            sims = {i: types.SimpleNamespace(sim_id=i, sim_info=info[i]) for i in info}
+            game.sim_name = lambda i: 'S{}'.format(i.sim_id)
+            w = {'rom': 60.0, 'jealous': True, 'partners': {1: {2}, 2: {1, 8}}, 'dist': 3.0}
+            dv_rel.scores = lambda a, b: (50.0, w['rom'])
+            dv_rel.set_romance = lambda a, b, v: w.__setitem__('rom', v)
+            dv_rel.is_jealous = lambda a: w['jealous']
+            dv_rel.romantic_partner_ids = lambda a: set(w['partners'].get(a.sim_id, ()))
+            r = dv.DevotedRunner()
+            st = {'rom': 60.0, 'fri': 50.0, 'devotion': 50.0}
+            r._hold_romance(st, info[1], info[2], 1000)
+            w['rom'] = 0.0
+            r._hold_romance(st, info[1], info[2], 1002)
+            r._update_devotion(st, info[1], info[2])
+            assert w['rom'] == 60.0 and st['devotion'] == 50.0            # back, and no devotion gained from it
+            w['rom'], w['jealous'] = 40.0, False
+            r._hold_romance(st, info[1], info[2], 1004)
+            assert w['rom'] == 40.0                                       # not jealous: falls as in the base game
+            st['rom'], st['jealous_at'] = 40.0, 1004
+            w['rom'] = 10.0
+            r._hold_romance(st, info[1], info[2], 1100)
+            assert w['rom'] == 40.0                                       # still shortly after the last thing seen
+            w['partners'], w['rom'] = {1: set(), 2: {8}}, 0.0
+            r._hold_romance(st, info[1], info[2], 1102)
+            assert w['rom'] == 0.0                                        # they broke up
+
+            game.instanced_sims = lambda: list(sims.values())
+            game.sim_interactions = lambda s: []
+            game.distance = lambda a, b: w['dist']
+            game.room_id = lambda o: None
+            proposals = []
+            dv_soc.propose = lambda a, b: proposals.append((a.sim_id, b.sim_id)) or w.get('inter')
+            st = {'devotion': 99.0}
+            r._maybe_propose(st, info[1], info[2], 0)
+            assert proposals == []
+            st['devotion'] = 100.0
+            r._maybe_propose(st, info[1], info[2], 0)                     # not possible yet: tried again next time
+            w['inter'] = object()
+            r._maybe_propose(st, info[1], info[2], 2)
+            r._maybe_propose(st, info[1], info[2], 1000)
+            assert len(proposals) == 2 and proposals[0] == (1, 2)
+            r._maybe_propose(st, info[1], info[2], 1442)
+            assert len(proposals) == 3                                    # turned down: again a day later
+
+            w['partners'] = {1: {2}, 2: {1, 8}}
+            rolls, fights, asked, buffs2, notes, stopped = [], [], [], [], [], []
+            dv.random = types.SimpleNamespace(random=lambda: rolls.append(1) or w['roll'])
+            dv_soc.fight = lambda a, b: fights.append((a.sim_id, b.sim_id)) or 'fight'
+            dv_soc.stop_fight = stopped.append
+            dv_rel.ask_yes_no = lambda o, t, text, ok, no, cb: asked.append((text, cb)) or True
+            dv_rel.add_buff = lambda i, b: buffs2.append(b) or b is dv_rel.GUILT_BUFF
+            dv_rel.notify_from = lambda i, t: notes.append((i.sim_id, t))
+            dv_cfg.save_state = lambda s: None
+            w['roll'] = 0.03
+            st = {}
+            for t in range(0, 60, 2):
+                r._meet_rivals(st, info[1], info[2], t)
+            assert len(rolls) == 1 and not fights                         # one chance per meeting
+            w['dist'] = 30.0
+            r._meet_rivals(st, info[1], info[2], 100)
+            w['dist'], w['roll'] = 3.0, 0.029
+            r._meet_rivals(st, info[1], info[2], 130)
+            assert fights == [(1, 8)] and asked[0][0] == 'S1和S8为什么要这么做！制止他们？'
+            asked[0][1](False)
+            assert not st.get('calmed') and not notes
+            asked[0][1](True)
+            assert st['calmed'] and stopped == ['fight'] and buffs2 == [dv_rel.CALM_BUFF, dv_rel.GUILT_BUFF]
+            assert notes == [(1, 'S1知道自己要学会接受这一切，ta不能要求S2也同样保持忠诚')]
+            r._meet_rivals(st, info[1], info[2], 1000)
+            assert len(fights) == 1                                       # never again
+            ctx = types.SimpleNamespace(sim=sims[8], source=1, SOURCE_AUTONOMY=1, pick=None)
+            fight_aff = make_aff('mixer_social_Fight_targeted_mean')
+            assert dv_block._check(fight_aff, sims[1], ctx) is not None   # nor by the game's own autonomy
+            ctx.source = 2
+            assert dv_block._check(fight_aff, sims[1], ctx) is None       # the player still can
+            assert r._rivals({'events_seen': ['baby:9', 'intimate:7:d3', 'partner:5']}, info[1], info[2]) == {7, 8, 9}
+        finally:
+            dv_block.calm_pairs = set()
+            dv_cfg.save_state, dv.random = saved_state, saved_rnd
+            for mod, vals in ((dv_soc, saved_s), (game, saved_g), (dv_rel, saved_r)):
+                for k, v in vals.items():
+                    setattr(mod, k, v)
+
+        # Queued with the game's own conditions (proposal) or without them (fight)
+        made = []
+
+        class FakeAOP:
+            def __init__(self, aff, target, sa, si, **kw):
+                assert sa == 'chat' and kw == {'push_super_on_prepare': True}
+
+            def test(self, ctx):
+                return False
+
+            def interaction_factory(self, ctx):
+                made.append(types.SimpleNamespace(test=lambda **k: False))
+                return types.SimpleNamespace(interaction=made[-1])
+
+            @staticmethod
+            def execute_interaction(inter):
+                return True
+        m_aop = types.ModuleType('interactions.aop')
+        m_aop.AffordanceObjectPair = FakeAOP
+        saved_aop = sys.modules.get('interactions.aop')
+        sys.modules['interactions.aop'] = m_aop
+        dv_soc._found.update({dv_soc.PROPOSE: 'p', dv_soc.FIGHT: 'f', dv_soc.CHAT: 'chat'})
+        try:
+            assert dv_soc._start(dv_soc.PROPOSE, None, None, always=False) is None and not made
+            got = dv_soc._start(dv_soc.FIGHT, None, None, always=True)
+            assert got is made[0] and got.test(skip_safe_tests=False)
+        finally:
+            dv_soc._found.clear()
+            sys.modules.pop('interactions.aop')
+            if saved_aop is not None:
+                sys.modules['interactions.aop'] = saved_aop
+
+        # A proposal from the object of devotion ends in an engagement whatever the game would have picked
+        import importlib
+        m_out = types.ModuleType('interactions.utils.outcome')
+
+        class InteractionOutcomeTestBased:
+            def __init__(self, fallback, tested):
+                self._fallback_outcomes, self._prioritized_tested_outcomes = fallback, ()
+                self._tested_outcomes = [types.SimpleNamespace(potential_outcomes=tested)]
+
+            def decide(self, interaction, update_global_outcome_result=False):
+                self._selected_outcome = 'game'
+        m_out.InteractionOutcomeTestBased = InteractionOutcomeTestBased
+        sys.modules['interactions.utils'] = types.ModuleType('interactions.utils')
+        sys.modules['interactions.utils.outcome'] = m_out
+        saved_name = game.sim_name
+        try:
+            importlib.reload(dv_soc)
+            game.sim_name = lambda i: 'x'
+            dv_cfg._cfg = {'pairs_parsed': [({'id': 1, 'name': 'A'}, {'id': 2, 'name': 'B'})]}
+            no = types.SimpleNamespace(outcome=types.SimpleNamespace(loot_list=(make_aff('Rel_Loss'),), outcome_result='F'))
+            yes = types.SimpleNamespace(outcome=types.SimpleNamespace(loot_list=(make_aff('Loot_Engaged'),), outcome_result='S'))
+
+            def proposal(a, b, name='mixer_social_Propose_targeted_romance_relationship'):
+                got = {}
+                sim = lambda n: types.SimpleNamespace(sim_id=n, sim_info=n)
+                inter = types.SimpleNamespace(affordance=make_aff(name), sim=sim(a), target=sim(b), global_outcome_result=None,
+                                              store_result_for_outcome=lambda o, res: got.update(res=res))
+                out = InteractionOutcomeTestBased([no], [no, yes])
+                out.decide(inter, update_global_outcome_result=True)
+                return out._selected_outcome, inter.global_outcome_result, getattr(out, '_selected_outcome_index', None)
+            assert proposal(2, 1) == (yes.outcome, 'S', 3)
+            assert proposal(1, 2)[0] == 'game'                            # the object decides for themself
+            assert proposal(3, 1)[0] == 'game' and proposal(2, 1, 'mixer_social_Kiss')[0] == 'game'
+        finally:
+            game.sim_name = saved_name
+            sys.modules.pop('interactions.utils.outcome')
+            sys.modules.pop('interactions.utils')
+
+    devoted_110()
+
     # 30b. Mini-panel: only the devotion meter, only while the active Sim is the devoted Sim
     r30m = dv.DevotedRunner()
     dv_cfg._cfg = {'pairs_parsed': [({'id': 1, 'name': 'A'}, {'id': 2, 'name': 'B'})]}

@@ -9,6 +9,7 @@ from simkit_devoted import config, rel
 
 _maps_for = [None, {}]
 _logged = set()
+calm_pairs = set()     # frozenset({devoted id, rival id}): the player stopped their fight, so they never fight again
 
 
 def devoted_map():
@@ -81,6 +82,10 @@ def _target_sim(target, context):
 def _check(cls, target, context):
     try:
         actor = getattr(context, 'sim', None) if context is not None else None
+        if calm_pairs and actor is not None and context.source == context.SOURCE_AUTONOMY \
+                and 'social_fight' in game.affordance_name(cls).lower() \
+                and frozenset((actor.sim_id, getattr(target, 'sim_id', None))) in calm_pairs:
+            return TestResult(False, 'SimKit 忠诚伴侣: no more fights')
         reason = block_reason(cls, actor, _target_sim(target, context))
         if reason:
             return TestResult(False, reason)

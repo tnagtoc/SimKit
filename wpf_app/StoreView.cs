@@ -478,7 +478,11 @@ namespace SimKitPanel
                     loadedInGame.Add(JsonHelper.GetStr(d, "id"));
             }
 
-            var allIds = instMap.Keys.Union(remoteMap.Keys).OrderBy(k => k == "schedules" ? "0" : k).ToList();
+            // Most downloaded first (the same number as on the card)
+            var counts = _mgr.ModuleDownloadCounts ?? new Dictionary<string, long>();
+            var allIds = instMap.Keys.Union(remoteMap.Keys)
+                .OrderByDescending(k => counts.ContainsKey(k) ? counts[k] : 0)
+                .ThenBy(k => k == "schedules" ? "0" : k).ToList();
             if (allIds.Count == 0)
             {
                 _cardsPanel.Children.Add(new TextBlock

@@ -3,7 +3,7 @@ from simkit_core import log, registry
 
 MODULE_ID = 'cc_manager'
 MODULE_NAME = 'CC 管理'
-MODULE_VERSION = '1.0.0'
+MODULE_VERSION = '1.0.1'
 
 try:
     from zone import Zone

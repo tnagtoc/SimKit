@@ -1,0 +1,133 @@
+"""Starting the two social interactions a devoted Sim begins on their own (proposing, fighting), and making them
+always say yes when the object of devotion proposes."""
+import services
+
+from simkit_core import game, log
+from simkit_core.injector import inject_method
+from simkit_devoted import rel
+
+PROPOSE = (26139, 'mixer_social_Propose_targeted_romance_relationship')
+FIGHT = (26138, 'mixer_social_Fight_targeted_mean')
+CHAT = (13998, 'sim_Chat')     # the conversation a social interaction runs in
+
+_found = {}
+
+
+def _interaction(which):
+    if which in _found:
+        return _found[which]
+    guid, name = which
+    out = None
+    try:
+        import sims4.resources
+        mgr = services.get_instance_manager(sims4.resources.Types.INTERACTION)
+        out = mgr.get(guid)
+        if game.affordance_name(out) != name:
+            out = next((t for t in mgr.types.values() if game.affordance_name(t) == name), None)
+    except Exception:
+        game.warn_once(('dv_social', name), '[devoted] could not look up ' + name)
+    if out is None:
+        log.info('[devoted] {} not found in this version of the game'.format(name))
+    _found[which] = out
+    return out
+
+
+def _start(which, sim, target, always):
+    """Queue a social interaction from sim to target. always=True: the game's own conditions for it are skipped.
+    Returns the queued interaction, or None."""
+    mixer, chat = _interaction(which), _interaction(CHAT)
+    if mixer is None or chat is None:
+        return None
+    try:
+        from event_testing.results import TestResult
+        from interactions.aop import AffordanceObjectPair
+        from interactions.context import InteractionContext
+        context = game.make_context(sim, InteractionContext.SOURCE_SCRIPT)
+        aop = AffordanceObjectPair(mixer, target, chat, None, push_super_on_prepare=True)
+        if not always and not aop.test(context):
+            return None
+        made = aop.interaction_factory(context)
+        if not made:
+            return None
+        inter = made.interaction
+        if always:
+            inter.test = lambda *a, **k: TestResult(True)     # tested again when its turn in the queue comes
+        if not AffordanceObjectPair.execute_interaction(inter):
+            return None
+        return inter
+    except Exception:
+        log.error('[devoted] could not start ' + which[1])
+        return None
+
+
+def propose(sim, target):
+    return _start(PROPOSE, sim, target, always=False)
+
+
+def can_fight(info_a, info_b):
+    """Teens or older, not a teen with an adult, nobody pregnant."""
+    try:
+        if not (game.is_teen_or_older(info_a) and game.is_teen_or_older(info_b)):
+            return False
+        if bool(getattr(info_a, 'is_teen', False)) != bool(getattr(info_b, 'is_teen', False)):
+            return False
+        return not any(getattr(getattr(i, 'pregnancy_tracker', None), 'is_pregnant', False) for i in (info_a, info_b))
+    except Exception:
+        return False
+
+
+def fight(sim, target):
+    if not can_fight(sim.sim_info, target.sim_info):
+        return None
+    return _start(FIGHT, sim, target, always=True)
+
+
+def stop_fight(inter):
+    for si in (inter, getattr(inter, 'super_interaction', None)):
+        if si is not None and not getattr(si, 'is_finishing', False):
+            game.cancel(si, 'SimKit devoted: the player stopped the fight', as_user=True)
+
+
+# ---- the devoted Sim accepts every proposal from their object of devotion ----
+
+def engaged_outcome(outcome):
+    """(result, index) of an outcome of a proposal that ends in an engagement, else None."""
+    fallback = [f.outcome for f in outcome._fallback_outcomes]
+    prioritized = [p.outcome for p in outcome._prioritized_tested_outcomes]
+    tested = [p.outcome for t in outcome._tested_outcomes for p in t.potential_outcomes]
+    for i, o in enumerate(fallback + prioritized + tested):
+        if any('engaged' in game.affordance_name(l).lower() for l in getattr(o, 'loot_list', None) or ()):
+            return o, i + 1
+    return None
+
+
+def must_accept(interaction):
+    from simkit_devoted import block
+    if 'propose' not in game.affordance_name(getattr(interaction, 'affordance', None)).lower():
+        return False
+    actor, target = getattr(interaction, 'sim', None), getattr(interaction, 'target', None)
+    if actor is None or getattr(target, 'sim_info', None) is None or not block.module_enabled():
+        return False
+    return block.devoted_map().get(target.sim_id) == actor.sim_id
+
+
+try:
+    from interactions.utils.outcome import InteractionOutcomeTestBased
+
+    @inject_method(InteractionOutcomeTestBased, 'decide')
+    def _decide(original, self, interaction, update_global_outcome_result=False, **kwargs):
+        try:
+            found = engaged_outcome(self) if must_accept(interaction) else None
+            if found is not None:
+                self._selected_outcome, self._selected_outcome_index = found
+                interaction.store_result_for_outcome(self, found[0].outcome_result)
+                if update_global_outcome_result:
+                    interaction.global_outcome_result = found[0].outcome_result
+                log.info('[devoted] {} accepts the proposal of {}'.format(
+                    game.sim_name(interaction.target.sim_info), game.sim_name(interaction.sim.sim_info)))
+                return None
+        except Exception:
+            game.warn_once('dv_accept', '[devoted] could not make the devoted Sim accept')
+        return original(self, interaction, update_global_outcome_result=update_global_outcome_result, **kwargs)
+except Exception:
+    game.warn_once('dv_outcome', '[devoted] could not hook proposals')

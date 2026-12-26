@@ -42,7 +42,7 @@ namespace SimKitPanel
     public static class AppMeta
     {
         public const string WindowTitle = "SimKit 模组中心";
-        public const string PanelVersion = "1.4.0";
+        public const string PanelVersion = "1.4.1";
         public const string RepoUrl = "https://github.com/tnagtoc/SimKit";
 
         public static readonly string[] DefaultCatalogUrls =
@@ -295,8 +295,7 @@ namespace SimKitPanel
                     catch { }
                 }
             }
-            if (iconFileName != "menu.png") return GetLocked("menu.png");
-            return null;
+            return null;   // never another module's icon in its place
         }
     }
 

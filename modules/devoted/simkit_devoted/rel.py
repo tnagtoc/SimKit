@@ -43,6 +43,13 @@ def reset_scores(info, other_id):
         game.warn_once('dv_reset', '[devoted] could not reset relationship scores')
 
 
+def set_romance(info, other_id, value):
+    try:
+        info.relationship_tracker.set_relationship_score(other_id, value, _tracks()[1])
+    except Exception:
+        game.warn_once('dv_set_rom', '[devoted] could not set romance')
+
+
 def _romantic_bits():
     from relationships.global_relationship_tuning import RelationshipGlobalTuning as G
     bits = []
@@ -190,9 +197,19 @@ def find_buff(word_sets):
     return found
 
 
-GUILT_BUFF = (('guilt',), ('remorse',))
+# The full name of a real moodlet first: the shortest name alone can be a hidden trait buff.
+GUILT_BUFF = (('buff_sentiment_guilty_sad_primary_generic',), ('guilt',), ('remorse',))
 SAD_BUFF = (('divorce', 'sad'), ('breakup', 'sad'), ('heartbroken',), ('heartbreak',))
-JEALOUS_BUFF = (('jealous',), ('jealousy',))
+JEALOUS_BUFF = (('buff_jealousy_loveinterest',), ('jealousy',))
+CALM_BUFF = (('buff_compassionate_emotionscalmed',),)
+
+
+def is_jealous(info):
+    """True while the Sim has one of the game's jealousy moodlets."""
+    try:
+        return any('jealousy' in game.affordance_name(getattr(b, 'buff_type', None)).lower() for b in info.Buffs)
+    except Exception:
+        return False
 
 
 def add_buff(info, word_sets):
@@ -252,6 +269,22 @@ def ask_yes_no(owner_info, title, text, ok_text, cancel_text, on_answer):
         return True
     except Exception:
         game.warn_once('dv_dialog', '[devoted] could not show the dialog')
+        return False
+
+
+def notify_from(info, text):
+    """Notification with this Sim's picture."""
+    try:
+        from distributor.shared_messages import IconInfoData
+        from sims4.localization import LocalizationHelperTuning as L
+        from ui.ui_dialog_notification import UiDialogNotification
+        sim = info.get_sim_instance()
+        dlg = UiDialogNotification.TunableFactory().default(
+            info, text=lambda *a, **k: L.get_raw_text(text), title=lambda *a, **k: L.get_raw_text(game.sim_name(info)))
+        dlg.show_dialog(icon_override=IconInfoData(obj_instance=sim or info))
+        return True
+    except Exception:
+        game.warn_once('dv_notify', '[devoted] could not show the notification')
         return False
 
 

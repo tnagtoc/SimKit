@@ -3,12 +3,13 @@ from simkit_core import log, registry
 
 MODULE_ID = 'devoted'
 MODULE_NAME = '忠诚伴侣'
-MODULE_VERSION = '1.0.3'
+MODULE_VERSION = '1.1.0'
 
 try:
     from simkit_devoted import config
     from simkit_devoted.devotion import RUNNER
     from simkit_devoted import block  # noqa: F401  (installs the interaction tests)
+    from simkit_devoted import social  # noqa: F401  (accepting proposals)
     from simkit_devoted import attraction  # noqa: F401  (keeps attraction to others neutral)
 
     def _on_zone_load():
