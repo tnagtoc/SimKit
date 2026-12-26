@@ -571,6 +571,9 @@ namespace SimKitPanel
                 });
                 r1.Children.Add(MakePill("SimKit 官方", Theme.TonalBg, Theme.TonalFg));
                 r1.Children.Add(MakePill(isInstalled ? ("已安装 v" + localVer) : ("云端 v" + remoteVer), isInstalled ? Theme.GlassWell : Theme.GlassWell, isInstalled ? Theme.PrimaryDark : Theme.InkSecondary));
+                string channel = JsonHelper.GetStr(remote ?? local, "channel", "");
+                if (!string.IsNullOrEmpty(channel))
+                    r1.Children.Add(MakePill(channel, channel == "正式版" ? Theme.SuccessBg : Theme.ForcedBg, channel == "正式版" ? Theme.SuccessFg : Theme.ForcedFg));
                 if (loadedInGame.Contains(id))
                     r1.Children.Add(MakePill("● 游戏中运行", Theme.SuccessBg, Theme.SuccessFg));
                 if (hasUpdate)

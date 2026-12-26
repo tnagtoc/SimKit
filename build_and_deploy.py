@@ -18,7 +18,7 @@ import sys
 import zipfile
 
 SUITE_VERSION = '1.4.6'
-PANEL_CHANGELOG = 'v1.4.2：模块设置页可以显示准备移除的文件并逐条取消，也可以在游戏中打开模块的窗口。\nv1.4.1：模块中心按下载次数排序；模块不再共用图标。\nv1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
+PANEL_CHANGELOG = 'v1.4.3：模块中心显示正式版和测试版；自动更新只更新正式版。\nv1.4.2：模块设置页可以显示准备移除的文件并逐条取消，也可以在游戏中打开模块的窗口。\nv1.4.1：模块中心按下载次数排序；模块不再共用图标。\nv1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
 STARTER_MODULE_IDS = {'schedules'}
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
@@ -177,6 +177,9 @@ def build_catalog():
             continue
         meta = json.load(open(meta_path, encoding='utf-8'))
         mid = meta['id']
+        # The panel only updates 正式版 by itself
+        if meta.get('channel') not in ('正式版', '测试版'):
+            raise SystemExit('{}: "channel" must be 正式版 or 测试版'.format(meta_path))
         script_name = meta.get('script_file') or 'SimKit_{}.ts4script'.format(mid)
         script_path = os.path.join(REPO_DIST, script_name)
         mod_zip_name = 'module_{}.zip'.format(mid)

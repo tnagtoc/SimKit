@@ -2,6 +2,7 @@
   "id": "anti_stuck",
   "name": "防卡住",
   "version": "1.0.3",
+  "channel": "测试版",
   "author": "tnagtoc",
   "icon": "anti_stuck.png",
   "ui_type": "schema",

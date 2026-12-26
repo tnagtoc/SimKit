@@ -2,6 +2,7 @@
   "id": "diagnostics",
   "name": "运行诊断",
   "version": "1.0.2",
+  "channel": "测试版",
   "author": "tnagtoc",
   "icon": "diagnostics.png",
   "ui_type": "schema",

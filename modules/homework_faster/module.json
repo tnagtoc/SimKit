@@ -2,6 +2,7 @@
   "id": "homework_faster",
   "name": "更快地完成作业",
   "version": "1.0.6",
+  "channel": "正式版",
   "author": "tnagtoc",
   "icon": "homework.png",
   "ui_type": "schema",

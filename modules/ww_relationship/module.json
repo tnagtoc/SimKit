@@ -2,6 +2,7 @@
   "id": "ww_relationship",
   "name": "WW 亲密增进关系",
   "version": "1.0.2",
+  "channel": "正式版",
   "author": "tnagtoc",
   "icon": "ww_relationship.png",
   "ui_type": "schema",

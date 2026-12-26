@@ -2,6 +2,7 @@
   "id": "example_addon",
   "name": "示例扩展模块（模板）",
   "version": "1.0.0",
+  "channel": "测试版",
   "author": "tnagtoc",
   "icon": "create.png",
   "ui_type": "schema",

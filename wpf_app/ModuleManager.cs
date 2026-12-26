@@ -839,6 +839,8 @@ namespace SimKitPanel
                 if (rm == null) continue;
                 string id = JsonHelper.GetStr(rm, "id");
                 if (!instMods.ContainsKey(id)) continue;
+                // Anything else (a test version) is only installed when the player presses the update button
+                if (JsonHelper.GetStr(rm, "channel") != "正式版") continue;
                 var lm = instMods[id] as Dictionary<string, object>;
                 string rVer = JsonHelper.GetStr(rm, "version");
                 string lVer = JsonHelper.GetStr(lm, "version", "0.0.0");

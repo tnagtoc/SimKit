@@ -2,6 +2,7 @@
   "id": "baby_care",
   "name": "更好的婴幼儿照顾",
   "version": "1.0.3",
+  "channel": "测试版",
   "author": "tnagtoc",
   "icon": "baby_care.png",
   "ui_type": "builtin_baby_care",
