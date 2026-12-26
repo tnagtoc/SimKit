@@ -2732,6 +2732,13 @@ def run_tests():
             else:
                 sys.modules[k] = v
 
+    # Calling the chickens to the scattered feed is nobody's meal; eating real food still is
+    from simkit_schedules import classify as cl32, config as cfg32
+    c32 = cl32.Classifier(cfg32.KEYWORDS)
+    for name in ('sI_AnimalObjects_Chickens_CallChickensToEat', 'si_Cowplant_Eat_And_Drain', 'generic_consume_food_smalldog'):
+        assert not any(c32.matches(name, k) for k in c32.kw), name
+    assert c32.matches('generic_consume_food', 'eat') and c32.matches('generic_food_Grab_Leftovers', 'eat')
+
     # 33. 防卡住: a Sim who has not moved, whose progress, needs and skills have not gone up for 15 game minutes is
     #     reset; needs going down does not count as change; moving, or any of those going up, starts the clock again.
     sys.path.insert(0, os.path.join(PROJ, 'modules', 'anti_stuck'))

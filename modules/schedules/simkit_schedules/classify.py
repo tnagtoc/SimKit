@@ -66,6 +66,9 @@ _COOK_PREP_HINTS = (
 
 _PET_TOKENS = frozenset({'pet', 'pets', 'dog', 'dogs', 'cat', 'cats', 'horse', 'horses', 'cow', 'chicken', 'livestock', 'trough', 'petbowl'})
 
+# Never a Sim's own meal, bath, sleep, ...: feed scattered for chickens offers "call the chickens to eat" to everyone
+_ANIMAL_OBJECT_TOKENS = frozenset({'chickens', 'cowplant', 'smalldog'})
+
 
 def tokens(name):
     return [t.lower() for t in _token_re.findall(name or '')]
@@ -428,7 +431,7 @@ class Classifier:
         result = None
         if not is_noise_interaction(name):
             toks = tokens(name)
-            if not any(_has_phrase(toks, ex) for ex in self.exclude):
+            if not (_ANIMAL_OBJECT_TOKENS & set(toks)) and not any(_has_phrase(toks, ex) for ex in self.exclude):
                 if category == 'eat':
                     if (is_quick_meal(None, name) or is_cook_prep_name(name)
                             or any(_has_phrase(toks, k) for k in self.kw.get('cook', []))
