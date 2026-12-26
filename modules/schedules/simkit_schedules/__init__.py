@@ -3,7 +3,7 @@ from simkit_core import log, registry
 
 MODULE_ID = 'schedules'
 MODULE_NAME = '模拟人日程表'
-MODULE_VERSION = '1.1.1'
+MODULE_VERSION = '1.1.2'
 
 try:
     from simkit_schedules import autonomy_block, config

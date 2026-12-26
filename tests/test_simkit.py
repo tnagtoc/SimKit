@@ -198,6 +198,7 @@ def run_tests():
 
         pushed.clear()
         game.lot_objects = lambda: [fridge]
+        r._tick_cache = {}   # the next minute
         st2 = runner.TaskState((1, 1, 10, 'eat', 'require'), 'eat', 0, 'Schedule 1', 'require')
         assert r._start_eat(fake_sim, st2, give_up=6)
         assert pushed == [(202, 'fridge_GrabLeftovers')]
@@ -2928,6 +2929,57 @@ def run_tests():
             sys.modules.pop('objects.object_enums', None)
         else:
             sys.modules['objects.object_enums'] = saved_oe33
+
+    # 33b. Looking for food: objects with nothing to eat are not gone through again every minute, food that appears is
+    #      found at once, and all Sims share one look per tick
+    from simkit_schedules import runner as rmod33
+    saved33b = {k: getattr(game, k) for k in ('lot_objects', 'object_affordances', 'inventory_objects', 'carried_objects',
+                                              'object_inventory', 'distance', 'is_spoiled', 'is_toddler')}
+    try:
+        looks = []
+        chair_affs = [make_aff('chair_Thing_%d' % i) for i in range(40)]
+        grab = make_aff('generic_food_Grab')
+        lot = [types.SimpleNamespace(id=5000 + i, affs=chair_affs) for i in range(300)]
+        fridge33 = types.SimpleNamespace(id=4999, affs=[make_aff('fridge_GrabLeftovers')],
+                                         definition=types.SimpleNamespace(name='object_fridge1x1'))
+        lot.append(fridge33)
+        game.lot_objects = lambda: list(lot)
+
+        def affs33(obj, ctx=None):
+            looks.append(obj.id)
+            return list(obj.affs)
+
+        game.object_affordances = affs33
+        game.inventory_objects = lambda sim: []
+        game.carried_objects = lambda sim: []
+        game.object_inventory = lambda obj: []
+        game.distance = lambda a, b: 1.0
+        game.is_spoiled = lambda obj: False
+        game.is_toddler = lambda info: False
+        run33 = rmod33.Runner() if hasattr(rmod33, 'Runner') else type(rmod33.RUNNER)()
+        sims33 = [types.SimpleNamespace(sim_id=i, sim_info=None) for i in range(4)]
+
+        def minute33():
+            del looks[:]
+            run33._tick_cache = {}
+            run33._tick_no += 1
+            return [[(c[0], c[4].id) for c in run33._eat_candidates(s, False)] for s in sims33]
+
+        assert minute33() == [[(2, 4999)]] * 4
+        first = len(looks)
+        assert minute33() == [[(2, 4999)]] * 4
+        assert len(looks) <= 3 and first > 300, (first, len(looks))
+        lot.append(types.SimpleNamespace(id=9000, affs=[grab], crafting_component=object()))
+        assert minute33() == [[(1, 9000), (2, 4999)]] * 4 and len(looks) <= 6
+        # An object that can offer food only later on is noticed too
+        lot[0].affs = chair_affs + [grab]
+        found = 0
+        for _ in range(2 * rmod33.NO_FOOD_RECHECK_TICKS):
+            found = found or (1, 5000) in minute33()[0]
+        assert found
+    finally:
+        for k, v in saved33b.items():
+            setattr(game, k, v)
 
     # 34. Cooking, recreation and animal care follow the same mandatory / recommended rules as the older activities
     from simkit_schedules import activities, i18n

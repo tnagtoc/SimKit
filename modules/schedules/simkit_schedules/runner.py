@@ -11,6 +11,7 @@ from simkit_schedules import activities, beds, classify, config, i18n, schedule,
 MAX_PUSH_TRIES_PER_TICK = 4
 MAX_EAT_SCAN_PER_TICK = 12
 MAX_EAT_PUSHES_PER_TICK = 4
+NO_FOOD_RECHECK_TICKS = 30     # an object that is not food (a wall lamp, a chair) is looked at again this often
 NEED_FULL = 0.8
 NEED_RESUME = 0.75
 NEED_MAX = 0.98
@@ -176,6 +177,8 @@ class Runner:
         self._by_name = {}
         self._dirty = False
         self.classifier = classify.Classifier(config.DEFAULT_CONFIG['keywords'])
+        self._no_food = {}      # object id -> tick at which to look at it for food again
+        self._eat_affs = {}     # affordance -> could it be an eat interaction
         self._order = 0
         self._tick_cache = {}
         self._notified = set()
@@ -237,6 +240,8 @@ class Runner:
         if err:
             self.errors.insert(0, err)
         self.classifier = classify.Classifier(cfg.get('keywords', {}))
+        self._no_food = {}
+        self._eat_affs = {}
         try:
             i18n.set_language(cfg.get('settings', {}).get('language', 'auto'))
         except Exception:
@@ -1157,6 +1162,46 @@ class Runner:
             return 100
         return None
 
+    def _food_objects(self):
+        """[(obj, is fridge, [affordances])] of the lot objects that may offer something to eat, looked up once per
+        tick for all Sims. Going through every affordance of every object takes long on a full lot, and a hungry Sim
+        with no food around asks every sim minute: objects with nothing to eat are remembered by id. Food, dishes
+        being made and fridges are always looked at, and so is anything new."""
+        cached = self._tick_cache.get('food_objects')
+        if cached is not None:
+            return cached
+        out = []
+        no_food = {}
+        for obj in game.lot_objects():
+            oid = getattr(obj, 'id', None)
+            always = (oid is None or getattr(obj, 'crafting_component', None) is not None
+                      or getattr(obj, 'consumable_component', None) is not None)
+            if not always:
+                until = self._no_food.get(oid)
+                if until is not None and self._tick_no < until:
+                    no_food[oid] = until
+                    continue
+            is_fr = game.is_fridge(obj)
+            affs = [aff for aff in game.object_affordances(obj, None) if self._may_be_eating(aff)]
+            if affs or is_fr:
+                out.append((obj, is_fr, affs))
+            elif not always:
+                # spread out, so they are not all looked at again in the same minute
+                no_food[oid] = self._tick_no + NO_FOOD_RECHECK_TICKS + oid % NO_FOOD_RECHECK_TICKS
+        self._no_food = no_food
+        self._tick_cache['food_objects'] = out
+        return out
+
+    def _may_be_eating(self, aff):
+        """Could this be an eat interaction for any Sim, quick meals included? The answer never changes for a class."""
+        known = self._eat_affs.get(aff)
+        if known is None:
+            name = game.affordance_name(aff)
+            known = bool(name) and (self.classifier.rank(name, 'eat') is not None or classify.is_quick_meal(aff, name)
+                                    or self.classifier.matches(name, 'quick'))
+            self._eat_affs[aff] = known
+        return known
+
     def _eat_candidates(self, sim, allow_quick):
         """Build a clean, prioritized list of (tier, spoiled_pen, rank, dist, obj, aff, single_plate):
           Tier 0: Prepared food in Sim's own inventory
@@ -1191,11 +1236,10 @@ class Runner:
 
         # Tier 1 & Tier 2 & Tier 3: Lot objects
         fridges = []
-        for obj in game.lot_objects():
-            is_fr = game.is_fridge(obj)
+        for obj, is_fr, affs in self._food_objects():
             if is_fr:
                 fridges.append(obj)
-            for aff in game.object_affordances(obj, None):
+            for aff in affs:
                 name = game.affordance_name(aff)
                 r = self._is_valid_eat_aff(sim, aff, allow_quick=allow_quick)
                 if r is None:
