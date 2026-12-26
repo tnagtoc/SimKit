@@ -2191,7 +2191,7 @@ def run_tests():
                 dv_soc.ceremony = lambda a, b: wed.append('ceremony') or 1
                 dv_soc.in_ceremony = lambda a: w.get('marrying', False)
                 dv_rel.ask_yes_no = lambda o, t, text, ok, no, cb: asked1.append((text, cb)) or True
-                st = {'devotion': 100.0}
+                st = {'devotion': 100.0, 'propose_from': 0}
                 r._maybe_propose(st, info[1], info[2], 0)
                 assert not asked1                                     # under age or family
                 w['can'], st['devotion'] = True, 99.0
@@ -2203,26 +2203,50 @@ def run_tests():
                 assert len(asked1) == 1 and asked1[0][0] == 'S1 向 S2 求婚，要答应吗？'
                 asked1[0][1](False)
                 assert not wed
-                r._maybe_propose(st, info[1], info[2], 1442)          # turned down: again a day later
+                r._maybe_propose(st, info[1], info[2], 1442 + 28 * 1440)
+                assert len(asked1) == 1 and st['refused_at'] == 1442
+                w['now'] = 1442 + 30 * 1440
+                r._maybe_propose(st, info[1], info[2], w['now'])      # turned down: again a month later
                 asked1[1][1](True)
                 assert wed == ['propose'] and said == ['S2 和 S8 离婚了。']
-                r._maybe_propose(st, info[1], info[2], 1450)          # still on their knee
+                r._maybe_propose(st, info[1], info[2], 44650)          # still on their knee
                 assert wed == ['propose']
                 w['engaged'] = True
-                r._maybe_propose(st, info[1], info[2], 1452)
+                r._maybe_propose(st, info[1], info[2], 44652)
                 assert wed == ['propose', 'ceremony']
                 w['marrying'] = True
-                r._maybe_propose(st, info[1], info[2], 1600)          # under way
+                r._maybe_propose(st, info[1], info[2], 44800)          # under way
                 assert len(wed) == 2
                 w['marrying'] = False
-                r._maybe_propose(st, info[1], info[2], 1602)          # interrupted: again
+                r._maybe_propose(st, info[1], info[2], 44802)          # interrupted: again
                 assert wed[2:] == ['ceremony'] and len(asked1) == 2
-                for t in range(1700, 2800, 100):
+                for t in range(44900, 46000, 100):
                     r._maybe_propose(st, info[1], info[2], t)
                 assert len(wed) == 6 and 'wedding' not in st          # not for ever
                 st['wedding'], w['spouse'] = {'tries': 1, 'next': 0}, 2
-                r._maybe_propose(st, info[1], info[2], 9000)
+                r._maybe_propose(st, info[1], info[2], 90000)
                 assert len(asked1) == 2 and 'wedding' not in st       # married: no more proposals
+                # A save from an earlier version: the next day, once both are free
+                w['spouse'], w['engaged'] = None, False
+                st = {'devotion': 100.0, 'setup_done': True}
+                r._maybe_propose(st, info[1], info[2], 600)
+                r._maybe_propose(st, info[1], info[2], 1438)
+                assert len(asked1) == 2
+                busy = types.SimpleNamespace(affordance=make_aff('toilet_use'), is_user_directed=False, visible=True)
+                game.sim_interactions = lambda s: [(busy, True)]
+                r._maybe_propose(st, info[1], info[2], 1440)
+                busy.affordance, busy.is_user_directed = make_aff('book_read'), True
+                r._maybe_propose(st, info[1], info[2], 1442)
+                assert len(asked1) == 2
+                busy.is_user_directed = False
+                r._maybe_propose(st, info[1], info[2], 1444)
+                assert len(asked1) == 3
+                game.sim_interactions = lambda s: []
+                st = {'devotion': 60.0, 'setup_done': True}
+                r._maybe_propose(st, info[1], info[2], 600)
+                st['devotion'] = 100.0
+                r._maybe_propose(st, info[1], info[2], 700)           # reached 100 under this version: at once
+                assert len(asked1) == 4
             finally:
                 dv._now_minutes = saved_now
                 for k, v in saved_m.items():
@@ -2293,7 +2317,12 @@ def run_tests():
             got = dv_soc._start(dv_soc.FIGHT, None, None)
             assert got is made[0] and got.test(skip_safe_tests=False)
             dv_soc._found[dv_soc.CEREMONY] = types.SimpleNamespace(is_super=True)
-            assert dv_soc.ceremony(None, None) is made[1]
+            one, two = types.SimpleNamespace(sim_id=1), types.SimpleNamespace(sim_id=2)
+            assert dv_soc.ceremony(one, two) is made[1]
+            wed_si = lambda n, a, b: types.SimpleNamespace(affordance=make_aff(n), sim=a, target=b)
+            assert dv_soc.is_quiet(wed_si('sim_HaveWedding_Field_Bride', two, one))        # both sides, no music
+            assert not dv_soc.is_quiet(wed_si('sim_HaveWedding_Field_Bride', two, types.SimpleNamespace(sim_id=3)))
+            assert not dv_soc.is_quiet(wed_si('mixer_social_Kiss', two, one))
         finally:
             dv_soc._found.clear()
             sys.modules.pop('interactions.aop')

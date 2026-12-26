@@ -16,7 +16,7 @@
 - At devotion 100 the devoted Sim proposes and the player answers; after a yes come the proposal
   and the game's own ceremony (vows, rings, kiss) on the spot, whatever their relationship or the object's other
   partners (only adults who are not family). When turned down they ask again a
-  day later. They always accept a proposal from their object of devotion (social.py).
+  month later. In a save from an earlier version with devotion already at 100 they propose the next day. They always accept a proposal from their object of devotion (social.py).
 - Each time the devoted Sim meets a rival (a partner of the object, or someone the object was intimate or had a
   child with) there is a 3% chance of a fight, and the player is asked whether to stop it. Once stopped, the devoted
   Sim never fights a rival again.
@@ -40,7 +40,8 @@ FRIENDSHIP_SHARE = 0.5
 MAX_EVENTS_KEPT = 300
 JEALOUS_MINUTES = 120        # after the last thing seen, on top of the game's jealousy moodlets
 PROPOSE_AT = 99.5            # shown as 100
-PROPOSE_AGAIN_MINUTES = 24 * 60
+PROPOSE_AGAIN_MINUTES = 24 * 60           # not answered, or the wedding did not work out
+REFUSED_MINUTES = 30 * 24 * 60            # turned down: a month
 WEDDING_AGAIN_MINUTES = 60
 WEDDING_TRIES = 6
 FIGHT_CHANCE = 0.03
@@ -81,12 +82,17 @@ def _feel(fri_rom):
 
 
 def _occupied(sim):
-    """Asleep or in the middle of something intimate."""
+    """Asleep, in the bathroom or in the middle of something intimate."""
     for si, running in game.sim_interactions(sim):
         name = game.affordance_name(getattr(si, 'affordance', None)).lower()
-        if running and ('sleep' in name or 'nap' in name or rel.is_intimate_name(name)):
+        if running and (any(w in name for w in ('sleep', 'nap', 'toilet', 'shower', 'bath')) or rel.is_intimate_name(name)):
             return True
     return False
+
+
+def _free(sim):
+    """Nothing the player told them to do is running or waiting either."""
+    return not _occupied(sim) and not any(game.is_user_directed(si) for si, _running in game.sim_interactions(sim))
 
 
 def _near(a, b):
@@ -225,6 +231,7 @@ class DevotedRunner:
         st.setdefault('events_seen', [])
         st.setdefault('urges', [])
         st['setup_done'] = True
+        st['propose_from'] = 0
         log.info('[devoted] {} is now devoted to {} (devotion {:.0f})'.format(
             game.sim_name(di), game.sim_name(oi), st['devotion']))
 
@@ -357,18 +364,23 @@ class DevotedRunner:
         if rel.spouse_id(di) == oi.sim_id:
             st.pop('wedding', None)
             return
+        ready = float(st.get('devotion', 0.0)) >= PROPOSE_AT
+        if 'propose_from' not in st:       # saved by an earlier version
+            st['propose_from'] = (now // 1440 + 1) * 1440 if ready else 0
+            if st.get('proposed_at') is not None and not rel.engaged(di, oi):
+                st['refused_at'] = st['proposed_at']      # 1.1.0 proposed on their own and was turned down
         sims = {s.sim_id: s for s in game.instanced_sims()}
         dsim, osim = sims.get(di.sim_id), sims.get(oi.sim_id)
-        if dsim is None or osim is None or _occupied(dsim) or _occupied(osim):
+        if dsim is None or osim is None or not _free(dsim) or not _free(osim):
             return
         if st.get('wedding'):
             self._wedding_step(st, di, oi, dsim, osim, now)
             return
-        if float(st.get('devotion', 0.0)) < PROPOSE_AT:
+        if not ready or now < st['propose_from']:
             return
-        last = st.get('proposed_at')
-        if last is not None and now - last < PROPOSE_AGAIN_MINUTES:
-            return
+        for key, wait in (('proposed_at', PROPOSE_AGAIN_MINUTES), ('refused_at', REFUSED_MINUTES)):
+            if st.get(key) is not None and now - st[key] < wait:
+                return
         if not rel.can_marry(di, oi):
             return
         d_name, o_name = game.sim_name(di), game.sim_name(oi)
@@ -376,6 +388,7 @@ class DevotedRunner:
         def answer(accepted):
             log.info('[devoted] {} {} the proposal of {}'.format(o_name, 'accepted' if accepted else 'refused', d_name))
             if not accepted:
+                st['refused_at'] = _now_minutes()
                 return
             for a, other, was_married in rel.leave_others(di, oi):
                 self._notify('{} 和 {} {}了。'.format(game.sim_name(a), game.sim_name(other), '离婚' if was_married else '分手'))
