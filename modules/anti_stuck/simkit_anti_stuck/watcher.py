@@ -12,17 +12,26 @@ A Sim is stuck when, for STUCK_MINUTES of game time, all of these hold:
     animations of just standing or sitting do not count.
 Needs going down, as they do over time, does not count as change.
 
-A stuck Sim is reset (as the game's resetSim cheat does), which clears everything they were doing or had queued. Right
-after that they go on with what they had not finished: a dish is picked up where it was left, anything else is started
-again on the same object. If there was nothing, it cannot be started, or they got stuck on that very thing again
-within AGAIN_MINUTES, the game's autonomy is run at once. It has to be asked: the game treats a reset like an order from
-the player and keeps the Sim standing for a while (5 game minutes in its tuning) before they do anything on their own.
+The clock counts game time, and MIN_REAL_SECONDS of real time must have passed as well: when the game runs fast, 15 game
+minutes can be a few seconds. A new order from the player starts the clock again. Sims are checked once a game minute.
+
+A stuck Sim is reset (as the game's resetSim cheat does). That clears everything they were doing or had queued, so all of
+it is noted first and put back in the same order right after: a dish is picked up where it was left, anything else is
+started again as it was. The same goes for others whom the game resets along with them. The game locks the queue until
+the reset is over, and refuses anything put in before that, so it waits for the lock to go. If they get stuck on the same
+thing again within AGAIN_MINUTES, it goes to the end so that the rest gets its turn; only something
+they came up with themselves is dropped. If there was nothing to put back, the game's autonomy is run at once. It has to be asked: the game treats a
+reset like an order from the player and keeps the Sim standing for a while (5 game minutes in its tuning) before they do
+anything on their own.
 Infants and babies are left alone: they cannot move or fill their needs by themselves.
 """
+import time
+
 from simkit_core import game, log
 
 STUCK_MINUTES = 15
 AGAIN_MINUTES = 60
+MIN_REAL_SECONDS = 12
 RISE = 1e-4
 
 
@@ -32,6 +41,9 @@ def _now_minutes():
         return float(services.time_service().sim_now.absolute_minutes())
     except Exception:
         return None
+
+
+_real_seconds = time.monotonic
 
 
 def _pos_key(sim):
@@ -172,44 +184,83 @@ def activity(sim):
 
 
 _NOT_A_TASK = ('chat', 'reaction', 'distress', 'picker', 'idle', 'becarried', 'be_carried', 'adjustment')
+_GAME_SOURCES = ('SOURCE_POSTURE_GRAPH', 'SOURCE_BODY_CANCEL_AOP', 'SOURCE_CARRY_CANCEL_AOP', 'SOURCE_VEHICLE_CANCEL_AOP',
+                 'SOURCE_SOCIAL_ADJUSTMENT', 'SOURCE_GET_COMFORTABLE', 'SOURCE_REACTION')
 
 
-def unfinished(sim):
-    """(affordance, target, dish) of what the Sim was doing or was about to do, or None. What the player asked for
-    comes first, then what is running, then what is queued."""
-    best = None
+class Task(object):
+    """One thing a Sim was doing or had queued, with what is needed to start it again."""
+    def __init__(self, si):
+        self.aff = getattr(si, 'affordance', None)
+        self.name = game.affordance_name(self.aff)
+        self.target = getattr(si, 'target', None)
+        self.dish = getattr(getattr(si, 'process', None), 'current_ico', None)
+        self.context = getattr(si, 'context', None)
+        self.params = dict(getattr(si, 'interaction_parameters', None) or {})
+        self.by_player = game.is_user_directed(si)
+        self.own_idea = game.is_autonomous(si) and not self.by_player
+        self.key = (self.name, getattr(self.target, 'id', None))
+
+
+def _is_task(si):
+    aff = getattr(si, 'affordance', None)
+    name = game.affordance_name(aff).lower()
+    if not name or not getattr(aff, 'is_super', True) or _posture_only(name):
+        return False
+    source = getattr(getattr(si, 'context', None), 'source', None)
+    if source is not None:
+        # steps the game itself adds on the way (getting up, putting down): it adds them again when needed
+        if any(source == getattr(game.InteractionContext, s, None) for s in _GAME_SOURCES):
+            return False
+    if game.is_user_directed(si):
+        return True
+    return not getattr(getattr(si, 'target', None), 'is_sim', False) and not any(w in name for w in _NOT_A_TASK)
+
+
+def tasks(sim):
+    """Everything the Sim is doing and has queued, in order."""
+    out = []
+    dishes = set()
     try:
-        for i, (si, running) in enumerate(list(game.sim_interactions(sim))):
-            aff = getattr(si, 'affordance', None)
-            name = game.affordance_name(aff).lower()
-            if not getattr(aff, 'is_super', True) or _posture_only(name) or any(w in name for w in _NOT_A_TASK):
+        for si, _running in list(game.sim_interactions(sim)):
+            if not _is_task(si):
                 continue
-            target = getattr(si, 'target', None)
-            if getattr(target, 'is_sim', False):
-                continue
-            dish = getattr(getattr(si, 'process', None), 'current_ico', None)
-            rank = (not game.is_user_directed(si), dish is None, not running, i)
-            if best is None or rank < best[0]:
-                best = (rank, (aff, target, dish))
+            task = Task(si)
+            if task.dish is not None:
+                if id(task.dish) in dishes:
+                    continue     # the steps of one dish are one thing
+                dishes.add(id(task.dish))
+            out.append(task)
     except Exception:
-        game.warn_once('anti_stuck_unfinished', '[anti_stuck] could not read what a Sim was doing')
-    return best[1] if best else None
+        game.warn_once('anti_stuck_tasks', '[anti_stuck] could not read what a Sim was doing')
+    return out
 
 
-def _task_key(task):
-    return (game.affordance_name(task[0]), getattr(task[1], 'id', None)) if task else None
+def _start(sim, task, aff, target, params):
+    """Put it at the end of the queue, from the same source (player, schedule, autonomy) as before."""
+    try:
+        context = task.context.clone_for_sim(sim, insert_strategy=game.QueueInsertStrategy.LAST, must_run_next=False,
+                                             continuation_id=None, group_id=None)
+        res = sim.push_super_affordance(aff, target, context, **params)
+        if game._exec_succeeded(res):
+            return True
+    except Exception:
+        game.warn_once(('anti_stuck_start', task.name), '[anti_stuck] could not queue {} as it was'.format(task.name))
+    return game.push(sim, aff, target)
 
 
-def _go_on_with(sim, task):
-    """Start the unfinished task again. Returns the name of what was started, or None."""
-    aff, target, dish = task
-    if dish is not None:
+def _put_back(sim, task):
+    if task.dish is not None:
         context = game.make_context(sim)
-        for a in game.object_affordances(dish, context):
-            if 'resume' in game.affordance_name(a).lower() and game.push(sim, a, dish):
-                return game.affordance_name(a)
-        return None
-    return game.affordance_name(aff) if game.push(sim, aff, target) else None
+        for a in game.object_affordances(task.dish, context):
+            if 'resume' in game.affordance_name(a).lower() and _start(sim, task, a, task.dish, {}):
+                return True
+        return False
+    return _start(sim, task, task.aff, task.target, task.params)
+
+
+def _still_resetting(sim):
+    return not getattr(sim, 'is_simulating', True) or bool(getattr(getattr(sim, 'queue', None), 'locked', False))
 
 
 def _went_on(before, now):
@@ -227,62 +278,79 @@ def _went_up(before, now):
 
 class Watcher(object):
     def __init__(self):
-        self.after = {}  # sim_id -> what to go on with once the reset is done (None: nothing)
-        self.last = {}   # sim_id -> (key of the task they were last stuck on, game minute)
-        self.seen = {}   # sim_id -> {'since': game minute, 'pos': position key, 'vals': last readings, 'acts': last activity}
+        self.clear()
 
     def clear(self):
-        self.seen = {}
-        self.after = {}
-        self.last = {}
+        self.after = {}    # sim_id -> the tasks to put back once the reset is done
+        self.last = {}     # sim_id -> (key of the task they were last stuck on, game minute)
+        self.seen = {}     # sim_id -> {'since', 'real', 'pos', 'vals', 'acts', 'orders'}
+        self.minute = None   # game minute of the last check
+        self.clock = None    # game time and real time of the last tick
+        self.real = 0.0      # real seconds during which the game clock moved
 
     def tick(self):
         now = _now_minutes()
         if now is None:
             return
-        alive = set()
+        real = _real_seconds()
+        if self.clock is not None and now != self.clock[0]:
+            self.real += min(max(real - self.clock[1], 0.0), 5.0)
+        self.clock = (now, real)
+        check = self.minute != int(now)
+        if not check and not self.after:
+            return
+        self.minute = int(now)
+        sims = {}
         for sim in list(game.instanced_sims()):
             info = getattr(sim, 'sim_info', None)
             sid = getattr(sim, 'sim_id', None)
             if info is None or sid is None or _too_young(info):
                 continue
-            alive.add(sid)
+            sims[sid] = sim
+        for sid, sim in sims.items():
             try:
-                self._check(sim, sid, now)
+                if sid in self.after:
+                    if _still_resetting(sim):
+                        continue
+                    self._go_on(sim, self.after.pop(sid))
+                    self.seen.pop(sid, None)
+                if check:
+                    self._check(sim, sid, now, sims)
             except Exception:
                 game.warn_once('anti_stuck_check', '[anti_stuck] could not check a Sim')
-        for sid in list(self.seen):
-            if sid not in alive:
-                del self.seen[sid]
-                self.after.pop(sid, None)
-                self.last.pop(sid, None)
+        for known in (self.seen, self.after, self.last):
+            for sid in list(known):
+                if sid not in sims:
+                    del known[sid]
 
-    def _check(self, sim, sid, now):
-        if sid in self.after:
-            if not getattr(sim, 'is_simulating', True):
-                return   # the reset is still going on
-            self._go_on(sim, self.after.pop(sid))
+    def _check(self, sim, sid, now, sims):
         pos = _pos_key(sim)
         vals = readings(sim)
         acts = activity(sim)
+        todo = tasks(sim)
+        orders = set(t.key for t in todo if t.by_player)
         rec = self.seen.get(sid)
         if (rec is None or now < rec['since'] or pos != rec['pos'] or _went_up(rec['vals'], vals)
-                or _went_on(rec['acts'], acts)):
-            self.seen[sid] = {'since': now, 'pos': pos, 'vals': vals, 'acts': acts}
+                or _went_on(rec['acts'], acts) or orders - rec['orders']):
+            self.seen[sid] = {'since': now, 'real': self.real, 'pos': pos, 'vals': vals, 'acts': acts, 'orders': orders}
             return
         rec['vals'] = vals
         rec['acts'].update(acts)
-        if now - rec['since'] < STUCK_MINUTES:
+        if now - rec['since'] < STUCK_MINUTES or self.real - rec['real'] < MIN_REAL_SECONDS:
             return
-        task = unfinished(sim)
-        key = _task_key(task)
-        old_key, when = self.last.get(sid, (None, now))
-        if key is not None and old_key == key and now - when < AGAIN_MINUTES:
-            task = None
+        others = {oid: tasks(o) for oid, o in sims.items() if oid != sid and oid not in self.after}
         if self._reset(sim):
-            self.last[sid] = (key, now)
-            self.after[sid] = task
-        self.seen[sid] = {'since': now, 'pos': _pos_key(sim), 'vals': readings(sim), 'acts': activity(sim)}
+            if todo:
+                first = todo[0]
+                old_key, when = self.last.get(sid, (None, now))
+                self.last[sid] = (first.key, now)
+                if old_key == first.key and now - when < AGAIN_MINUTES:
+                    todo = todo[1:] + ([] if first.own_idea else [first])
+            self.after[sid] = todo
+            for oid, others_todo in others.items():
+                if _still_resetting(sims[oid]):
+                    self.after[oid] = others_todo
+        self.seen.pop(sid, None)
 
     def _reset(self, sim):
         doing = []
@@ -300,12 +368,18 @@ class Watcher(object):
             log.error('[anti_stuck] could not reset {}'.format(game.sim_name(getattr(sim, 'sim_info', None))))
             return False
 
-    def _go_on(self, sim, task):
-        if unfinished(sim) is not None:
-            return   # the schedule or the game has already given them something
-        started = _go_on_with(sim, task) if task is not None else None
-        if started:
-            log.info('[anti_stuck] {} goes on with {}'.format(game.sim_name(sim.sim_info), started))
+    def _go_on(self, sim, todo):
+        have = set(t.key for t in tasks(sim))   # the schedule or the game may already have given them some of it
+        done, failed = [], []
+        for task in todo:
+            if task.key not in have:
+                (done if _put_back(sim, task) else failed).append(task.name)
+        who = game.sim_name(sim.sim_info)
+        if done:
+            log.info('[anti_stuck] {} goes on with {}'.format(who, ', '.join(done)))
+        if failed:
+            log.info('[anti_stuck] {} could not go on with {}'.format(who, ', '.join(failed)))
+        if done or have:
             return
         try:
             sim.run_full_autonomy_next_ping()

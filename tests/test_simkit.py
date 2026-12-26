@@ -54,6 +54,7 @@ def _install_game_stubs():
             self.source = source
 
     class QueueInsertStrategy:
+        LAST = 'last'
         NEXT = 1
 
     m_ctx.InteractionContext = InteractionContext
@@ -2746,6 +2747,9 @@ def run_tests():
     try:
         clock33 = [0.0]
         aw._now_minutes = lambda: clock33[0]
+        real33 = [0.0]
+        o_real33 = aw._real_seconds
+        aw._real_seconds = lambda: real33[0]
         m_oe = types.ModuleType('objects.object_enums')
         m_oe.ResetReason = types.SimpleNamespace(RESET_EXPECTED='expected')
         sys.modules['objects.object_enums'] = m_oe
@@ -2775,9 +2779,11 @@ def run_tests():
         game.instanced_sims = lambda: [sim33]
         game.sim_interactions = lambda sim: [(cook_si, True)]
         w = aw.Watcher()
+        pace33 = [1.0]     # real seconds per game minute
 
         def step(minutes):
             clock33[0] += minutes
+            real33[0] += minutes * pace33[0]
             w.tick()
 
         step(0)
@@ -2855,51 +2861,164 @@ def run_tests():
         assert resets == ['expected'], resets
         sim33.queue = types.SimpleNamespace(running=None)
         game.sim_interactions = lambda sim: [(cook_si, True)]
-        # After the reset they go on with what was not finished; autonomy is run at once if that is not possible, or if
-        # they get stuck on the same thing again soon after
+        # Everything they were doing and had queued is put back in order once the queue is open again
         saved_push33 = {k: getattr(game, k) for k in ('push', 'object_affordances', 'make_context')}
         try:
-            pushed33, pings = [], []
-            can_push = [True]
+            pushed33, pings, refuse = [], [], set()
+
+            class Ctx33:
+                def __init__(self, source):
+                    self.source = source
+
+                def clone_for_sim(self, sim, **kw):
+                    assert kw['insert_strategy'] == game.QueueInsertStrategy.LAST
+                    return self
+
+            PIE = game.InteractionContext.SOURCE_PIE_MENU
+
+            def si33(name, target=None, source=PIE, user=True, **kw):
+                return types.SimpleNamespace(affordance=make_aff(name), target=target, context=Ctx33(source),
+                                             is_user_directed=user, **kw)
+
+            def push_super33(aff, target, context, **params):
+                assert not sim33.queue.locked
+                if aff.__name__ in refuse:
+                    return None
+                pushed33.append((aff.__name__, target, context.source, params))
+                return True
+
+            sim33.push_super_affordance = push_super33
             game.make_context = lambda sim, *a: None
-            game.push = lambda sim, aff, target: can_push[0] and (pushed33.append((aff.__name__, target)) or True)
+            game.push = lambda sim, aff, target: False
             sim33.run_full_autonomy_next_ping = lambda: pings.append(1)
             now33 = [[]]
             sim33.is_simulating = True
-            sim33.reset = lambda reason, source, cause: (resets.append(reason), now33.__setitem__(0, []))
-            game.sim_interactions = lambda sim: list(now33[0])
-            stuck33 = [(stand_si, True), (eat_si, True)]
+            sim33.queue = types.SimpleNamespace(running=None, locked=False)
+
+            def reset33(reason, source, cause):
+                resets.append(reason)
+                now33[0] = []
+                sim33.queue.locked = True
+
+            def names33():
+                return [p[0] for p in pushed33]
+
+            sim33.reset = reset33
+            game.sim_interactions = lambda sim: list(now33[0]) if sim is sim33 else []
+            bed, toilet = types.SimpleNamespace(id=1), types.SimpleNamespace(id=2)
+            bed_si, toilet_si = si33('bed_sleep', bed), si33('toilet-use-sitting', toilet, picked=1)
+            toilet_si.interaction_parameters = {'picked': 1}
+            idle_si = si33('stand_Passive', user=False, source='autonomy')
+            own_si = si33('computer_Browse', source='autonomy', user=False)
+            stuck33 = [(stand_si, True), (idle_si, False), (bed_si, False), (toilet_si, False), (own_si, False)]
             now33[0] = list(stuck33)
             fresh()
             quiet(15)
-            assert resets == ['expected'] and pushed33 == [] and pings == []
-            sim33.is_simulating = False
+            assert resets == ['expected'] and pushed33 == []
             step(0)
-            assert pushed33 == []           # not while the reset is still going on
-            sim33.is_simulating = True
+            assert pushed33 == []           # the queue is still locked, though the Sim is simulating again
+            sim33.queue.locked = False
             step(0)
-            assert pushed33 == [('generic_consume_food', plate)] and pings == [], (pushed33, pings)
-            now33[0] = list(stuck33)        # stuck on the same meal again: something else
-            quiet(17)
-            assert len(resets) == 2 and len(pushed33) == 1 and pings == [1], (resets, pushed33, pings)
-            now33[0] = [(stand_si, True)]   # had nothing to do
-            fresh()
+            assert names33() == ['bed_sleep', 'toilet-use-sitting', 'computer_Browse'] and pings == [], pushed33
+            assert pushed33[1][3] == {'picked': 1} and pushed33[2][2] == 'autonomy'
+            # Stuck on the same order again: nothing is lost, it goes last
+            now33[0] = list(stuck33)
             quiet(16)
-            assert len(pushed33) == 1 and pings == [1, 1]
-            can_push[0] = False             # the meal cannot be started again
+            assert len(resets) == 2
+            sim33.queue.locked = False
+            del pushed33[:]
+            step(0)
+            assert names33() == ['toilet-use-sitting', 'computer_Browse', 'bed_sleep'], pushed33
+            # Only an idea of their own is dropped when it gets them stuck twice; work or school is kept
+            for src, kept in ((game.InteractionContext.SOURCE_AUTONOMY, []),
+                              (game.InteractionContext.SOURCE_SCRIPT, ['si_Career'])):
+                fresh()
+                for _ in range(2):
+                    now33[0] = [(si33('si_Career', source=src, user=False), False)]
+                    del pushed33[:]
+                    quiet(16)
+                    sim33.queue.locked = False
+                    step(0)
+                assert names33() == kept, (src, pushed33)
+            del pings[:]
+            # Something that cannot be started does not take the rest with it
+            refuse.add('bed_sleep')
             now33[0] = list(stuck33)
             fresh()
-            quiet(16)
-            assert len(pushed33) == 1 and pings == [1, 1, 1]
-            can_push[0] = True              # a dish is picked up where it was left, not started anew
-            dish33 = types.SimpleNamespace(id=99, statistic_tracker=None, commodity_tracker=None)
-            proc33.current_ico = dish33
-            game.object_affordances = lambda obj, ctx: [make_aff('generic_food_Grab'), make_aff('crafting_resume')]
-            now33[0] = [(stand_si, True), (phase_si, True)]
+            del pushed33[:]
+            quiet(15)
+            sim33.queue.locked = False
+            step(0)
+            assert names33() == ['toilet-use-sitting', 'computer_Browse'] and pings == [], pushed33
+            refuse.clear()
+            # Had nothing to do: autonomy at once
+            now33[0] = [(stand_si, True), (idle_si, False)]
             fresh()
-            quiet(16)
-            assert pushed33[-1] == ('crafting_resume', dish33), pushed33
+            quiet(15)
+            sim33.queue.locked = False
+            step(0)
+            assert pings == [1] and len(pushed33) == 2
+            # A new order from the player starts the clock again
+            now33[0] = [(stand_si, True)]
+            fresh()
+            quiet(14)
+            now33[0] = [(stand_si, True), (bed_si, False)]
+            quiet(14)
+            assert resets == [], resets
+            quiet(2)
+            assert resets == ['expected'], resets
+            sim33.queue.locked = False
+            # Time running fast: 15 game minutes in a few seconds is not being stuck
+            pace33[0] = 0.2
+            now33[0] = [(stand_si, True), (bed_si, False)]
+            fresh()
+            quiet(40)
+            assert resets == [], resets
+            quiet(25)
+            assert resets == ['expected'], resets
+            sim33.queue.locked = False
+            pace33[0] = 1.0
+            # Someone the game resets along with them gets their things back too
+            sim33b = types.SimpleNamespace(sim_id=3302, sim_info=types.SimpleNamespace(sim_id=3302, first_name='T',
+                                           last_name='K', age=None), level=0, is_simulating=True,
+                                           queue=types.SimpleNamespace(running=None, locked=False),
+                                           position=types.SimpleNamespace(x=1.0, z=1.0))
+            other33 = []
+            sim33b.push_super_affordance = lambda aff, target, ctx, **k: other33.append(aff.__name__) or True
+            theirs = [[(toilet_si, False)]]
+            game.sim_interactions = lambda sim: list(now33[0]) if sim is sim33 else list(theirs[0])
+            game.instanced_sims = lambda: [sim33, sim33b]
+
+            def reset_both(reason, source, cause):
+                reset33(reason, source, cause)
+                theirs[0] = []
+                sim33b.queue.locked = True
+
+            sim33.reset = reset_both
+            now33[0] = [(stand_si, True), (bed_si, False)]
+            fresh()
+            for i in range(15):
+                sim33b.position = types.SimpleNamespace(x=float(i), z=1.0)
+                step(1)
+            sim33.queue.locked = sim33b.queue.locked = False
+            step(0)
+            assert resets == ['expected'] and other33 == ['toilet-use-sitting'], (resets, other33)
+            game.instanced_sims = lambda: [sim33]
+            sim33.reset = reset33
+            # A dish is picked up where it was left, not started anew
+            dish33 = types.SimpleNamespace(id=99, statistic_tracker=None, commodity_tracker=None)
+            game.object_affordances = lambda obj, ctx: [make_aff('generic_food_Grab'), make_aff('crafting_resume')]
+            craft = types.SimpleNamespace(phase_index=1, _current_turn=0, get_progress=lambda: 0, current_ico=dish33)
+            now33[0] = [(stand_si, True), (si33('counter_MakeFood', process=craft), True),
+                        (si33('stove_MakeFood', process=craft), False)]
+            fresh()
+            del pushed33[:]
+            quiet(15)
+            sim33.queue.locked = False
+            step(0)
+            assert [p[:2] for p in pushed33] == [('crafting_resume', dish33)], pushed33
             sim33.reset = lambda reason, source, cause: resets.append(reason)
+            sim33.queue = types.SimpleNamespace(running=None)
             game.sim_interactions = lambda sim: [(cook_si, True)]
         finally:
             for k, v in saved_push33.items():
@@ -2923,6 +3042,7 @@ def run_tests():
                 sys.modules[k] = v
     finally:
         aw._now_minutes = o_now33
+        aw._real_seconds = o_real33
         for k, v in saved33.items():
             setattr(game, k, v)
         if saved_oe33 is None:
