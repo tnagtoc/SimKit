@@ -34,14 +34,15 @@ def pick(title, text, rows, on_pick, sim_info, many=False):
         client.active_sim,
         title=lambda *a, **k: _text(title),
         text=lambda *a, **k: _text(text),
-        min_selectable=1,
+        # The game's window does not count some rows with a CAS picture, and keeps its tick greyed out below the minimum
+        min_selectable=0 if many else 1,
         max_selectable=len(rows) if many else 1,
         picker_type=UiObjectPicker.UiObjectPickerObjectPickerType.OBJECT,
     )
     by_part = {}
-    for n, (tag, name, desc, part, genders) in enumerate(rows):
+    for n, (tag, name, desc, part, genders) in enumerate(rows, 1):
         extra = {}
-        if part:
+        if part and part not in by_part:     # two files with the same part: only one can answer with it
             by_part[part] = tag
             gender = int(sim_info.gender)
             if genders and not genders & gender:
@@ -55,10 +56,14 @@ def pick(title, text, rows, on_pick, sim_info, many=False):
             return
         tags = list(d.get_result_tags())
         # Rows with a CAS picture may be answered with the part instead of the row, as in the game's own tattoo window
-        for part in d.get_result_definitions_and_counts()[0] or ():
+        parts = list(d.get_result_definitions_and_counts()[0] or ())
+        for part in parts:
             tag = by_part.get(part)
             if tag is not None and tag not in tags:
                 tags.append(tag)
+        if many:
+            log.info('[cc_manager] picked rows {}, parts {} -> {} file(s)'.format(
+                list(d.picked_results)[:20], parts[:20], len(tags)))
         if tags:
             on_pick(tags if many else tags[0])
 

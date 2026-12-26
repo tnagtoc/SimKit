@@ -3996,6 +3996,65 @@ def run_tests():
                 if m is not None:
                     sys.modules[n] = m
     cc_button_36()
+
+    # Choosing files: the window's tick never waits for its own count, and two files with the same part stay apart
+    def cc_pick_36():
+        import importlib
+        sys.modules.pop('simkit_cc_manager.menu', None)
+        ccmenu = importlib.import_module('simkit_cc_manager.menu')
+        shown = []
+
+        class Dialog:
+            UiObjectPickerObjectPickerType = types.SimpleNamespace(OBJECT=1)
+
+            @classmethod
+            def TunableFactory(cls):
+                return types.SimpleNamespace(default=lambda sim, **k: cls(k))
+
+            def __init__(self, k):
+                self.k, self.rows, self.accepted, self.picked_results, self.parts = k, [], True, [], []
+                shown.append(self)
+
+            add_row = lambda self, row: self.rows.append(row)
+            add_listener = lambda self, fn: setattr(self, 'fn', fn)
+            show_dialog = lambda self: None
+            get_result_tags = lambda self: [r.tag for r in self.rows if r.option_id in self.picked_results]
+            get_result_definitions_and_counts = lambda self: (self.parts, [])
+
+        fake = types.ModuleType('ui.ui_dialog_picker')
+        fake.UiObjectPicker, fake.ObjectPickerRow = Dialog, lambda **k: types.SimpleNamespace(**k)
+        sv, had, text = sys.modules['services'], {n: sys.modules.get(n) for n in ('ui', 'ui.ui_dialog_picker')}, ccmenu._text
+        had_cm = getattr(sv, 'client_manager', None)
+        sys.modules['ui'], sys.modules['ui.ui_dialog_picker'] = types.ModuleType('ui'), fake
+        sv.client_manager = lambda: types.SimpleNamespace(get_first_client=lambda: types.SimpleNamespace(active_sim='A'))
+        ccmenu._text = lambda t: t
+        try:
+            info, got = types.SimpleNamespace(gender=0x1000, id=5), []
+            rows = [('a.package', 'a', '', 77, 0), ('b.package', 'b', '', 77, 0), ('c.package', 'c', '', None, 0)]
+            ccmenu.pick('t', '', rows, got.append, info, many=True)
+            d = shown[-1]
+            assert d.k['min_selectable'] == 0 and d.k['max_selectable'] == 3
+            for picked, parts, want in (([1], [], ['a.package']), ([], [77], ['a.package']), ([1], [77], ['a.package']),
+                                        ([2], [], ['b.package']), ([3], [], ['c.package']), ([1, 3], [], ['a.package', 'c.package'])):
+                d.picked_results, d.parts = picked, parts
+                d.fn(d)
+                assert got.pop() == want and not got, (picked, parts)
+            d.picked_results, d.parts = [], []
+            d.fn(d)                                     # nothing ticked: nothing happens
+            assert got == []
+            ccmenu.pick('t', '', rows, got.append, info)
+            assert shown[-1].k['min_selectable'] == 1 and shown[-1].k['max_selectable'] == 1
+        finally:
+            ccmenu._text = text
+            if had_cm is None:
+                del sv.client_manager
+            else:
+                sv.client_manager = had_cm
+            for n, m in had.items():
+                sys.modules.pop(n, None)
+                if m is not None:
+                    sys.modules[n] = m
+    cc_pick_36()
     # The click option's package holds the interaction the script looks for
     with open(os.path.join(PROJ, 'modules', 'cc_manager', 'SimKit_CCManager.package'), 'rb') as f:
         idx36 = ccpkg.read_index(f)
