@@ -2811,6 +2811,98 @@ def run_tests():
         for _ in range(14):
             step(1)
         assert resets == ['expected']
+        # Cooking (the step moves on), eating (the food gets less) and new actions of what they do are not being stuck
+        def quiet(n):
+            for _ in range(n):
+                step(1)
+
+        def fresh():
+            w.clear()
+            del resets[:]
+            step(0)
+
+        proc33 = types.SimpleNamespace(phase_index=1, _current_turn=0, get_progress=lambda: 0)
+        phase_si = types.SimpleNamespace(affordance=make_aff('counter_MakeFood_Staging_Basic'), target=None, process=proc33)
+        food_left = Stat33('commodity_Object_Consumable', 100.0)
+        plate = types.SimpleNamespace(id=88, statistic_tracker=None, commodity_tracker=[food_left])
+        eat_si = types.SimpleNamespace(affordance=make_aff('generic_consume_food'), target=plate)
+        stand_si = types.SimpleNamespace(affordance=make_aff('sim-stand'), target=None)
+
+        def mixer33(mid, sup):
+            return types.SimpleNamespace(id=mid, is_super=False, super_interaction=sup)
+
+        for si, go_on in ((phase_si, lambda i: setattr(proc33, '_current_turn', i)),
+                          (eat_si, lambda i: setattr(food_left, 'value', 100.0 - i)),
+                          (eat_si, lambda i: setattr(sim33, 'queue', types.SimpleNamespace(running=mixer33(i, eat_si))))):
+            game.sim_interactions = lambda sim, si=si: [(si, True)]
+            sim33.queue = types.SimpleNamespace(running=None)
+            fresh()
+            for i in range(1, 5):
+                quiet(13)
+                go_on(i)
+                step(1)
+            assert resets == [], resets
+            # and with nothing going on any more they are still found
+            quiet(15)
+            assert resets == ['expected'], resets
+        # Idle animations of just standing do not hide a stuck Sim
+        game.sim_interactions = lambda sim: [(stand_si, True)]
+        fresh()
+        for i in range(100, 115):
+            sim33.queue = types.SimpleNamespace(running=mixer33(i, stand_si))
+            step(1)
+        assert resets == ['expected'], resets
+        sim33.queue = types.SimpleNamespace(running=None)
+        game.sim_interactions = lambda sim: [(cook_si, True)]
+        # After the reset they go on with what was not finished; autonomy is run at once if that is not possible, or if
+        # they get stuck on the same thing again soon after
+        saved_push33 = {k: getattr(game, k) for k in ('push', 'object_affordances', 'make_context')}
+        try:
+            pushed33, pings = [], []
+            can_push = [True]
+            game.make_context = lambda sim, *a: None
+            game.push = lambda sim, aff, target: can_push[0] and (pushed33.append((aff.__name__, target)) or True)
+            sim33.run_full_autonomy_next_ping = lambda: pings.append(1)
+            now33 = [[]]
+            sim33.is_simulating = True
+            sim33.reset = lambda reason, source, cause: (resets.append(reason), now33.__setitem__(0, []))
+            game.sim_interactions = lambda sim: list(now33[0])
+            stuck33 = [(stand_si, True), (eat_si, True)]
+            now33[0] = list(stuck33)
+            fresh()
+            quiet(15)
+            assert resets == ['expected'] and pushed33 == [] and pings == []
+            sim33.is_simulating = False
+            step(0)
+            assert pushed33 == []           # not while the reset is still going on
+            sim33.is_simulating = True
+            step(0)
+            assert pushed33 == [('generic_consume_food', plate)] and pings == [], (pushed33, pings)
+            now33[0] = list(stuck33)        # stuck on the same meal again: something else
+            quiet(17)
+            assert len(resets) == 2 and len(pushed33) == 1 and pings == [1], (resets, pushed33, pings)
+            now33[0] = [(stand_si, True)]   # had nothing to do
+            fresh()
+            quiet(16)
+            assert len(pushed33) == 1 and pings == [1, 1]
+            can_push[0] = False             # the meal cannot be started again
+            now33[0] = list(stuck33)
+            fresh()
+            quiet(16)
+            assert len(pushed33) == 1 and pings == [1, 1, 1]
+            can_push[0] = True              # a dish is picked up where it was left, not started anew
+            dish33 = types.SimpleNamespace(id=99, statistic_tracker=None, commodity_tracker=None)
+            proc33.current_ico = dish33
+            game.object_affordances = lambda obj, ctx: [make_aff('generic_food_Grab'), make_aff('crafting_resume')]
+            now33[0] = [(stand_si, True), (phase_si, True)]
+            fresh()
+            quiet(16)
+            assert pushed33[-1] == ('crafting_resume', dish33), pushed33
+            sim33.reset = lambda reason, source, cause: resets.append(reason)
+            game.sim_interactions = lambda sim: [(cook_si, True)]
+        finally:
+            for k, v in saved_push33.items():
+                setattr(game, k, v)
         # Babies are left alone
         saved_sit33 = {k: sys.modules.get(k) for k in ('sims', 'sims.sim_info_types')}
         m_sit = types.ModuleType('sims.sim_info_types')

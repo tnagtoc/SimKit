@@ -3,7 +3,7 @@ from simkit_core import log, registry
 
 MODULE_ID = 'anti_stuck'
 MODULE_NAME = '防卡住'
-MODULE_VERSION = '1.0.1'
+MODULE_VERSION = '1.0.2'
 
 try:
     from simkit_anti_stuck import watcher
