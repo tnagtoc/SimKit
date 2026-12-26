@@ -1,12 +1,11 @@
-"""Starting the two social interactions a devoted Sim begins on their own (proposing, fighting), and making them
-always say yes when the object of devotion proposes."""
+"""Starting a fight between a devoted Sim and a rival, and making the devoted Sim always say yes when their object
+of devotion proposes."""
 import services
 
 from simkit_core import game, log
 from simkit_core.injector import inject_method
 from simkit_devoted import rel
 
-PROPOSE = (26139, 'mixer_social_Propose_targeted_romance_relationship')
 FIGHT = (26138, 'mixer_social_Fight_targeted_mean')
 CHAT = (13998, 'sim_Chat')     # the conversation a social interaction runs in
 
@@ -32,8 +31,8 @@ def _interaction(which):
     return out
 
 
-def _start(which, sim, target, always):
-    """Queue a social interaction from sim to target. always=True: the game's own conditions for it are skipped.
+def _start(which, sim, target):
+    """Queue a social interaction from sim to target, without the game's own conditions for it.
     Returns the queued interaction, or None."""
     mixer, chat = _interaction(which), _interaction(CHAT)
     if mixer is None or chat is None:
@@ -44,24 +43,17 @@ def _start(which, sim, target, always):
         from interactions.context import InteractionContext
         context = game.make_context(sim, InteractionContext.SOURCE_SCRIPT)
         aop = AffordanceObjectPair(mixer, target, chat, None, push_super_on_prepare=True)
-        if not always and not aop.test(context):
-            return None
         made = aop.interaction_factory(context)
         if not made:
             return None
         inter = made.interaction
-        if always:
-            inter.test = lambda *a, **k: TestResult(True)     # tested again when its turn in the queue comes
+        inter.test = lambda *a, **k: TestResult(True)     # tested again when its turn in the queue comes
         if not AffordanceObjectPair.execute_interaction(inter):
             return None
         return inter
     except Exception:
         log.error('[devoted] could not start ' + which[1])
         return None
-
-
-def propose(sim, target):
-    return _start(PROPOSE, sim, target, always=False)
 
 
 def can_fight(info_a, info_b):
@@ -79,7 +71,7 @@ def can_fight(info_a, info_b):
 def fight(sim, target):
     if not can_fight(sim.sim_info, target.sim_info):
         return None
-    return _start(FIGHT, sim, target, always=True)
+    return _start(FIGHT, sim, target)
 
 
 def stop_fight(inter):

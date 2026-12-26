@@ -173,6 +173,36 @@ def end_romance(info_a, info_b, reset):
     return was_married
 
 
+def can_marry(info_a, info_b):
+    """Both adults and not family. Nothing else is asked."""
+    try:
+        from sims.sim_info_types import Age
+        grown = (Age.YOUNGADULT, Age.ADULT, Age.ELDER)
+        return info_a.age in grown and info_b.age in grown and bool(info_a.incest_prevention_test(info_b))
+    except Exception:
+        game.warn_once('dv_can_marry', '[devoted] could not check whether two Sims can marry')
+        return False
+
+
+def marry(info_a, info_b):
+    """Marry the two at once. A Sim has one spouse, so a marriage or engagement of either to someone else ends first
+    (relationship values stay). Returns (married, [(sim info, partner info, was married)] that ended)."""
+    ended = []
+    try:
+        from relationships.global_relationship_tuning import RelationshipGlobalTuning as G
+        for a, b in ((info_a, info_b), (info_b, info_a)):
+            for pid in romantic_partner_ids(a) - {b.sim_id}:
+                if pid != spouse_id(a) and not a.relationship_tracker.has_bit(pid, G.ENGAGEMENT_RELATIONSHIP_BIT):
+                    continue
+                other = sim_info(pid)
+                if other is not None:
+                    ended.append((a, other, end_romance(a, other, reset=False)))
+        info_a.relationship_tracker.add_relationship_bit(info_b.sim_id, G.MARRIAGE_RELATIONSHIP_BIT)
+    except Exception:
+        log.error('[devoted] marriage failed')
+    return spouse_id(info_a) == info_b.sim_id, ended
+
+
 def find_buff(word_sets):
     """First game buff whose tuning name holds every word of one of the word sets (shortest name wins)."""
     key = tuple(tuple(w) for w in word_sets)

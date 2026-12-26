@@ -13,8 +13,9 @@
   the active household; anyone else decides by chance, weighted by their own feelings.
 - While the devoted Sim is jealous, romance between the two does not fall (the game, and WickedWhims, take a lot of
   it away every time cheating is seen, down to zero).
-- At devotion 100 the devoted Sim proposes, under the game's own conditions for proposing; when turned down they try
-  again a day later. They always accept a proposal from their object of devotion (social.py).
+- At devotion 100 the devoted Sim proposes and the player answers; yes marries them at once, whatever their
+  relationship or the object's other partners (only adults who are not family). When turned down they ask again a
+  day later. They always accept a proposal from their object of devotion (social.py).
 - Each time the devoted Sim meets a rival (a partner of the object, or someone the object was intimate or had a
   child with) there is a 3% chance of a fight, and the player is asked whether to stop it. Once stopped, the devoted
   Sim never fights a rival again.
@@ -355,13 +356,22 @@ class DevotedRunner:
         last = st.get('proposed_at')
         if last is not None and now - last < PROPOSE_AGAIN_MINUTES:
             return
-        sims = {s.sim_id: s for s in game.instanced_sims()}
-        dsim, osim = sims.get(di.sim_id), sims.get(oi.sim_id)
-        if dsim is None or osim is None or _occupied(dsim) or _occupied(osim):
+        if rel.spouse_id(di) == oi.sim_id or not rel.can_marry(di, oi):
             return
-        if social.propose(dsim, osim) is not None:
+        d_name, o_name = game.sim_name(di), game.sim_name(oi)
+
+        def answer(accepted):
+            log.info('[devoted] {} {} the proposal of {}'.format(o_name, 'accepted' if accepted else 'refused', d_name))
+            if not accepted:
+                return
+            married, ended = rel.marry(di, oi)
+            for a, other, was_married in ended:
+                self._notify('{} 和 {} {}了。'.format(game.sim_name(a), game.sim_name(other), '离婚' if was_married else '分手'))
+            if married:
+                self._notify('{} 和 {} 结婚了。'.format(d_name, o_name))
+
+        if rel.ask_yes_no(di, '忠诚伴侣', '{} 向 {} 求婚，要答应吗？'.format(d_name, o_name), '答应', '拒绝', answer):
             st['proposed_at'] = now
-            log.info('[devoted] {} proposes to {}'.format(game.sim_name(di), game.sim_name(oi)))
 
     # ---- meeting a rival ----
     def _rivals(self, st, di, oi):
