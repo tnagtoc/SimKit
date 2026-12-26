@@ -1,12 +1,12 @@
 {
-  "suite_version": "1.4.9",
+  "suite_version": "1.4.10",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
-    "version": "1.4.4",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/SimKit_Panel.exe",
-    "sha256": "d5dab789587b2a887e4aa2050be8dc672f2563a26867c8a834147c2b52b6ad6d",
-    "size": 782848,
-    "changelog": "v1.4.4：模块中心的正式版和测试版改为并排显示；已安装的版本旁显示正式版或测试版标签。\nv1.4.3：模块中心分开显示最新正式版和最新测试版，可以分别更新；自动更新只更新正式版。\nv1.4.2：模块设置页可以显示准备移除的文件并逐条取消，也可以在游戏中打开模块的窗口。\nv1.4.1：模块中心按下载次数排序；模块不再共用图标。\nv1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
+    "version": "1.4.5",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/SimKit_Panel.exe",
+    "sha256": "18b9bd42513d7606b342a23d1e28ae63f4b711016659677b8288d8d43f1e5e4a",
+    "size": 783360,
+    "changelog": "v1.4.5：更新提醒和自动更新改为跟随当前安装的版本：正式版只更新正式版，测试版只更新测试版。\nv1.4.4：模块中心的正式版和测试版改为并排显示；已安装的版本旁显示正式版或测试版标签。\nv1.4.3：模块中心分开显示最新正式版和最新测试版，可以分别更新；自动更新只更新正式版。\nv1.4.2：模块设置页可以显示准备移除的文件并逐条取消，也可以在游戏中打开模块的窗口。\nv1.4.1：模块中心按下载次数排序；模块不再共用图标。\nv1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
   },
   "core": {
     "version": "1.0.3",
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/SimKit_Core.ts4script",
-        "sha256": "c7f1d7bc0421cb6ff828d94633fed9c5455793da92635a632aab5ccd48799766"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/SimKit_Core.ts4script",
+        "sha256": "bc9ba2d1d6088c07f822614df1a132bb7582ffc945db9554d4d8835f7ccb2f10"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -28,22 +28,22 @@
     {
       "id": "anti_stuck",
       "name": "防卡住",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "channel": "测试版",
       "author": "tnagtoc",
       "icon": "anti_stuck.png",
       "ui_type": "schema",
       "script_file": "SimKit_AntiStuck.ts4script",
       "description": "模拟人卡住不动时，自动让 ta 恢复，并按日程和需求重新安排活动。",
-      "changelog": "v1.0.3：修复模拟人恢复后原来的安排丢失、快进时活动被打断的问题。\nv1.0.2：修复正在吃饭、做饭或聊天的模拟人被打断的问题；恢复后会接着做没做完的事。\nv1.0.1：判定卡住的时间从 30 分钟缩短到 15 分钟（游戏时间）。\nv1.0.0：初始发布。",
+      "changelog": "v1.0.4：修复所有模拟人一起停住时无法恢复的问题；修复脚本报错，以及没有卡住的模拟人（剃胡子、WW 亲密等）被打断、同一个活动反复重来的问题。\nv1.0.3：修复模拟人恢复后原来的安排丢失、快进时活动被打断的问题。\nv1.0.2：修复正在吃饭、做饭或聊天的模拟人被打断的问题；恢复后会接着做没做完的事。\nv1.0.1：判定卡住的时间从 30 分钟缩短到 15 分钟（游戏时间）。\nv1.0.0：初始发布。",
       "schema": [],
       "files": [
         "SimKit_AntiStuck.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/module_anti_stuck.zip",
-      "sha256": "dc4d8c8f584d3653d848a68a36015dc3565966f53f09b48daa38261859d3664f",
-      "size": 22782,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_anti_stuck.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/module_anti_stuck.zip",
+      "sha256": "d3d3319dfc9461eca50e3c43985d3f907453aa0b108e7bfe1b03b6ded18455eb",
+      "size": 25879,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_anti_stuck.png",
       "icon_sha256": "d36104fbb2253bb1c3d2f477a1bce29efd7deba507647c15755666bdfebadf23"
     },
     {
@@ -114,10 +114,10 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/module_baby_care.zip",
-      "sha256": "19fab8b98750b3075878c8d06ba611e04a785adb0e4573cb2843c195ff7c5719",
-      "size": 64644,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_baby_care.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/module_baby_care.zip",
+      "sha256": "50142660b9bc230be681c319e9bbe4468ada8ba890473fcbef7890fe79e3a3ff",
+      "size": 64640,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_baby_care.png",
       "icon_sha256": "1e4a30232a6320d096158225716b13aa01239df00bccbf0a32154d0a9fd96bf9"
     },
     {
@@ -151,16 +151,16 @@
         "SimKit_CCManager.ts4script",
         "SimKit_CCManager.package"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/module_cc_manager.zip",
-      "sha256": "1efec1819c67dbad0f7e02693ccbf856d395314fe04defaba69daeee965b9508",
-      "size": 86882,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_cc_manager.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/module_cc_manager.zip",
+      "sha256": "99e79a6e7836ed3242939280a1c5d85da412c7e9e177d0a5b0074580034a3b52",
+      "size": 86885,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_cc_manager.png",
       "icon_sha256": "57d3b20184b7cb410c41333c464c69329fa758df4be6a05210a763c10eec9b4b"
     },
     {
       "id": "devoted",
       "name": "忠诚伴侣",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "channel": "正式版",
       "author": "tnagtoc",
       "icon": "devoted.png",
@@ -168,7 +168,7 @@
       "config_file": "SimKit_devoted_config.json",
       "script_file": "SimKit_Devoted.ts4script",
       "description": "可以指定一个模拟人对另一个模拟人忠诚，ta将单方面的永不背叛。",
-      "changelog": "v1.1.2：求婚成功后只订婚，不再自动举行婚礼，由玩家自己安排。\nv1.1.1：忠诚值达到 100 后直接求婚，答应后当场举行婚礼仪式，不再需要其他条件；拒绝后一个月才会再次求婚。\nv1.1.0：修复忠诚者嫉妒后，和忠诚对象的浪漫值被清空的问题；忠诚值达到 100 后，忠诚者会主动求婚，也始终接受忠诚对象的求婚；忠诚者遇到第三者时有 3% 的概率打起来，可以选择制止。\nv1.0.3：忠诚者对其他人不再产生吸引力（恋爱季的吸引力最多保持中立，仍可因不喜欢的特点而降低）；和忠诚对象以外的人浪漫值归零，不再是暧昧对象（友谊不变）。对忠诚对象不受影响。\nv1.0.2：修复第一次在面板里添加忠诚后，要重新进入游戏才生效的问题；现在添加或取消忠诚会立即生效（暂停时也一样）。\nv1.0.1：改名为「忠诚伴侣」，更新说明；设置页和图标改由模组自带，以后修改只需更新模组（需要面板 1.3.1）。\nv1.0.0：初始发布。",
+      "changelog": "v1.1.3：修复忠诚者没有出轨，忠诚对象却会吃醋的问题。\nv1.1.2：求婚成功后只订婚，不再自动举行婚礼，由玩家自己安排。\nv1.1.1：忠诚值达到 100 后直接求婚，答应后当场举行婚礼仪式，不再需要其他条件；拒绝后一个月才会再次求婚。\nv1.1.0：修复忠诚者嫉妒后，和忠诚对象的浪漫值被清空的问题；忠诚值达到 100 后，忠诚者会主动求婚，也始终接受忠诚对象的求婚；忠诚者遇到第三者时有 3% 的概率打起来，可以选择制止。\nv1.0.3：忠诚者对其他人不再产生吸引力（恋爱季的吸引力最多保持中立，仍可因不喜欢的特点而降低）；和忠诚对象以外的人浪漫值归零，不再是暧昧对象（友谊不变）。对忠诚对象不受影响。\nv1.0.2：修复第一次在面板里添加忠诚后，要重新进入游戏才生效的问题；现在添加或取消忠诚会立即生效（暂停时也一样）。\nv1.0.1：改名为「忠诚伴侣」，更新说明；设置页和图标改由模组自带，以后修改只需更新模组（需要面板 1.3.1）。\nv1.0.0：初始发布。",
       "schema": [
         {
           "type": "note",
@@ -207,31 +207,31 @@
       "files": [
         "SimKit_Devoted.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/module_devoted.zip",
-      "sha256": "e0cdd48d0f1b0c11f96c512ff3f09513bffffa5fa0e861ee27b41bedebd33e26",
-      "size": 43598,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_devoted.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/module_devoted.zip",
+      "sha256": "30a7f3341185f1507da8b5dff2e1f41ef938b50a2115114d86dc00569c4525d5",
+      "size": 43771,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_devoted.png",
       "icon_sha256": "d8e033835e9baf041263e7fcbc9f7e31fb25797ea51fe1a29213f18e9fd8ca4c"
     },
     {
       "id": "diagnostics",
       "name": "运行诊断",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "channel": "测试版",
       "author": "tnagtoc",
       "icon": "diagnostics.png",
       "ui_type": "schema",
       "script_file": "SimKit_Diagnostics.ts4script",
       "description": "在后台记录最近约 30 分钟游戏里发生的事，保存在 SimKit 文件夹里的 SimKit_diagnostic.txt，模拟人卡住时可以用来查原因。",
-      "changelog": "v1.0.2：记录更详细。\nv1.0.1：记录更准确。\nv1.0.0：初始发布。",
+      "changelog": "v1.0.3：增加卫生值的记录。\nv1.0.2：记录更详细。\nv1.0.1：记录更准确。\nv1.0.0：初始发布。",
       "schema": [],
       "files": [
         "SimKit_Diagnostics.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/module_diagnostics.zip",
-      "sha256": "83b9cf7a9e643ce094b9d8e73416ae9a745ffbcd860222f5161c70a15fef2d4e",
-      "size": 16485,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_diagnostics.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/module_diagnostics.zip",
+      "sha256": "670aa90a1309c5c4f66ee69e7768261590b0dc37d651dba2b1910c424c31769b",
+      "size": 17001,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_diagnostics.png",
       "icon_sha256": "3fd42b6080bf6acd2e42b098c314fc1d8b77e72e51ac4def5dcd4ac0ed5f186d"
     },
     {
@@ -269,16 +269,16 @@
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/module_homework_faster.zip",
-      "sha256": "6e2f00304f45be12ecd365044a5bb9b10bc12f7ba52055ecaf8d463b627eb80b",
-      "size": 16232,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_homework_faster.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/module_homework_faster.zip",
+      "sha256": "3509c08be2effece8ce1dd00ee1a78e2487fff82e173117d19f01bea785e49b8",
+      "size": 16239,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_homework_faster.png",
       "icon_sha256": "2fff16801b7d505b35405d0cf5ff0fc6f4d074f13b0a2c3285fa46ddb96da791"
     },
     {
       "id": "schedules",
       "name": "模拟人日程表",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "channel": "正式版",
       "author": "tnagtoc",
       "icon": "menu.png",
@@ -286,7 +286,7 @@
       "config_file": "SimKit_Schedules_config.json",
       "script_file": "SimKit_Schedules.ts4script",
       "description": "按 24 小时日程自动安排睡觉、吃饭、洗澡、工作、作业、做饭、休闲娱乐、照顾动物与健身，支持强制执行、自主权开关以及彻底禁止偷吃优格等速食。",
-      "changelog": "v1.1.2: 修复模拟人饿了又没有现成食物时游戏变卡的问题。\nv1.1.1: 新增活动：健身。\nv1.1.0: 新增三种活动：做饭、休闲娱乐、照顾动物（猫狗、牛和羊驼、鸡、昆虫农场）。\nv1.0.10: 修复模拟人做饭做到一半被停下、进度条卡住的问题。\nv1.0.9: 修复上下铺：每个铺位算一张床，不再把模拟人安排到错误的位置。修复上完厕所还没起身就被安排去睡觉，坐在马桶上卡住的问题。睡觉时间结束时，不再取消你手动安排的床上动作。\nv1.0.8: 修复睡觉时间到了，正在聊天的模拟人一直停在原地、去不了床的问题。\nv1.0.7: 修复模拟人在去睡觉、吃饭等途中被打断，换个地方重新走，反复走不到的问题。\nv1.0.6: 修复「要求市民在餐桌吃饭」：之前单独摆在远处的餐椅和餐桌旁的座位加分一样，所以市民常跑去坐那把椅子；现在只有餐桌旁的座位优先。\nv1.0.5: 修复上下铺：强制睡觉时，下铺的模拟人不再被反复叫起来；上铺和下铺现在算两张独立的床，各睡各的。\nv1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
+      "changelog": "v1.1.3: 修复让一个模拟人喂鸡时，其他模拟人也跑去鸡舍的问题。\nv1.1.2: 修复模拟人饿了又没有现成食物时游戏变卡的问题。\nv1.1.1: 新增活动：健身。\nv1.1.0: 新增三种活动：做饭、休闲娱乐、照顾动物（猫狗、牛和羊驼、鸡、昆虫农场）。\nv1.0.10: 修复模拟人做饭做到一半被停下、进度条卡住的问题。\nv1.0.9: 修复上下铺：每个铺位算一张床，不再把模拟人安排到错误的位置。修复上完厕所还没起身就被安排去睡觉，坐在马桶上卡住的问题。睡觉时间结束时，不再取消你手动安排的床上动作。\nv1.0.8: 修复睡觉时间到了，正在聊天的模拟人一直停在原地、去不了床的问题。\nv1.0.7: 修复模拟人在去睡觉、吃饭等途中被打断，换个地方重新走，反复走不到的问题。\nv1.0.6: 修复「要求市民在餐桌吃饭」：之前单独摆在远处的餐椅和餐桌旁的座位加分一样，所以市民常跑去坐那把椅子；现在只有餐桌旁的座位优先。\nv1.0.5: 修复上下铺：强制睡觉时，下铺的模拟人不再被反复叫起来；上铺和下铺现在算两张独立的床，各睡各的。\nv1.0.4: 关闭自主做饭时，玩家刚做过饭或正在排队做饭的模拟人，不会再趁机自己开始做饭（普通饭菜、煎饼、披萨、火锅、关东煮都一样）。\nv1.0.3: 设置文件在进入游戏时不存在或读取失败时，之后在面板里的修改也能立即生效（不用重新进入游戏）。\nv1.0.2: 无功能变化，大学课程判断的代码从核心移回日程表模组。\nv1.0.1: 睡觉不再中途换床（起夜/吃东西回来睡回自己的床，别人不能占用），不再为了床叫醒别人；手动取消睡觉后不再反复回去睡（双层床）；强制睡觉+仅时段内到点会叫醒；快吃饱(≥80%)不再拿食物、不再短时间连拿两份；关闭自主做饭时禁止自主做火锅/关东煮；大学生优先做最紧急（最早上课）的作业；日程通知改为在时段开始时准时发送。",
       "activities": [
         {
           "key": "sleep",
@@ -451,23 +451,23 @@
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/module_schedules.zip",
-      "sha256": "f086f02c4263674f2a13b2514cfb837b203666e64b570aaa667603804b881ad2",
-      "size": 186811,
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/module_schedules.zip",
+      "sha256": "cb37cd02279300fd95e87df89da12dd293a107a337d93cff562942fc3a9ec40c",
+      "size": 186921,
       "extra_icons": [
         {
           "icon": "activity_animals.png",
-          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_schedules_activity_animals.png",
+          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_schedules_activity_animals.png",
           "icon_sha256": "062c362c90cf91109fd04537a34cadd8b0ff033455d70ff8e7e930fbc8824494"
         },
         {
           "icon": "activity_exercise.png",
-          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_schedules_activity_exercise.png",
+          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_schedules_activity_exercise.png",
           "icon_sha256": "c9cdaa4920fa7437321e5678ac97a1b4ccf88b07ec9e8c802e7b49210bbddcdd"
         },
         {
           "icon": "activity_recreation.png",
-          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_schedules_activity_recreation.png",
+          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_schedules_activity_recreation.png",
           "icon_sha256": "fe00d7ceac595371d02804a37e15ed8b6f8f93bc8d063228d6ff38a50f0607a9"
         }
       ]
@@ -509,10 +509,10 @@
       "files": [
         "SimKit_WWRelationship.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/module_ww_relationship.zip",
-      "sha256": "114e325469672b5afd8712de92f50128ddeaceffff4b437cfc1f05d124588803",
-      "size": 19666,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.9/icon_ww_relationship.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/module_ww_relationship.zip",
+      "sha256": "52eae57632ffa71167fbc14e30c3cf187b22420299733fc854de7c01bb2273d1",
+      "size": 19665,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.10/icon_ww_relationship.png",
       "icon_sha256": "de89776d174a7e3344caf3ec9592c1cee78a936ea15edbe16fd1018579ca4b25"
     }
   ]
