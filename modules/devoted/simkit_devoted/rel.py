@@ -184,23 +184,24 @@ def can_marry(info_a, info_b):
         return False
 
 
-def marry(info_a, info_b):
-    """Marry the two at once. A Sim has one spouse, so a marriage or engagement of either to someone else ends first
-    (relationship values stay). Returns (married, [(sim info, partner info, was married)] that ended)."""
-    ended = []
+def engaged(info_a, info_b):
     try:
         from relationships.global_relationship_tuning import RelationshipGlobalTuning as G
-        for a, b in ((info_a, info_b), (info_b, info_a)):
-            for pid in romantic_partner_ids(a) - {b.sim_id}:
-                if pid != spouse_id(a) and not a.relationship_tracker.has_bit(pid, G.ENGAGEMENT_RELATIONSHIP_BIT):
-                    continue
-                other = sim_info(pid)
-                if other is not None:
-                    ended.append((a, other, end_romance(a, other, reset=False)))
-        info_a.relationship_tracker.add_relationship_bit(info_b.sim_id, G.MARRIAGE_RELATIONSHIP_BIT)
+        return bool(info_a.relationship_tracker.has_bit(info_b.sim_id, G.ENGAGEMENT_RELATIONSHIP_BIT))
     except Exception:
-        log.error('[devoted] marriage failed')
-    return spouse_id(info_a) == info_b.sim_id, ended
+        return False
+
+
+def leave_others(info_a, info_b):
+    """A Sim has one spouse: before these two marry, a marriage or engagement of either to someone else ends
+    (relationship values stay). Returns [(sim info, partner info, was married)]."""
+    ended = []
+    for a, b in ((info_a, info_b), (info_b, info_a)):
+        for pid in romantic_partner_ids(a) - {b.sim_id}:
+            other = sim_info(pid)
+            if other is not None and (pid == spouse_id(a) or engaged(a, other)):
+                ended.append((a, other, end_romance(a, other, reset=False)))
+    return ended
 
 
 def find_buff(word_sets):

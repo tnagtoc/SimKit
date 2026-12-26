@@ -1,15 +1,18 @@
-"""Starting a fight between a devoted Sim and a rival, and making the devoted Sim always say yes when their object
-of devotion proposes."""
+"""The social interactions this module starts (proposal, wedding ceremony, fight with a rival), and the proposals that
+are always accepted."""
 import services
 
 from simkit_core import game, log
 from simkit_core.injector import inject_method
 from simkit_devoted import rel
 
+PROPOSE = (26139, 'mixer_social_Propose_targeted_romance_relationship')
+CEREMONY = (14094, 'sim_HaveWedding_Field_Groom')     # the game's "elope": vows, rings, kiss, then married
 FIGHT = (26138, 'mixer_social_Fight_targeted_mean')
 CHAT = (13998, 'sim_Chat')     # the conversation a social interaction runs in
 
 _found = {}
+_agreed = set()     # (proposing Sim id, other Sim id): the player already said yes
 
 
 def _interaction(which):
@@ -34,15 +37,18 @@ def _interaction(which):
 def _start(which, sim, target):
     """Queue a social interaction from sim to target, without the game's own conditions for it.
     Returns the queued interaction, or None."""
-    mixer, chat = _interaction(which), _interaction(CHAT)
-    if mixer is None or chat is None:
+    affordance = _interaction(which)
+    is_super = bool(getattr(affordance, 'is_super', False))
+    runs_in = affordance if is_super else _interaction(CHAT)
+    if affordance is None or runs_in is None:
         return None
     try:
         from event_testing.results import TestResult
         from interactions.aop import AffordanceObjectPair
         from interactions.context import InteractionContext
         context = game.make_context(sim, InteractionContext.SOURCE_SCRIPT)
-        aop = AffordanceObjectPair(mixer, target, chat, None, push_super_on_prepare=True)
+        extra = {} if is_super else {'push_super_on_prepare': True}
+        aop = AffordanceObjectPair(affordance, target, runs_in, None, **extra)
         made = aop.interaction_factory(context)
         if not made:
             return None
@@ -54,6 +60,20 @@ def _start(which, sim, target):
     except Exception:
         log.error('[devoted] could not start ' + which[1])
         return None
+
+
+def propose(sim, target):
+    _agreed.add((sim.sim_id, target.sim_id))
+    return _start(PROPOSE, sim, target)
+
+
+def ceremony(sim, target):
+    return _start(CEREMONY, sim, target)
+
+
+def in_ceremony(sim):
+    return any('havewedding' in game.affordance_name(getattr(si, 'affordance', None)).lower()
+               for si, _running in game.sim_interactions(sim))
 
 
 def can_fight(info_a, info_b):
@@ -100,7 +120,7 @@ def must_accept(interaction):
     actor, target = getattr(interaction, 'sim', None), getattr(interaction, 'target', None)
     if actor is None or getattr(target, 'sim_info', None) is None or not block.module_enabled():
         return False
-    return block.devoted_map().get(target.sim_id) == actor.sim_id
+    return block.devoted_map().get(target.sim_id) == actor.sim_id or (actor.sim_id, target.sim_id) in _agreed
 
 
 try:

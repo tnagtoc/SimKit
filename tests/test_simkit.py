@@ -2139,7 +2139,7 @@ def run_tests():
     def devoted_110():
         # 30a2. Jealousy no longer takes romance; proposing at 100; meeting a rival; always accepting
         from simkit_devoted import social as dv_soc
-        saved_s = {k: getattr(dv_soc, k) for k in ('fight', 'stop_fight')}
+        saved_s = {k: getattr(dv_soc, k) for k in ('fight', 'stop_fight', 'propose', 'ceremony', 'in_ceremony')}
         saved_g = {k: getattr(game, k) for k in ('instanced_sims', 'sim_name', 'sim_interactions', 'distance', 'room_id')}
         saved_r = {k: getattr(dv_rel, k) for k in ('scores', 'set_romance', 'is_jealous', 'romantic_partner_ids', 'add_buff',
                                                    'notify_from', 'ask_yes_no')}
@@ -2177,12 +2177,19 @@ def run_tests():
             game.room_id = lambda o: None
             asked1, wed, said = [], [], []
             r._notify = said.append
-            saved_m = {k: getattr(dv_rel, k) for k in ('spouse_id', 'can_marry', 'marry')}
+            saved_m = {k: getattr(dv_rel, k) for k in ('spouse_id', 'can_marry', 'leave_others', 'engaged')}
+            saved_now = dv._now_minutes
             try:
                 w['spouse'], w['can'] = None, False
                 dv_rel.spouse_id = lambda a: w['spouse']
                 dv_rel.can_marry = lambda a, b: w['can']
-                dv_rel.marry = lambda a, b: wed.append((a.sim_id, b.sim_id)) or (True, [(b, info[8], True)])
+                w['engaged'], w['now'] = False, 1442
+                dv._now_minutes = lambda: w['now']
+                dv_rel.engaged = lambda a, b: w['engaged']
+                dv_rel.leave_others = lambda a, b: [(b, info[8], True)]
+                dv_soc.propose = lambda a, b: wed.append('propose') or 1
+                dv_soc.ceremony = lambda a, b: wed.append('ceremony') or 1
+                dv_soc.in_ceremony = lambda a: w.get('marrying', False)
                 dv_rel.ask_yes_no = lambda o, t, text, ok, no, cb: asked1.append((text, cb)) or True
                 st = {'devotion': 100.0}
                 r._maybe_propose(st, info[1], info[2], 0)
@@ -2198,11 +2205,26 @@ def run_tests():
                 assert not wed
                 r._maybe_propose(st, info[1], info[2], 1442)          # turned down: again a day later
                 asked1[1][1](True)
-                assert wed == [(1, 2)] and said == ['S2 和 S8 离婚了。', 'S1 和 S2 结婚了。']
-                w['spouse'] = 2
+                assert wed == ['propose'] and said == ['S2 和 S8 离婚了。']
+                r._maybe_propose(st, info[1], info[2], 1450)          # still on their knee
+                assert wed == ['propose']
+                w['engaged'] = True
+                r._maybe_propose(st, info[1], info[2], 1452)
+                assert wed == ['propose', 'ceremony']
+                w['marrying'] = True
+                r._maybe_propose(st, info[1], info[2], 1600)          # under way
+                assert len(wed) == 2
+                w['marrying'] = False
+                r._maybe_propose(st, info[1], info[2], 1602)          # interrupted: again
+                assert wed[2:] == ['ceremony'] and len(asked1) == 2
+                for t in range(1700, 2800, 100):
+                    r._maybe_propose(st, info[1], info[2], t)
+                assert len(wed) == 6 and 'wedding' not in st          # not for ever
+                st['wedding'], w['spouse'] = {'tries': 1, 'next': 0}, 2
                 r._maybe_propose(st, info[1], info[2], 9000)
-                assert len(asked1) == 2                               # married: no more proposals
+                assert len(asked1) == 2 and 'wedding' not in st       # married: no more proposals
             finally:
+                dv._now_minutes = saved_now
                 for k, v in saved_m.items():
                     setattr(dv_rel, k, v)
 
@@ -2250,7 +2272,7 @@ def run_tests():
 
         class FakeAOP:
             def __init__(self, aff, target, sa, si, **kw):
-                assert sa == 'chat' and kw == {'push_super_on_prepare': True}
+                assert (sa, kw) == ((aff, {}) if getattr(aff, 'is_super', False) else ('chat', {'push_super_on_prepare': True}))
 
             def test(self, ctx):
                 return False
@@ -2270,13 +2292,15 @@ def run_tests():
         try:
             got = dv_soc._start(dv_soc.FIGHT, None, None)
             assert got is made[0] and got.test(skip_safe_tests=False)
+            dv_soc._found[dv_soc.CEREMONY] = types.SimpleNamespace(is_super=True)
+            assert dv_soc.ceremony(None, None) is made[1]
         finally:
             dv_soc._found.clear()
             sys.modules.pop('interactions.aop')
             if saved_aop is not None:
                 sys.modules['interactions.aop'] = saved_aop
 
-        # Marrying: the game's marriage bit, after the object's marriage and engagement to others are over
+        # Before a wedding the object's marriage and engagement to others end; other lovers stay
         m_g = types.ModuleType('relationships.global_relationship_tuning')
         m_g.RelationshipGlobalTuning = types.SimpleNamespace(
             MARRIAGE_RELATIONSHIP_BIT='wed', ENGAGEMENT_RELATIONSHIP_BIT='eng', SIGNIFICANT_OTHER_RELATIONSHIP_BITS=('so',))
@@ -2294,10 +2318,6 @@ def run_tests():
 
             def has_bit(self, other, bit):
                 return bit in bits.get((self.me, other), ())
-
-            def add_relationship_bit(self, other, bit):
-                assert people[other].relationship_tracker.spouse_sim_id is None      # else the game refuses it
-                self.spouse_sim_id, people[other].relationship_tracker.spouse_sim_id = other, self.me
         people = {i: types.SimpleNamespace(sim_id=i, relationship_tracker=Tr(i)) for i in (1, 2, 7, 8, 9)}
         people[2].relationship_tracker.spouse_sim_id = 7
         keep = dv_rel.sim_info, dv_rel.end_romance
@@ -2309,8 +2329,8 @@ def run_tests():
             return was
         try:
             dv_rel.sim_info, dv_rel.end_romance = people.get, end
-            ok, over = dv_rel.marry(people[1], people[2])
-            assert ok and sorted((a.sim_id, b.sim_id, m) for a, b, m in over) == [(2, 7, True), (2, 8, False)]
+            over = dv_rel.leave_others(people[1], people[2])
+            assert people[2].relationship_tracker.spouse_sim_id is None and sorted((a.sim_id, b.sim_id, m) for a, b, m in over) == [(2, 7, True), (2, 8, False)]
         finally:
             dv_rel.sim_info, dv_rel.end_romance = keep
             for n, m in had.items():
@@ -2350,7 +2370,9 @@ def run_tests():
                 out.decide(inter, update_global_outcome_result=True)
                 return out._selected_outcome, inter.global_outcome_result, getattr(out, '_selected_outcome_index', None)
             assert proposal(2, 1) == (yes.outcome, 'S', 3)
-            assert proposal(1, 2)[0] == 'game'                            # the object decides for themself
+            assert proposal(1, 2)[0] == 'game'                            # not agreed by the player
+            dv_soc._agreed.add((1, 2))
+            assert proposal(1, 2)[0] is yes.outcome
             assert proposal(3, 1)[0] == 'game' and proposal(2, 1, 'mixer_social_Kiss')[0] == 'game'
         finally:
             game.sim_name = saved_name

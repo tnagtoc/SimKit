@@ -13,8 +13,9 @@
   the active household; anyone else decides by chance, weighted by their own feelings.
 - While the devoted Sim is jealous, romance between the two does not fall (the game, and WickedWhims, take a lot of
   it away every time cheating is seen, down to zero).
-- At devotion 100 the devoted Sim proposes and the player answers; yes marries them at once, whatever their
-  relationship or the object's other partners (only adults who are not family). When turned down they ask again a
+- At devotion 100 the devoted Sim proposes and the player answers; after a yes come the proposal
+  and the game's own ceremony (vows, rings, kiss) on the spot, whatever their relationship or the object's other
+  partners (only adults who are not family). When turned down they ask again a
   day later. They always accept a proposal from their object of devotion (social.py).
 - Each time the devoted Sim meets a rival (a partner of the object, or someone the object was intimate or had a
   child with) there is a 3% chance of a fight, and the player is asked whether to stop it. Once stopped, the devoted
@@ -40,6 +41,8 @@ MAX_EVENTS_KEPT = 300
 JEALOUS_MINUTES = 120        # after the last thing seen, on top of the game's jealousy moodlets
 PROPOSE_AT = 99.5            # shown as 100
 PROPOSE_AGAIN_MINUTES = 24 * 60
+WEDDING_AGAIN_MINUTES = 60
+WEDDING_TRIES = 6
 FIGHT_CHANCE = 0.03
 MEET_DISTANCE = 5.0
 MEET_AGAIN_MINUTES = 60      # apart for this long: seeing each other again is a new meeting
@@ -351,12 +354,22 @@ class DevotedRunner:
 
     # ---- proposing ----
     def _maybe_propose(self, st, di, oi, now):
+        if rel.spouse_id(di) == oi.sim_id:
+            st.pop('wedding', None)
+            return
+        sims = {s.sim_id: s for s in game.instanced_sims()}
+        dsim, osim = sims.get(di.sim_id), sims.get(oi.sim_id)
+        if dsim is None or osim is None or _occupied(dsim) or _occupied(osim):
+            return
+        if st.get('wedding'):
+            self._wedding_step(st, di, oi, dsim, osim, now)
+            return
         if float(st.get('devotion', 0.0)) < PROPOSE_AT:
             return
         last = st.get('proposed_at')
         if last is not None and now - last < PROPOSE_AGAIN_MINUTES:
             return
-        if rel.spouse_id(di) == oi.sim_id or not rel.can_marry(di, oi):
+        if not rel.can_marry(di, oi):
             return
         d_name, o_name = game.sim_name(di), game.sim_name(oi)
 
@@ -364,14 +377,30 @@ class DevotedRunner:
             log.info('[devoted] {} {} the proposal of {}'.format(o_name, 'accepted' if accepted else 'refused', d_name))
             if not accepted:
                 return
-            married, ended = rel.marry(di, oi)
-            for a, other, was_married in ended:
+            for a, other, was_married in rel.leave_others(di, oi):
                 self._notify('{} 和 {} {}了。'.format(game.sim_name(a), game.sim_name(other), '离婚' if was_married else '分手'))
-            if married:
-                self._notify('{} 和 {} 结婚了。'.format(d_name, o_name))
+            st['wedding'] = {'tries': 0, 'next': 0}
+            self._maybe_propose(st, di, oi, _now_minutes())
 
         if rel.ask_yes_no(di, '忠诚伴侣', '{} 向 {} 求婚，要答应吗？'.format(d_name, o_name), '答应', '拒绝', answer):
             st['proposed_at'] = now
+
+    def _wedding_step(self, st, di, oi, dsim, osim, now):
+        """The proposal, then the ceremony. One that was interrupted is started again, a few times."""
+        w = st['wedding']
+        if social.in_ceremony(dsim) or social.in_ceremony(osim):
+            return
+        stage = 'ceremony' if rel.engaged(di, oi) else 'proposal'
+        if stage == w.get('stage') and now < w['next']:
+            return
+        if w['tries'] >= WEDDING_TRIES:
+            st.pop('wedding')
+            log.info('[devoted] the wedding of {} and {} was given up'.format(game.sim_name(di), game.sim_name(oi)))
+            return
+        start = social.ceremony if stage == 'ceremony' else social.propose
+        if start(dsim, osim) is not None:
+            w.update(stage=stage, tries=w['tries'] + 1, next=now + WEDDING_AGAIN_MINUTES)
+            log.info('[devoted] {} of {} and {} started'.format(stage, game.sim_name(di), game.sim_name(oi)))
 
     # ---- meeting a rival ----
     def _rivals(self, st, di, oi):
