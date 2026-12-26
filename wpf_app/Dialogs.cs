@@ -648,7 +648,7 @@ namespace SimKitPanel
 
             _autoUpdateBox = new CheckBox
             {
-                Content = "打开面板且联网时，自动更新已安装的正式版模组、核心与面板",
+                Content = "打开面板且联网时，自动更新已安装的模组、核心与面板",
                 IsChecked = curAutoUpdate,
                 FontFamily = UiFactory.MainFont, FontSize = 12.5, Foreground = AppMeta.Brush(Theme.InkPrimary),
                 Margin = new Thickness(0, 2, 0, 10)

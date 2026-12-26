@@ -325,7 +325,7 @@ ROMANCE_WORDS = (
     'romance', 'romantic', 'flirt', 'kiss', 'woohoo', 'makeout', 'make_out', 'propose', 'proposal',
     'marry', 'marriage', 'wedding', 'elope', 'engage', 'trytobaby', 'try_for_baby', 'tryforbaby',
     'seduc', 'smooch', 'gosteady', 'go_steady', 'askondate', 'ask_on_date', 'ask_to_be', 'pickupline',
-    'pick_up_line', 'lovey', 'serenade', 'cuddle', 'snuggle',
+    'pick_up_line', 'lovey', 'serenade', 'cuddle', 'snuggle', 'attraction',
 )
 WW_SEX_WORDS = ('sex', 'woohoo', 'seduc', 'strip', 'naked', 'masturbat')
 

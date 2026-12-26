@@ -505,11 +505,11 @@ namespace SimKitPanel
                 var test = ModuleManager.VersionOf(remote, "测试版");
                 bool hasRelease = isInstalled && release != null && VersionHelper.IsNewer(JsonHelper.GetStr(release, "version"), localVer);
                 bool hasTest = isInstalled && test != null && VersionHelper.IsNewer(JsonHelper.GetStr(test, "version"), localVer);
-                bool hasUpdate = hasRelease || hasTest;
+                var update = ModuleManager.UpdateFor(local, remote);
 
                 var card = new Border
                 {
-                    Background = AppMeta.Brush(hasUpdate ? Theme.TonalBg : Theme.GlassSubCard),
+                    Background = AppMeta.Brush(update != null ? Theme.TonalBg : Theme.GlassSubCard),
                     CornerRadius = new CornerRadius(15),
                     Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(0, 0, 0, 10)
                 };
@@ -563,10 +563,7 @@ namespace SimKitPanel
                 if (isInstalled)
                 {
                     r1.Children.Add(MakePill("已安装 v" + localVer, Theme.GlassWell, Theme.PrimaryDark));
-                    // Modules installed before versions were marked do not say it themselves: look it up by version
-                    string channel = release != null && JsonHelper.GetStr(release, "version") == localVer ? "正式版"
-                        : test != null && JsonHelper.GetStr(test, "version") == localVer ? "测试版"
-                        : JsonHelper.GetStr(local, "channel", "");
+                    string channel = ModuleManager.InstalledChannel(local, remote);
                     if (channel != "")
                         r1.Children.Add(MakePill(channel, channel == "正式版" ? Theme.SuccessBg : Theme.ForcedBg, channel == "正式版" ? Theme.SuccessFg : Theme.ForcedFg));
                 }
@@ -592,8 +589,8 @@ namespace SimKitPanel
                     versions.Children.Add(MakeVersion("最新测试版", test, isInstalled, hasTest));
                     info.Children.Add(versions);
                 }
-                string cl = JsonHelper.GetStr(hasRelease ? release : test, "changelog", "");
-                if (hasUpdate && !string.IsNullOrEmpty(cl))
+                string cl = update != null ? JsonHelper.GetStr(update, "changelog", "") : "";
+                if (!string.IsNullOrEmpty(cl))
                 {
                     info.Children.Add(new TextBlock
                     {

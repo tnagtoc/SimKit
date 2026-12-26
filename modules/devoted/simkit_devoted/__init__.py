@@ -3,7 +3,7 @@ from simkit_core import log, registry
 
 MODULE_ID = 'devoted'
 MODULE_NAME = '忠诚伴侣'
-MODULE_VERSION = '1.1.2'
+MODULE_VERSION = '1.1.3'
 
 try:
     from simkit_devoted import config

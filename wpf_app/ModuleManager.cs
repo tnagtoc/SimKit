@@ -577,6 +577,27 @@ namespace SimKitPanel
             return test != null && JsonHelper.GetStr(test, "channel") == channel ? test : null;
         }
 
+        /// <summary>正式版 or 测试版: what the installed version is.</summary>
+        public static string InstalledChannel(Dictionary<string, object> local, Dictionary<string, object> remoteMod)
+        {
+            // Modules installed before versions were marked do not say it themselves: look it up by version
+            string version = JsonHelper.GetStr(local, "version", "0.0.0");
+            foreach (string channel in new[] { "正式版", "测试版" })
+            {
+                var v = VersionOf(remoteMod, channel);
+                if (v != null && JsonHelper.GetStr(v, "version") == version) return channel;
+            }
+            return JsonHelper.GetStr(local, "channel", "");
+        }
+
+        /// <summary>A newer version of the same channel as the installed one, or null. Only this is announced and installed automatically.</summary>
+        public static Dictionary<string, object> UpdateFor(Dictionary<string, object> local, Dictionary<string, object> remoteMod)
+        {
+            if (local == null || remoteMod == null) return null;
+            var v = VersionOf(remoteMod, InstalledChannel(local, remoteMod) == "测试版" ? "测试版" : "正式版");
+            return v != null && VersionHelper.IsNewer(JsonHelper.GetStr(v, "version"), JsonHelper.GetStr(local, "version", "0.0.0")) ? v : null;
+        }
+
         public int CountAvailableUpdates()
         {
             if (RemoteCatalog == null) return 0;
@@ -589,15 +610,10 @@ namespace SimKitPanel
             var instMods = JsonHelper.EnsureDict(Installed, "modules");
             foreach (var o in JsonHelper.EnsureList(RemoteCatalog, "modules"))
             {
-                var rm = VersionOf(o as Dictionary<string, object>, "正式版");
-                if (rm == null) continue;
+                var rm = o as Dictionary<string, object>;
                 string id = JsonHelper.GetStr(rm, "id");
-                if (instMods.ContainsKey(id))
-                {
-                    var lm = instMods[id] as Dictionary<string, object>;
-                    if (VersionHelper.IsNewer(JsonHelper.GetStr(rm, "version"), JsonHelper.GetStr(lm, "version", "0.0.0")))
-                        n++;
-                }
+                if (instMods.ContainsKey(id) && UpdateFor(instMods[id] as Dictionary<string, object>, rm) != null)
+                    n++;
             }
             return n;
         }
@@ -844,15 +860,12 @@ namespace SimKitPanel
             var instMods = JsonHelper.EnsureDict(Installed, "modules");
             foreach (var o in JsonHelper.EnsureList(RemoteCatalog, "modules"))
             {
-                // A test version is only installed when the player presses its button
-                var rm = VersionOf(o as Dictionary<string, object>, "正式版");
-                if (rm == null) continue;
-                string id = JsonHelper.GetStr(rm, "id");
+                string id = JsonHelper.GetStr(o as Dictionary<string, object>, "id");
                 if (!instMods.ContainsKey(id)) continue;
-                var lm = instMods[id] as Dictionary<string, object>;
+                var rm = UpdateFor(instMods[id] as Dictionary<string, object>, o as Dictionary<string, object>);
+                if (rm == null) continue;
                 string rVer = JsonHelper.GetStr(rm, "version");
-                string lVer = JsonHelper.GetStr(lm, "version", "0.0.0");
-                if (VersionHelper.IsNewer(rVer, lVer) && !AlreadyStaged(staged, id, rVer))
+                if (!AlreadyStaged(staged, id, rVer))
                 {
                     try
                     {

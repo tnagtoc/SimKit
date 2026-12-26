@@ -24,15 +24,43 @@ they came up with themselves is dropped. If there was nothing to put back, the g
 reset like an order from the player and keeps the Sim standing for a while (5 game minutes in its tuning) before they do
 anything on their own.
 Infants and babies are left alone: they cannot move or fill their needs by themselves.
+
+Animations: a stuck Sim has a blank face, because the game sends them no more animations (the face itself is only known to
+the graphics side of the game, but every animation it is sent passes through here). So a new animation counts as doing
+something, unless the Sim has something queued that does not start. A Sim who is animated but has nothing at all to do is
+not reset: only their autonomy is asked to run.
+
+The whole game standing still: all Sims share one timeline. If one of them keeps it busy at the same moment without end,
+time stands still for everybody while the game clock goes on. After FROZEN_SECONDS of that, whoever keeps it busy is reset
+(one at a time). When it is over the game makes up for the lost time several times as fast; nobody is judged
+meanwhile, as hours of game time go by in seconds.
 """
 import time
 
 from simkit_core import game, log
+from simkit_core.injector import inject_method
 
 STUCK_MINUTES = 15
 AGAIN_MINUTES = 60
 MIN_REAL_SECONDS = 12
 RISE = 1e-4
+FROZEN_SECONDS = 10
+FROZEN_CHECKS = 6            # the game must have kept running all that time (checked once a second)
+BEHIND_MINUTES = 5           # further behind the game clock than this, and gaining on it: making up for lost time
+ANIMATED_ATTR = '_simkit_animated'      # on a Sim: how many animations they have been sent
+
+try:
+    from sims.sim import Sim
+
+    @inject_method(Sim, 'update_reference_arb')
+    def _on_animation(original, self, *args, **kwargs):
+        try:
+            setattr(self, ANIMATED_ATTR, getattr(self, ANIMATED_ATTR, 0) + 1)
+        except Exception:
+            pass
+        return original(self, *args, **kwargs)
+except Exception:
+    game.warn_once('anti_stuck_animation', '[anti_stuck] could not watch animations')
 
 
 def _now_minutes():
@@ -44,6 +72,42 @@ def _now_minutes():
 
 
 _real_seconds = time.monotonic
+
+
+def _behind():
+    """Game minutes the Sims are behind the game clock; None while the game is paused."""
+    try:
+        import services
+        from clock import ClockSpeedMode
+        clock = services.game_clock_service()
+        if clock.clock_speed == ClockSpeedMode.PAUSED:
+            return None
+        return float((clock.now() - services.time_service().sim_now).in_minutes())
+    except Exception:
+        return None
+
+
+def _keeping_busy():
+    """Everyone (Sims, rarely objects) with work due at the very moment the timeline stands at."""
+    out = {}
+    try:
+        import services
+        timeline = services.time_service().sim_timeline
+        for handle in list(timeline.heap):
+            element = handle.element
+            if element is None or handle.when > timeline.now:
+                continue
+            for _ in range(200):
+                parent = getattr(element, '_parent_handle', None)
+                if parent is None or parent.element is None:
+                    break
+                element = parent.element
+            obj = getattr(element, 'obj', None)      # a ResettableElement, the root of whatever a Sim does
+            if obj is not None and hasattr(obj, 'reset'):
+                out[obj.id] = obj
+    except Exception:
+        game.warn_once('anti_stuck_busy', '[anti_stuck] could not read the timeline')
+    return out
 
 
 def _pos_key(sim):
@@ -196,7 +260,8 @@ class Task(object):
         self.target = getattr(si, 'target', None)
         self.dish = getattr(getattr(si, 'process', None), 'current_ico', None)
         self.context = getattr(si, 'context', None)
-        self.params = dict(getattr(si, 'interaction_parameters', None) or {})
+        # as it was asked for: some interactions add parameters of their own when made, and fail if given them
+        self.params = dict(getattr(getattr(si, 'aop', None), 'interaction_parameters', None) or {})
         self.by_player = game.is_user_directed(si)
         self.own_idea = game.is_autonomous(si) and not self.by_player
         self.key = (self.name, getattr(self.target, 'id', None))
@@ -220,11 +285,12 @@ def _is_task(si):
 def tasks(sim):
     """Everything the Sim is doing and has queued, in order."""
     out = []
-    dishes = set()
+    dishes, known = set(), set()
     try:
         for si, _running in list(game.sim_interactions(sim)):
-            if not _is_task(si):
+            if id(si) in known or not _is_task(si):      # one that is running can still be in the queue as well
                 continue
+            known.add(id(si))
             task = Task(si)
             if task.dish is not None:
                 if id(task.dish) in dishes:
@@ -234,6 +300,27 @@ def tasks(sim):
     except Exception:
         game.warn_once('anti_stuck_tasks', '[anti_stuck] could not read what a Sim was doing')
     return out
+
+
+def _in_ww_scene(sim):
+    """WickedWhims plays its scenes in its own way: they stand still for as long as it likes."""
+    try:
+        doing = [si for si, running in game.sim_interactions(sim) if running]
+        doing.append(getattr(getattr(sim, 'queue', None), 'running', None))
+        names = [game.affordance_name(getattr(si, 'affordance', None)).lower() for si in doing if si is not None]
+        return any('wickedwhims' in n and 'sex_animation' in n for n in names)
+    except Exception:
+        return False
+
+
+def _kept_waiting(sim):
+    """True if something queued has not started."""
+    try:
+        both = list(game.sim_interactions(sim))
+        started = set(id(si) for si, running in both if running)
+        return any(not running and id(si) not in started and _is_task(si) for si, running in both)
+    except Exception:
+        return False
 
 
 def _start(sim, task, aff, target, params):
@@ -287,6 +374,8 @@ class Watcher(object):
         self.minute = None   # game minute of the last check
         self.clock = None    # game time and real time of the last tick
         self.real = 0.0      # real seconds during which the game clock moved
+        self.behind = 0.0    # how far behind the game clock the Sims were at the last tick
+        self.frozen = None   # while time stands still: {'since', 'checks', 'busy': {id: times seen}, 'reset': ids}
 
     def tick(self):
         now = _now_minutes()
@@ -295,8 +384,15 @@ class Watcher(object):
         real = _real_seconds()
         if self.clock is not None and now != self.clock[0]:
             self.real += min(max(real - self.clock[1], 0.0), 5.0)
+        moved = self.clock is None or now != self.clock[0]
         self.clock = (now, real)
-        check = self.minute != int(now)
+        behind = _behind()
+        self._check_frozen(moved, behind, now, real)
+        catching_up = behind is not None and behind > BEHIND_MINUTES and behind < self.behind
+        self.behind = behind or 0.0
+        if catching_up:
+            self.seen.clear()
+        check = self.minute != int(now) and not catching_up
         if not check and not self.after:
             return
         self.minute = int(now)
@@ -323,23 +419,62 @@ class Watcher(object):
                 if sid not in sims:
                     del known[sid]
 
+    def _check_frozen(self, moved, behind, now, real):
+        if moved or behind is None or behind < 1:
+            self.frozen = None
+            return
+        fr = self.frozen
+        if fr is None:
+            fr = self.frozen = {'since': real, 'checks': 0, 'busy': {}, 'reset': set()}
+        busy = _keeping_busy()
+        fr['checks'] += 1
+        for oid in busy:
+            fr['busy'][oid] = fr['busy'].get(oid, 0) + 1
+        if real - fr['since'] < FROZEN_SECONDS or fr['checks'] < FROZEN_CHECKS:
+            return
+        # whoever is only waiting for their turn gets it and is gone at the next look
+        always = [oid for oid in busy if fr['busy'][oid] == fr['checks'] and oid not in fr['reset']]
+        if not always:
+            game.warn_once('anti_stuck_frozen', '[anti_stuck] the game stands still, but not because of a Sim')
+        else:
+            obj = busy[always[0]]
+            fr['reset'].add(obj.id)
+            if getattr(obj, 'is_sim', False):
+                sims = {s.sim_id: s for s in game.instanced_sims()}
+                sims[obj.sim_id] = obj
+                self._reset_and_note(obj, obj.sim_id, tasks(obj), now, sims, 'kept the whole game standing still')
+            else:
+                self._reset(obj, 'kept the whole game standing still')
+        fr.update(since=real, checks=0, busy={})
+
     def _check(self, sim, sid, now, sims):
         pos = _pos_key(sim)
         vals = readings(sim)
         acts = activity(sim)
         todo = tasks(sim)
+        shown = getattr(sim, ANIMATED_ATTR, 0)
         orders = set(t.key for t in todo if t.by_player)
         rec = self.seen.get(sid)
         if (rec is None or now < rec['since'] or pos != rec['pos'] or _went_up(rec['vals'], vals)
-                or _went_on(rec['acts'], acts) or orders - rec['orders']):
-            self.seen[sid] = {'since': now, 'real': self.real, 'pos': pos, 'vals': vals, 'acts': acts, 'orders': orders}
+                or _went_on(rec['acts'], acts) or orders - rec['orders'] or _in_ww_scene(sim)
+                or (todo and shown != rec['shown'] and not _kept_waiting(sim))):
+            self.seen[sid] = {'since': now, 'real': self.real, 'pos': pos, 'vals': vals, 'acts': acts, 'orders': orders,
+                              'shown': shown, 'first_shown': shown}
             return
+        rec['shown'] = shown
         rec['vals'] = vals
         rec['acts'].update(acts)
         if now - rec['since'] < STUCK_MINUTES or self.real - rec['real'] < MIN_REAL_SECONDS:
             return
+        if not todo and shown != rec['first_shown']:
+            self._ask_autonomy(sim)
+        else:
+            self._reset_and_note(sim, sid, todo, now, sims, 'was stuck for {} game minutes'.format(STUCK_MINUTES))
+        self.seen.pop(sid, None)
+
+    def _reset_and_note(self, sim, sid, todo, now, sims, why):
         others = {oid: tasks(o) for oid, o in sims.items() if oid != sid and oid not in self.after}
-        if self._reset(sim):
+        if self._reset(sim, why):
             if todo:
                 first = todo[0]
                 old_key, when = self.last.get(sid, (None, now))
@@ -350,9 +485,8 @@ class Watcher(object):
             for oid, others_todo in others.items():
                 if _still_resetting(sims[oid]):
                     self.after[oid] = others_todo
-        self.seen.pop(sid, None)
 
-    def _reset(self, sim):
+    def _reset(self, sim, why):
         doing = []
         try:
             doing = [game.affordance_name(getattr(si, 'affordance', None)) for si, _r in game.sim_interactions(sim)]
@@ -361,8 +495,8 @@ class Watcher(object):
         try:
             from objects.object_enums import ResetReason
             sim.reset(ResetReason.RESET_EXPECTED, None, 'SimKit anti-stuck')
-            log.info('[anti_stuck] {} was stuck for {} game minutes ({}); reset'.format(
-                game.sim_name(sim.sim_info), STUCK_MINUTES, ', '.join(doing) or 'doing nothing'))
+            log.info('[anti_stuck] {} {} ({}); reset'.format(
+                game.sim_name(sim.sim_info) if hasattr(sim, 'sim_info') else sim, why, ', '.join(doing) or 'doing nothing'))
             return True
         except Exception:
             log.error('[anti_stuck] could not reset {}'.format(game.sim_name(getattr(sim, 'sim_info', None))))
@@ -379,12 +513,14 @@ class Watcher(object):
             log.info('[anti_stuck] {} goes on with {}'.format(who, ', '.join(done)))
         if failed:
             log.info('[anti_stuck] {} could not go on with {}'.format(who, ', '.join(failed)))
-        if done or have:
-            return
+        if not done and not have:
+            self._ask_autonomy(sim)
+
+    def _ask_autonomy(self, sim):
         try:
             sim.run_full_autonomy_next_ping()
         except Exception:
-            game.warn_once('anti_stuck_autonomy', '[anti_stuck] could not run autonomy after a reset')
+            game.warn_once('anti_stuck_autonomy', '[anti_stuck] could not run autonomy')
 
 
 WATCHER = Watcher()

@@ -1,5 +1,8 @@
 """A devoted Sim takes part in romance only with their object of devotion: every romantic or sexual
-interaction between a devoted Sim and anyone else fails its test (so it is neither offered nor chosen)."""
+interaction between a devoted Sim and anyone else fails its test (so it is neither offered nor chosen).
+
+A devoted Sim never cheats, so their object of devotion is never jealous over them: the game also starts that reaction
+when someone else shows interest in the devoted Sim. (The devoted Sim can still be jealous over the other.)"""
 from event_testing.results import TestResult
 from interactions.base.super_interaction import SuperInteraction
 
@@ -52,6 +55,8 @@ def block_reason(affordance, actor, target_sim):
     if not devoted_map() or not module_enabled():
         return None
     name = game.affordance_name(affordance)
+    if 'jealous' in name.lower() and devoted_map().get(target_sim.sim_id) == actor.sim_id:
+        return 'SimKit 忠诚伴侣: a devoted Sim never cheats'
     if not rel.is_romantic_name(name):
         return None
     if not (_old_enough(actor) and _old_enough(target_sim)):

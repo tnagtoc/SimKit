@@ -2056,6 +2056,11 @@ def run_tests():
         assert dv_block.block_reason(make_aff('social_Romance_Kiss'), mk(1), mk(2)) is None
         assert dv_block.block_reason(make_aff('social_Friendly_Chat'), mk(1), mk(3)) is None
         assert dv_block.block_reason(make_aff('ww_sex_start_Vaginal'), mk(3), mk(1))
+        # Someone else checking out the devoted Sim (1), and the object (2) being jealous over that; 1 may be jealous over 2
+        assert dv_block.block_reason(make_aff('mixer_Social_Attraction_CheckOut'), mk(3), mk(1))
+        assert dv_block.block_reason(make_aff('reaction_JealousyAggregate'), mk(2), mk(1))
+        assert dv_block.block_reason(make_aff('reaction_JealousyAggregate'), mk(1), mk(2)) is None
+        assert dv_block.block_reason(make_aff('reaction_JealousyAggregate'), mk(2), mk(3)) is None
         game.is_teen_or_older = lambda info: False
         assert dv_block.block_reason(make_aff('social_Romance_Kiss'), mk(1), mk(3)) is None
     finally:
@@ -2897,7 +2902,8 @@ def run_tests():
             game.sim_interactions = lambda sim: list(now33[0]) if sim is sim33 else []
             bed, toilet = types.SimpleNamespace(id=1), types.SimpleNamespace(id=2)
             bed_si, toilet_si = si33('bed_sleep', bed), si33('toilet-use-sitting', toilet, picked=1)
-            toilet_si.interaction_parameters = {'picked': 1}
+            toilet_si.aop = types.SimpleNamespace(interaction_parameters={'picked': 1})
+            toilet_si.interaction_parameters = {'picked': 1, 'from_zone_id': 5}     # added when it was made
             idle_si = si33('stand_Passive', user=False, source='autonomy')
             own_si = si33('computer_Browse', source='autonomy', user=False)
             stuck33 = [(stand_si, True), (idle_si, False), (bed_si, False), (toilet_si, False), (own_si, False)]
@@ -3013,6 +3019,84 @@ def run_tests():
         finally:
             for k, v in saved_push33.items():
                 setattr(game, k, v)
+        # New animations: doing something is not being stuck; with nothing to do only autonomy is asked; something
+        # queued that does not start is still found. One interaction both running and queued is one task.
+        read_si = types.SimpleNamespace(affordance=make_aff('book_read'), target=None)
+        nap_si = types.SimpleNamespace(affordance=make_aff('bed_Nap'), target=None)
+        sim33.run_full_autonomy_next_ping = lambda: asked33.append(1)
+        for doing, moving, want in (([(read_si, True), (read_si, False)], True, (0, 0)),
+                                    ([(read_si, True), (read_si, False)], False, (1, 0)),
+                                    ([(stand_si, True)], True, (0, 1)), ([(stand_si, True)], False, (1, 1)),
+                                    ([(stand_si, True), (nap_si, False)], True, (1, 0))):
+            asked33 = []
+            game.sim_interactions = lambda sim, doing=doing: list(doing)
+            setattr(sim33, aw.ANIMATED_ATTR, 0)
+            fresh()
+            for i in range(16):
+                setattr(sim33, aw.ANIMATED_ATTR, i if moving else 0)
+                step(1)
+            assert (len(resets), len(asked33)) == want, (doing, moving, resets, asked33)
+            assert len(aw.tasks(sim33)) == (0 if len(doing) == 1 else 1)
+        # A WickedWhims scene that is playing is left alone; one that is only queued is not
+        ww_si = types.SimpleNamespace(affordance=make_aff('TURBODRIVER:WickedWhims_Sex_Animation_Default'), target=None)
+        for running, want in ((True, 0), (False, 1)):
+            game.sim_interactions = lambda sim, running=running: [(ww_si, running)]
+            fresh()
+            quiet(16)
+            assert len(resets) == want, (running, resets)
+        # Time stands still for everybody: the one who keeps the timeline busy is reset, not those waiting their turn
+        o_behind33, o_busy33 = aw._behind, aw._keeping_busy
+        try:
+            late = [0.0]
+            aw._behind = lambda: late[0]
+            spin33 = types.SimpleNamespace(id=9, sim_id=9, is_sim=True, sim_info=types.SimpleNamespace(first_name='Q', last_name='K'),
+                                           reset=lambda *a: hit33.append(9))
+            other_busy = types.SimpleNamespace(id=8, sim_id=8, is_sim=True, sim_info=spin33.sim_info, reset=lambda *a: hit33.append(8))
+            looks = [0]
+
+            def busy33():
+                looks[0] += 1
+                return {8: other_busy, 9: spin33} if looks[0] % 3 == 0 else {9: spin33}
+            aw._keeping_busy = busy33
+            game.sim_interactions = lambda sim: [(stand_si, True)]
+
+            def stand_still(seconds):
+                for _ in range(seconds):
+                    real33[0] += 1
+                    late[0] += 0.7
+                    w.tick()
+            for paused, want in ((True, []), (False, [9])):
+                hit33 = []
+                fresh()
+                late[0] = 2.0
+                if paused:
+                    aw._behind = lambda: None
+                stand_still(12)
+                aw._behind = lambda: late[0]
+                assert hit33 == want, hit33
+            # Making up for lost time: hours in seconds, nobody is judged until it is over
+            del resets[:]
+            late[0] = 120.0
+            for _ in range(20):
+                late[0] -= 5.0
+                clock33[0] += 5
+                real33[0] += 1
+                w.tick()
+            assert resets == [], resets
+        finally:
+            aw._behind, aw._keeping_busy = o_behind33, o_busy33
+        # Who that is comes from the game's timeline: the owner at the root of whatever is due right now
+        H = types.SimpleNamespace
+        root33 = H(element=H(obj=H(id=5, reset=None), _parent_handle=None), when=None)
+        tl33 = H(now=10, heap=[H(when=10, element=H(_parent_handle=root33)), H(when=11, element=H(_parent_handle=None, obj=H(id=6, reset=None))),
+                               H(when=9, element=None)])
+        had_sv33 = sys.modules.get('services')
+        sys.modules['services'] = H(time_service=lambda: H(sim_timeline=tl33))
+        try:
+            assert list(aw._keeping_busy()) == [5]
+        finally:
+            sys.modules['services'] = had_sv33
+        game.sim_interactions = lambda sim: [(cook_si, True)]
         # Babies are left alone
         saved_sit33 = {k: sys.modules.get(k) for k in ('sims', 'sims.sim_info_types')}
         m_sit = types.ModuleType('sims.sim_info_types')
