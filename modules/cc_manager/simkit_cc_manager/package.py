@@ -7,6 +7,7 @@ SKINTONE = 0x0354796A
 SCULPT = 0x9D1AB874
 SIM_MODIFIER = 0xC5F6763E
 CAS_PRESET = 0xEAA32ADD
+THUMBNAIL = 0x3C1AF1F2
 # Found only in Create-a-Sim content: meshes, blends, skin / eye / clothing textures
 CAS_ONLY = {0x015A1849, 0x067CAA11, 0x0355E0A6, 0xDB43E069, 0x8B18FF6E, 0x3453CF95, 0xBA856C78, 0x2BC04EDF, 0x3C1AF1F2}
 # A file with any of these is furniture or a gameplay mod, not CAS content
@@ -64,6 +65,46 @@ def read_index(f):
     except struct.error:
         raise BadPackage('index is cut off')
     return out
+
+
+def split_picture(raw):
+    """(picture, transparency mask or None) from a CAS thumbnail: a JPEG with the mask as a grey PNG tucked in behind
+    its first header. None when it is neither that nor an ordinary JPEG or PNG."""
+    if raw[:8] == b'\x89PNG\r\n\x1a\n':
+        return raw, None
+    if raw[:2] != b'\xff\xd8':
+        return None
+    if raw[24:28] == b'ALFA':
+        end = 32 + struct.unpack_from('>I', raw, 28)[0]
+        if end < len(raw):
+            return raw[:20] + raw[end:], raw[32:end]
+    return raw, None
+
+
+def read_pictures(path, wanted=None):
+    """{instance: (picture, mask)} of the CAS thumbnails in a file: the largest for each of the wanted instances, or
+    with none given the one for its first part (any other if that has none). Also returns the ids of its parts."""
+    with open(path, 'rb') as f:
+        index = read_index(f)
+        parts = [e[1] for e in index if e[0] == CASP]
+        order = {i: n for n, i in reversed(list(enumerate(parts)))}
+        found = [e for e in index if e[0] == THUMBNAIL and (wanted is None or e[1] in wanted)]
+        found.sort(key=lambda e: (order.get(e[1], len(parts)), -e[3]))
+        out = {}
+        for _kind, inst, offset, size, comp in found:
+            if inst in out or comp not in (0, ZLIB):
+                continue
+            f.seek(offset)
+            raw = f.read(size)
+            try:
+                picture = split_picture(zlib.decompress(raw) if comp else raw)
+            except (struct.error, zlib.error):
+                picture = None
+            if picture:
+                out[inst] = picture
+                if wanted is None:
+                    break
+        return out, parts
 
 
 def read_casp(f, offset, size, comp):

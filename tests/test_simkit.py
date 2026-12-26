@@ -3945,6 +3945,37 @@ def run_tests():
         ccbin.add([('merged.package', 'b')])
         ccbin.cancel([i['id'] for i in ccbin.waiting()])
         assert not os.path.exists(os.path.dirname(ccbin.pending_path()))
+        # Pictures for the panel's list: from the CC file, or from the ones the game keeps; gone with the entry
+        import io as io36
+        from PIL import Image as Image36
+
+        def thumb36(colour):
+            """The game's format: a JPEG with the mask, a grey PNG, behind its 20-byte header."""
+            jpg, png = io36.BytesIO(), io36.BytesIO()
+            Image36.new('RGB', (16, 16), colour).save(jpg, 'JPEG')
+            Image36.new('L', (16, 16), 128).save(png, 'PNG')
+            j, p = jpg.getvalue(), png.getvalue()
+            return j[:20] + b'\xff\xe0' + struct.pack('>H', len(p) + 10) + b'ALFA' + struct.pack('>I', len(p)) + p + j[20:]
+        with_pic, no_pic = 'pic.package', 'nopic.package'
+        package36(os.path.join(mods36, with_pic), [(ccpkg.THUMBNAIL, P2, thumb36((0, 255, 0))), (ccpkg.CASP, P1, casp36(49, 6, 1)),
+                                                   (ccpkg.CASP, P2, casp36(49, 6, 1)), (ccpkg.THUMBNAIL, P1, thumb36((255, 0, 0)))], True)
+        package36(os.path.join(mods36, no_pic), [(ccpkg.CASP, P3, casp36(49, 6, 1))])
+        assert ccbin.add([(with_pic, 'p'), (no_pic, 'n')]) == 2
+        rows36 = {a['title']: a for a in ccbin._pending_actions() if a.get('title')}
+        with Image36.open(rows36['pic']['image']) as im:
+            assert im.size == (16, 16) and im.convert('RGB').getpixel((8, 8))[0] > 200      # the first part's picture
+        with Image36.open(rows36['pic']['image_mask']) as im:
+            assert im.getpixel((8, 8)) == 128
+        assert 'image' not in rows36['nopic']
+        package36(os.path.join(user36, 'localthumbcache.package'), [(ccpkg.THUMBNAIL, 5, b'x'), (ccpkg.THUMBNAIL, P3, thumb36((0, 0, 255)))])
+        ccbin.refresh()
+        rows36 = {a['title']: a for a in ccbin._pending_actions() if a.get('title')}
+        assert os.path.exists(rows36['nopic']['image']) and len(os.listdir(ccbin.preview_dir())) == 4
+        ccbin.cancel([rows36['pic']['item']])
+        assert len(os.listdir(ccbin.preview_dir())) == 2
+        ccbin.cancel([rows36['nopic']['item']])
+        assert not os.listdir(ccbin.preview_dir()) and not ccbin.waiting()
+        assert ccpkg.split_picture(b'nonsense') is None
         # An unreadable list stops the change instead of losing track of the bin
         with open(ccbin.list_path(), 'w') as f:
             f.write('{')

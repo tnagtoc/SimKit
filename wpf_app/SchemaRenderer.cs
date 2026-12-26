@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace SimKitPanel
 {
@@ -572,7 +573,7 @@ namespace SimKitPanel
             {
                 var planned = ModuleManager.PlannedByModule(_modDir, owner);
                 // Rebuild only when the list changed, so buttons are not replaced under the mouse.
-                string now = string.Join("|", planned.Select(a => JsonHelper.GetStr(a, "item")).ToArray());
+                string now = string.Join("|", planned.Select(a => JsonHelper.GetStr(a, "item") + JsonHelper.GetStr(a, "image")).ToArray());
                 if (now == shown) return;
                 shown = now;
                 host.Children.Clear();
@@ -585,6 +586,7 @@ namespace SimKitPanel
                     });
                     return;
                 }
+                bool pictures = planned.Any(a => !string.IsNullOrEmpty(JsonHelper.GetStr(a, "image")));
                 foreach (var a in planned)
                 {
                     string id = JsonHelper.GetStr(a, "item");
@@ -599,6 +601,18 @@ namespace SimKitPanel
                     };
                     DockPanel.SetDock(rm, Dock.Right);
                     dock.Children.Add(rm);
+                    if (pictures)
+                    {
+                        var pic = new Image
+                        {
+                            Width = 56, Height = 56, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 11, 0),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Source = LoadPicture(JsonHelper.GetStr(a, "image"), JsonHelper.GetStr(a, "image_mask"))
+                        };
+                        RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
+                        DockPanel.SetDock(pic, Dock.Left);
+                        dock.Children.Add(pic);
+                    }
                     var info = new StackPanel { Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
                     info.Children.Add(new TextBlock
                     {
@@ -621,6 +635,43 @@ namespace SimKitPanel
             try { refresh(); } catch { }
             _liveRefreshers.Add(refresh);
             return host;
+        }
+
+        /// <summary>A picture file, see-through where the optional mask picture (same size, grey) is dark. Null if unreadable.</summary>
+        private static ImageSource LoadPicture(string path, string maskPath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+                BitmapSource img = ReadPicture(path);
+                try
+                {
+                    if (!string.IsNullOrEmpty(maskPath) && File.Exists(maskPath))
+                    {
+                        BitmapSource mask = new FormatConvertedBitmap(ReadPicture(maskPath), PixelFormats.Gray8, null, 0);
+                        int w = img.PixelWidth, h = img.PixelHeight;
+                        if (mask.PixelWidth == w && mask.PixelHeight == h)
+                        {
+                            var colour = new byte[w * h * 4];
+                            var alpha = new byte[w * h];
+                            new FormatConvertedBitmap(img, PixelFormats.Bgra32, null, 0).CopyPixels(colour, w * 4, 0);
+                            mask.CopyPixels(alpha, w, 0);
+                            for (int i = 0; i < alpha.Length; i++) colour[i * 4 + 3] = alpha[i];
+                            img = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, colour, w * 4);
+                            img.Freeze();
+                        }
+                    }
+                }
+                catch { }
+                return img;
+            }
+            catch { return null; }
+        }
+
+        private static BitmapSource ReadPicture(string path)
+        {
+            // From memory, so the file stays free for the module to remove
+            return BitmapFrame.Create(new MemoryStream(File.ReadAllBytes(path)), BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
         }
 
         private void Save()

@@ -9,6 +9,7 @@ import stat
 import time
 
 from simkit_core import log, paths
+from simkit_cc_manager import package
 from simkit_cc_manager.library import mods_root
 
 KEEP_SECONDS = 30 * 24 * 3600
@@ -68,6 +69,59 @@ def _pending_actions():
             time.sleep(0.03)
 
 
+def preview_dir():
+    return os.path.join(paths.mod_dir(), 'SimKit_cc_manager_previews')
+
+
+def _preview(item, kind='image'):
+    return os.path.join(preview_dir(), item['id'] + ('.img' if kind == 'image' else '.mask'))
+
+
+def _make_previews(items):
+    """Pictures for the panel's list: the one in the CC file itself, else the one the game made and keeps."""
+    missing = {}
+    try:
+        for item in items:
+            if os.path.exists(_preview(item)):
+                continue
+            try:
+                pictures, parts = package.read_pictures(_source(item))
+            except (OSError, package.BadPackage):
+                continue
+            if pictures:
+                _save_preview(item, next(iter(pictures.values())))
+            elif parts:
+                missing[item['id']] = (item, parts)
+        made = os.path.join(os.path.dirname(mods_root()), 'localthumbcache.package')
+        if missing and os.path.exists(made):
+            pictures, _ = package.read_pictures(made, {p for _i, parts in missing.values() for p in parts})
+            for item, parts in missing.values():
+                picture = next((pictures[p] for p in parts if p in pictures), None)
+                if picture:
+                    _save_preview(item, picture)
+    except Exception:
+        log.error('[cc_manager] could not make the previews')
+
+
+def _save_preview(item, picture):
+    os.makedirs(preview_dir(), exist_ok=True)
+    for kind, data in (('mask', picture[1]), ('image', picture[0])):
+        if data:
+            with open(_preview(item, kind), 'wb') as f:
+                f.write(data)
+
+
+def _drop_previews(items):
+    """Pictures of files that are no longer on the list."""
+    keep = {i['id'] for i in items}
+    try:
+        for name in os.listdir(preview_dir()) if os.path.isdir(preview_dir()) else ():
+            if os.path.splitext(name)[0] not in keep:
+                os.remove(os.path.join(preview_dir(), name))
+    except OSError:
+        pass
+
+
 def _write_pending(items):
     """Make the panel's list hold exactly these files of ours; its own entries stay as they are."""
     old = _pending_actions()
@@ -76,8 +130,13 @@ def _write_pending(items):
         src, dst = _source(item), _binned(item)
         # The panel lists the entries that have a title, and takes one off by removing all with the same item
         actions.append({'kind': 'copy', 'staged': src, 'target': dst, 'owner': OWNER, 'item': item['id']})
-        actions.append({'kind': 'delete', 'target': src, 'owner': OWNER, 'item': item['id'],
-                        'title': os.path.splitext(os.path.basename(item['file']))[0], 'desc': item['text']})
+        shown = {'kind': 'delete', 'target': src, 'owner': OWNER, 'item': item['id'],
+                 'title': os.path.splitext(os.path.basename(item['file']))[0], 'desc': item['text']}
+        for key, kind in (('image', 'image'), ('image_mask', 'mask')):
+            if os.path.exists(_preview(item, kind)):
+                shown[key] = _preview(item, kind)
+        actions.append(shown)
+    _drop_previews(items)
     if actions == old:
         return
     folder = os.path.dirname(pending_path())
@@ -149,6 +208,7 @@ def refresh(now=None):
 def _set_waiting(items):
     if items:
         os.makedirs(bin_dir(), exist_ok=True)
+        _make_previews(items)
     _write_pending(items)
     if items:
         start_watcher()
