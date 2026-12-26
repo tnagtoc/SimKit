@@ -7,7 +7,7 @@ from event_testing.results import TestResult
 from interactions.base.super_interaction import SuperInteraction
 
 from simkit_core import game, log
-from simkit_core.injector import inject_classmethod
+from simkit_core.injector import inject_classmethod, inject_method
 from simkit_devoted import config, rel
 
 _maps_for = [None, {}]
@@ -97,6 +97,47 @@ def _check(cls, target, context):
     except Exception:
         game.warn_once('dv_test', '[devoted] interaction check failed')
     return None
+
+
+def queue_reason(sim, interaction):
+    """Why this interaction may not enter the Sim's queue, or None. Mods can queue things without the game's test, and
+    joining others has a bed or a place as its target: here everyone taking part is known."""
+    if sim is None or not devoted_map() or not module_enabled():
+        return None
+    affordance = getattr(interaction, 'affordance', None)
+    name = game.affordance_name(affordance)
+    romantic = rel.is_romantic_name(name)
+    if not romantic and not rel.is_ww_interaction_name(name):
+        return None
+    for other in rel.si_other_sims(interaction, sim):
+        if romantic:
+            reason = block_reason(affordance, sim, other)
+            if reason:
+                return reason
+        elif forbidden_pair(sim.sim_id, other.sim_id) and (name, sim.sim_id, other.sim_id) not in _logged:
+            _logged.add((name, sim.sim_id, other.sim_id))
+            log.info('[devoted] let through {} between {} and {}'.format(
+                name, game.sim_name(sim.sim_info), game.sim_name(other.sim_info)))
+    return None
+
+
+def _queue_gate(original, self, interaction, *args, **kwargs):
+    try:
+        reason = queue_reason(self.sim, interaction)
+        if reason:
+            return TestResult(False, reason)
+    except Exception:
+        game.warn_once('dv_queue', '[devoted] queue check failed')
+    return original(self, interaction, *args, **kwargs)
+
+
+try:
+    from interactions.interaction_queue import InteractionQueue
+    inject_method(InteractionQueue, 'append')(_queue_gate)
+    if hasattr(InteractionQueue, 'insert_next'):
+        inject_method(InteractionQueue, 'insert_next')(_queue_gate)
+except Exception:
+    game.warn_once('dv_queue_hook', '[devoted] could not hook the interaction queue')
 
 
 @inject_classmethod(SuperInteraction, '_test')

@@ -2061,6 +2061,32 @@ def run_tests():
         assert dv_block.block_reason(make_aff('reaction_JealousyAggregate'), mk(2), mk(1))
         assert dv_block.block_reason(make_aff('reaction_JealousyAggregate'), mk(1), mk(2)) is None
         assert dv_block.block_reason(make_aff('reaction_JealousyAggregate'), mk(2), mk(3)) is None
+        # Joining: 1 is devoted to 2; 3 and 4 are at it on a bed. Whoever takes part counts, whatever the target is
+        saved_j = {k: getattr(game, k) for k in ('instanced_sims', 'sim_interactions')}
+        try:
+            NS = types.SimpleNamespace
+            s1, s2, s3 = mk(1), mk(2), mk(3)
+            bed30 = NS(part_owner=None)
+            busy = {}
+            game.instanced_sims = lambda: [s1, s2, s3]
+            game.sim_interactions = lambda sim: busy.get(sim.sim_id, [])
+            gate = lambda sim, si: dv_block._queue_gate(lambda q, i: 'queued', NS(sim=sim), si)
+            woo = lambda name, target, **k: NS(affordance=make_aff(name), target=target, **k)
+            J = 'TURBODRIVER:WickedWhims_Something_Join'
+            assert gate(s1, woo('[Join]bed_WooHoo', bed30)) == 'queued'
+            assert not gate(s1, woo('[Join]bed_WooHoo', bed30, join_interaction=NS(sim=s3)))
+            assert not gate(s1, woo(J, s3)) and not gate(s3, woo(J, s1))
+            busy[3] = [(woo('bed_WooHoo', NS(part_owner=bed30)), True)]
+            assert not gate(s1, woo('[Join]bed_WooHoo', bed30))              # 3 is already there
+            busy.clear()
+            assert gate(s1, woo(J, s2)) == 'queued'
+            busy[2] = [(woo('bed_WooHoo', s3), True)]
+            assert not gate(s1, woo(J, s2))                                 # their partner, but together with 3
+            assert gate(s2, woo(J, s3)) == 'queued'                         # 2 is free to
+            assert gate(s1, woo('sim_Chat', s3)) == 'queued'
+        finally:
+            for k, v in saved_j.items():
+                setattr(game, k, v)
         game.is_teen_or_older = lambda info: False
         assert dv_block.block_reason(make_aff('social_Romance_Kiss'), mk(1), mk(3)) is None
     finally:

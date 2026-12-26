@@ -327,7 +327,7 @@ ROMANCE_WORDS = (
     'seduc', 'smooch', 'gosteady', 'go_steady', 'askondate', 'ask_on_date', 'ask_to_be', 'pickupline',
     'pick_up_line', 'lovey', 'serenade', 'cuddle', 'snuggle', 'attraction',
 )
-WW_SEX_WORDS = ('sex', 'woohoo', 'seduc', 'strip', 'naked', 'masturbat')
+WW_SEX_WORDS = ('sex', 'woohoo', 'seduc', 'strip', 'naked', 'masturbat', 'join', 'threesome', 'orgy')
 
 
 def is_ww_interaction_name(name):
@@ -351,17 +351,57 @@ def is_intimate_name(name):
     return 'woohoo' in n or 'trytobaby' in n or 'try_for_baby' in n or 'tryforbaby' in n or is_ww_sex_name(n)
 
 
-def si_other_sims(si, actor):
-    """Other Sims taking part in an interaction: its target and its target-Sim participants."""
+def _intimate_with(sim, seen):
+    """Sims that are being intimate with this Sim right now."""
     out = []
+    for si, running in game.sim_interactions(sim):
+        if running and is_intimate_name(game.affordance_name(getattr(si, 'affordance', None))):
+            out.extend(o for o in si_other_sims(si, sim, False) if o not in seen)
+    return out
+
+
+def _intimate_on(obj):
+    """Sims being intimate on this object (a bed, a hot tub, ...) right now."""
+    whole = getattr(obj, 'part_owner', None) or obj
+    out = []
+    for sim in game.instanced_sims():
+        for si, running in game.sim_interactions(sim):
+            tgt = getattr(si, 'target', None)
+            if running and tgt is not None and (getattr(tgt, 'part_owner', None) or tgt) is whole \
+                    and is_intimate_name(game.affordance_name(getattr(si, 'affordance', None))):
+                out.append(sim)
+                break
+    return out
+
+
+def si_other_sims(si, actor, joining=True):
+    """Other Sims taking part in an interaction: its target, its target-Sim and picked participants, whoever it joins,
+    and (joining) those already being intimate with them or on the same object."""
+    out = []
+
+    def add(sims):
+        for s in sims:
+            if getattr(s, 'sim_info', None) is not None and s is not actor and s not in out:
+                out.append(s)
     tgt = getattr(si, 'target', None)
-    if getattr(tgt, 'sim_info', None) is not None and tgt is not actor:
-        out.append(tgt)
+    add([tgt])
+    add([getattr(getattr(si, 'join_interaction', None), 'sim', None)])
     try:
         from interactions import ParticipantType
-        for p in si.get_participants(ParticipantType.TargetSim) or ():
-            if getattr(p, 'sim_info', None) is not None and p is not actor and p not in out:
-                out.append(p)
+        for kind in ('TargetSim', 'PickedSim'):
+            kind = getattr(ParticipantType, kind, None)
+            if kind is not None:
+                found = [p for p in si.get_participants(kind) or ()]
+                add([p if getattr(p, 'sim_info', None) is not None or not hasattr(p, 'get_sim_instance')
+                     else p.get_sim_instance() for p in found])
     except Exception:
         pass
+    if joining and is_intimate_name(game.affordance_name(getattr(si, 'affordance', None))):
+        try:
+            for sim in list(out):
+                add(_intimate_with(sim, out))
+            if tgt is not None and getattr(tgt, 'sim_info', None) is None:
+                add(_intimate_on(tgt))
+        except Exception:
+            game.warn_once('dv_joining', '[devoted] could not see who is already there')
     return out
