@@ -74,8 +74,10 @@ def _write_pending(items):
     actions = [a for a in old if a.get('owner') != OWNER]
     for item in items:
         src, dst = _source(item), _binned(item)
-        actions.append({'kind': 'copy', 'staged': src, 'target': dst, 'owner': OWNER, 'cc': item['id']})
-        actions.append({'kind': 'delete', 'target': src, 'owner': OWNER, 'cc': item['id']})
+        # The panel lists the entries that have a title, and takes one off by removing all with the same item
+        actions.append({'kind': 'copy', 'staged': src, 'target': dst, 'owner': OWNER, 'item': item['id']})
+        actions.append({'kind': 'delete', 'target': src, 'owner': OWNER, 'item': item['id'],
+                        'title': os.path.splitext(os.path.basename(item['file']))[0], 'desc': item['text']})
     if actions == old:
         return
     folder = os.path.dirname(pending_path())
@@ -91,16 +93,16 @@ def _write_pending(items):
 
 
 def _state(item, queued):
-    """'waiting' for the game to close, 'bin', or None when there is nothing left to keep track of."""
+    """'waiting' for the game to close, 'bin', or None: taken off the list, also when that was done in the panel."""
     in_mods, in_bin = os.path.exists(_source(item)), os.path.exists(_binned(item))
     if in_bin and (item['id'] not in queued or not in_mods):
         return 'bin'
-    return 'waiting' if in_mods else None
+    return 'waiting' if in_mods and item['id'] in queued else None
 
 
 def _read():
     items = _load()
-    queued = {a.get('cc') for a in _pending_actions() if a.get('owner') == OWNER}
+    queued = {a.get('item') or a.get('cc') for a in _pending_actions() if a.get('owner') == OWNER}
     return [(i, s) for i, s in ((i, _state(i, queued)) for i in items) if s]
 
 

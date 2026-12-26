@@ -3396,6 +3396,14 @@ def run_tests():
         assert ccbin.add([(hair, 'a')]) == 0
         assert os.path.exists(full36) and len(ccbin.waiting()) == 2 and not ccbin.binned()
         assert ccbin._pending_actions()[0] == mine36 and len(ccbin._pending_actions()) == 5
+        # What the panel lists and takes off (ModuleManager.PlannedByModule and CancelPlanned)
+        listed36 = [a for a in ccbin._pending_actions() if a.get('owner') == 'cc_manager' and a.get('title')]
+        assert [(a['title'], a['desc']) for a in listed36] == [('头发', 'a'), ('merged', 'b')]
+        ccbin._save(ccbin.pending_path(), {'actions': [a for a in ccbin._pending_actions() if a.get('item') != listed36[1]['item']]})
+        assert [i['file'] for i in ccbin.waiting()] == [hair]
+        ccbin.refresh()                                             # it stays off the list
+        assert [i['file'] for i in ccbin.waiting()] == [hair] and len(ccbin._pending_actions()) == 3
+        assert ccbin.add([('merged.package', 'b')]) == 1
         # Taking one off the list
         assert ccbin.cancel([i['id'] for i in ccbin.waiting() if i['file'] == 'merged.package']) == 1
         assert len(ccbin._pending_actions()) == 3
@@ -3437,6 +3445,46 @@ def run_tests():
     finally:
         paths._base, ccbin.start_watcher = base36, saved_watcher
         shutil.rmtree(tmp36, ignore_errors=True)
+    # The panel's button opens the window once, for the selected Sim; one left from before the game started is ignored
+    def cc_button_36():
+        import json as js
+        fakes = {}
+        for name, attrs in (('interactions.base.immediate_interaction', {'ImmediateSuperInteraction': object}),
+                            ('event_testing.results', {'TestResult': object}),
+                            ('sims4.localization', {'LocalizationHelperTuning': object}),
+                            ('simkit_cc_manager.menu', {})):
+            fakes[name] = types.ModuleType(name)
+            fakes[name].__dict__.update(attrs)
+        opened = []
+        fakes['simkit_cc_manager.menu'].open_menu = opened.append
+        kept = {n: sys.modules.get(n) for n in list(fakes) + ['simkit_cc_manager.pie']}
+        sys.modules.pop('simkit_cc_manager.pie', None)
+        sys.modules.update(fakes)
+        import simkit_cc_manager as ccmod
+        ccmod.menu = fakes['simkit_cc_manager.menu']
+        folder, base, sim = tempfile.mkdtemp(), paths._base, game.active_sim
+        try:
+            from simkit_cc_manager import pie as ccpie
+            paths._base = folder
+            game.active_sim = lambda: types.SimpleNamespace(sim_info='S')
+            with open(os.path.join(PROJ, 'modules', 'cc_manager', 'module.json'), encoding='utf-8') as f:
+                name = next(i['file'] for i in js.load(f)['schema'] if i['type'] == 'button')
+            open(os.path.join(folder, name), 'w').close()
+            ccpie.forget_request()
+            ccpie.poll_request()
+            assert not opened
+            open(os.path.join(folder, name), 'w').close()
+            ccpie.poll_request()
+            ccpie.poll_request()
+            assert opened == ['S'] and not os.listdir(folder)
+        finally:
+            paths._base, game.active_sim = base, sim
+            shutil.rmtree(folder, ignore_errors=True)
+            for n, m in kept.items():
+                sys.modules.pop(n, None)
+                if m is not None:
+                    sys.modules[n] = m
+    cc_button_36()
     # The click option's package holds the interaction the script looks for
     with open(os.path.join(PROJ, 'modules', 'cc_manager', 'SimKit_CCManager.package'), 'rb') as f:
         idx36 = ccpkg.read_index(f)

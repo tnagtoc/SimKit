@@ -131,7 +131,7 @@ namespace SimKitPanel
 
                     UIElement control = BuildControl(type, key, item);
                     // A multi-select list can be wide, so it sits under the description instead of on the right.
-                    bool controlBelow = type == "multiselect" || type == "list";
+                    bool controlBelow = type == "multiselect" || type == "list" || type == "pending_list";
                     if (control != null && !controlBelow)
                     {
                         DockPanel.SetDock(control, Dock.Right);
@@ -334,6 +334,24 @@ namespace SimKitPanel
                 return btn;
             }
             if (type == "list") return BuildList(key, item);
+            if (type == "pending_list") return BuildPendingList(item);
+            if (type == "button")
+            {
+                // Leaves the file named in "file" for the module, which looks for it while the game runs.
+                string file = JsonHelper.GetStr(item, "file");
+                var btn = UiFactory.MakeButton(JsonHelper.GetStr(item, "button"), Theme.Primary, "#FFFFFF", true, 14, 6, null, null, 16, 14);
+                btn.VerticalAlignment = VerticalAlignment.Center;
+                btn.Click += (s, e) =>
+                {
+                    if (string.IsNullOrEmpty(file) || file.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
+                    bool running = ModuleManager.IsSims4Running();
+                    if (running)
+                        JsonHelper.SaveAtomic(Path.Combine(_modDir, file), new Dictionary<string, object> { { "open", true } });
+                    string said = JsonHelper.GetStr(item, running ? "done_text" : "offline_text");
+                    if (_onToast != null && !string.IsNullOrEmpty(said)) _onToast(said);
+                };
+                return btn;
+            }
             if (type == "int" || type == "text")
             {
                 string def = item.ContainsKey("default") && item["default"] != null ? item["default"].ToString() : "";
@@ -540,6 +558,69 @@ namespace SimKitPanel
                 });
             }
             return outer;
+        }
+
+        // ---- pending_list: what the module does when the game closes (see ModuleManager.PlannedByModule) ----
+        // Item options: remove_label, empty_text
+        private UIElement BuildPendingList(Dictionary<string, object> item)
+        {
+            string owner = JsonHelper.GetStr(_meta, "id");
+            var host = new StackPanel();
+            string shown = null;
+            Action refresh = null;
+            refresh = () =>
+            {
+                var planned = ModuleManager.PlannedByModule(_modDir, owner);
+                // Rebuild only when the list changed, so buttons are not replaced under the mouse.
+                string now = string.Join("|", planned.Select(a => JsonHelper.GetStr(a, "item")).ToArray());
+                if (now == shown) return;
+                shown = now;
+                host.Children.Clear();
+                if (planned.Count == 0)
+                {
+                    host.Children.Add(new TextBlock
+                    {
+                        Text = JsonHelper.GetStr(item, "empty_text"), FontFamily = UiFactory.MainFont, FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap, Foreground = AppMeta.Brush(Theme.InkSecondary)
+                    });
+                    return;
+                }
+                foreach (var a in planned)
+                {
+                    string id = JsonHelper.GetStr(a, "item");
+                    var dock = new DockPanel();
+                    var rm = UiFactory.MakeButton(JsonHelper.GetStr(item, "remove_label", "✕"), Theme.DangerBg, Theme.DangerFg, false, 10, 4, Theme.DangerBorder, null, 16, 12);
+                    rm.FontSize = 11.5;
+                    rm.VerticalAlignment = VerticalAlignment.Center;
+                    rm.Click += (s, e) =>
+                    {
+                        try { ModuleManager.CancelPlanned(_modDir, owner, id); refresh(); }
+                        catch (Exception ex) { if (_onToast != null) _onToast(ex.Message); }
+                    };
+                    DockPanel.SetDock(rm, Dock.Right);
+                    dock.Children.Add(rm);
+                    var info = new StackPanel { Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+                    info.Children.Add(new TextBlock
+                    {
+                        Text = JsonHelper.GetStr(a, "title"), FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                        Foreground = AppMeta.Brush(Theme.InkPrimary), TextWrapping = TextWrapping.Wrap
+                    });
+                    info.Children.Add(new TextBlock
+                    {
+                        Text = JsonHelper.GetStr(a, "desc"), FontFamily = UiFactory.MainFont, FontSize = 11.5,
+                        Foreground = AppMeta.Brush(Theme.InkSecondary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0)
+                    });
+                    dock.Children.Add(info);
+                    host.Children.Add(new Border
+                    {
+                        Background = AppMeta.Brush(Theme.GlassWell), CornerRadius = new CornerRadius(12), Child = dock,
+                        Padding = new Thickness(13, 9, 11, 9), Margin = new Thickness(0, 0, 0, 7)
+                    });
+                }
+            };
+            try { refresh(); } catch { }
+            _liveRefreshers.Add(refresh);
+            return host;
         }
 
         private void Save()

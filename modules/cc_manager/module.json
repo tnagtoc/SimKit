@@ -1,12 +1,27 @@
 {
   "id": "cc_manager",
   "name": "CC 管理",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "tnagtoc",
   "icon": "cc_manager.png",
   "ui_type": "schema",
   "script_file": "SimKit_CCManager.ts4script",
   "description": "点击模拟人，选择不想要的衣服、五官、皮肤细节等 CC，关闭游戏后自动移到回收站，30 天后删除。",
-  "changelog": "v1.0.1：更换图标。\nv1.0.0：初始发布。",
-  "schema": []
+  "changelog": "v1.0.2：可以在面板里打开 CC 管理，查看准备移除的 CC，也可以取消移除。\nv1.0.1：更换图标。\nv1.0.0：初始发布。",
+  "schema": [
+    {
+      "type": "button",
+      "label": "选择要移除的 CC",
+      "button": "在游戏中打开",
+      "file": "SimKit_cc_manager_open.json",
+      "done_text": "已在游戏中打开",
+      "offline_text": "请先进入游戏"
+    },
+    {
+      "type": "pending_list",
+      "label": "准备移除的 CC",
+      "remove_label": "取消移除",
+      "empty_text": "没有准备移除的 CC。"
+    }
+  ]
 }

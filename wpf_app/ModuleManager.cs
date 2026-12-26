@@ -260,6 +260,40 @@ namespace SimKitPanel
             }
         }
 
+        /// <summary>The files a module has planned to remove once the game closes: its entries in pending.json with a title.</summary>
+        public static List<Dictionary<string, object>> PlannedByModule(string modDir, string owner)
+        {
+            string path = Path.Combine(modDir, "_pending_updates", "pending.json");
+            if (!File.Exists(path)) return new List<Dictionary<string, object>>();
+            return JsonHelper.EnsureList(JsonHelper.LoadDict(path), "actions").OfType<Dictionary<string, object>>()
+                .Where(a => JsonHelper.GetStr(a, "owner") == owner && !string.IsNullOrEmpty(JsonHelper.GetStr(a, "title"))).ToList();
+        }
+
+        /// <summary>Takes one planned item of a module off the list, so nothing happens to it when the game closes.</summary>
+        public static void CancelPlanned(string modDir, string owner, string item)
+        {
+            string dir = Path.Combine(modDir, "_pending_updates");
+            string path = Path.Combine(dir, "pending.json");
+            using (var gate = new System.Threading.Mutex(false, "SimKit_ApplyUpdates_Mutex"))
+            {
+                try { gate.WaitOne(); }
+                catch (System.Threading.AbandonedMutexException) { }
+                try
+                {
+                    if (!File.Exists(path)) return;
+                    var pend = JsonHelper.LoadDict(path);
+                    var actions = JsonHelper.EnsureList(pend, "actions");
+                    foreach (var a in actions.OfType<Dictionary<string, object>>()
+                        .Where(x => JsonHelper.GetStr(x, "owner") == owner && JsonHelper.GetStr(x, "item") == item).ToList())
+                        actions.Remove(a);
+                    if (actions.Count > 0) { JsonHelper.SaveAtomic(path, pend); return; }
+                    File.Delete(path);
+                    if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir);
+                }
+                finally { gate.ReleaseMutex(); }
+            }
+        }
+
         /// <summary>Versions already downloaded and waiting for the game to close: module id (or "core") -> version.</summary>
         private Dictionary<string, string> StagedVersions()
         {
