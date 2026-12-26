@@ -1,12 +1,12 @@
 {
-  "suite_version": "1.4.6",
+  "suite_version": "1.4.7",
   "repo": "https://github.com/tnagtoc/SimKit",
   "panel": {
-    "version": "1.4.2",
-    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/SimKit_Panel.exe",
-    "sha256": "b437c04f24967eaadc6cf9a99074a84317ef47f807a9543f3278d840ed25dec6",
+    "version": "1.4.3",
+    "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/SimKit_Panel.exe",
+    "sha256": "ea2494ef3cff6c05f3f3a0008aaf103aa707666458fef47bb0b5c43cd28b497a",
     "size": 782848,
-    "changelog": "v1.4.2：模块设置页可以显示准备移除的文件并逐条取消，也可以在游戏中打开模块的窗口。\nv1.4.1：模块中心按下载次数排序；模块不再共用图标。\nv1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
+    "changelog": "v1.4.3：模块中心分开显示最新正式版和最新测试版，可以分别更新；自动更新只更新正式版。\nv1.4.2：模块设置页可以显示准备移除的文件并逐条取消，也可以在游戏中打开模块的窗口。\nv1.4.1：模块中心按下载次数排序；模块不再共用图标。\nv1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。"
   },
   "core": {
     "version": "1.0.3",
@@ -14,12 +14,12 @@
     "files": [
       {
         "name": "SimKit_Core.ts4script",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/SimKit_Core.ts4script",
-        "sha256": "88661d413050727b353b44d407528e05dcc10af25c97d4010579e98dbf80942e"
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/SimKit_Core.ts4script",
+        "sha256": "1bf5d1d3ec23c068cf899207eb764ebd3c6ed898050f6b2342e296431f0615e8"
       },
       {
         "name": "SimKit_Core.package",
-        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/SimKit_Core.package",
+        "url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/SimKit_Core.package",
         "sha256": "409f889e12cf3884f77ffa800391069b8449344ba10a48615bae0181cbc10c36"
       }
     ]
@@ -29,6 +29,7 @@
       "id": "anti_stuck",
       "name": "防卡住",
       "version": "1.0.3",
+      "channel": "测试版",
       "author": "tnagtoc",
       "icon": "anti_stuck.png",
       "ui_type": "schema",
@@ -39,16 +40,17 @@
       "files": [
         "SimKit_AntiStuck.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/module_anti_stuck.zip",
-      "sha256": "5f20dce7b5dbe348a9997ba13de0dd0947e6370587ae19352b285d77725f5a26",
-      "size": 22763,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_anti_stuck.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/module_anti_stuck.zip",
+      "sha256": "1dbff319412c880a65cdee2e80c4c0ee67c204024eba2898e674fb3fc9754102",
+      "size": 22781,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_anti_stuck.png",
       "icon_sha256": "d36104fbb2253bb1c3d2f477a1bce29efd7deba507647c15755666bdfebadf23"
     },
     {
       "id": "baby_care",
       "name": "更好的婴幼儿照顾",
       "version": "1.0.3",
+      "channel": "测试版",
       "author": "tnagtoc",
       "icon": "baby_care.png",
       "ui_type": "builtin_baby_care",
@@ -112,16 +114,17 @@
       "files": [
         "SimKit_BabyCare.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/module_baby_care.zip",
-      "sha256": "deaf7ab47d7f7ca47df95accd33ccb73217f28b0e5bb1556704a8607a5fcf568",
-      "size": 64624,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_baby_care.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/module_baby_care.zip",
+      "sha256": "6dad3bab5d78e7a3b4647c83044e127beefc9541b8ecb7de3e8dc4e6836a4aaa",
+      "size": 64638,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_baby_care.png",
       "icon_sha256": "1e4a30232a6320d096158225716b13aa01239df00bccbf0a32154d0a9fd96bf9"
     },
     {
       "id": "cc_manager",
       "name": "CC 管理",
       "version": "1.0.2",
+      "channel": "测试版",
       "author": "tnagtoc",
       "icon": "cc_manager.png",
       "ui_type": "schema",
@@ -148,16 +151,17 @@
         "SimKit_CCManager.ts4script",
         "SimKit_CCManager.package"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/module_cc_manager.zip",
-      "sha256": "668e8328f613f91aab3687d365e22bfbf761ae8cee3dea137890e2dd3c2ddb73",
-      "size": 86869,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_cc_manager.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/module_cc_manager.zip",
+      "sha256": "e6633694181607fd6090baa0e716f5268e3e4b6880133ec02c45dd5ae8ee9788",
+      "size": 86882,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_cc_manager.png",
       "icon_sha256": "57d3b20184b7cb410c41333c464c69329fa758df4be6a05210a763c10eec9b4b"
     },
     {
       "id": "devoted",
       "name": "忠诚伴侣",
       "version": "1.1.1",
+      "channel": "正式版",
       "author": "tnagtoc",
       "icon": "devoted.png",
       "ui_type": "schema",
@@ -203,16 +207,17 @@
       "files": [
         "SimKit_Devoted.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/module_devoted.zip",
-      "sha256": "7a1f3852932a18060051bab464ba10c8bb6578f9f3593cdc4ec6c7b5bf64e505",
-      "size": 44209,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_devoted.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/module_devoted.zip",
+      "sha256": "5927c54e4b4cc38c93fb31efc117be37423f5b506e0f5a2f2063d9279a171336",
+      "size": 44234,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_devoted.png",
       "icon_sha256": "d8e033835e9baf041263e7fcbc9f7e31fb25797ea51fe1a29213f18e9fd8ca4c"
     },
     {
       "id": "diagnostics",
       "name": "运行诊断",
       "version": "1.0.2",
+      "channel": "测试版",
       "author": "tnagtoc",
       "icon": "diagnostics.png",
       "ui_type": "schema",
@@ -223,16 +228,17 @@
       "files": [
         "SimKit_Diagnostics.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/module_diagnostics.zip",
-      "sha256": "db6ae864d3add7c15b3503336f1463aa490b1d7f9d30e8aff81fbd971eef085c",
-      "size": 16473,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_diagnostics.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/module_diagnostics.zip",
+      "sha256": "873119039016b4b9baa412f40461fe56b8b1043ccf1e537b0e2ecf12b62a6d94",
+      "size": 16488,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_diagnostics.png",
       "icon_sha256": "3fd42b6080bf6acd2e42b098c314fc1d8b77e72e51ac4def5dcd4ac0ed5f186d"
     },
     {
       "id": "homework_faster",
       "name": "更快地完成作业",
       "version": "1.0.6",
+      "channel": "正式版",
       "author": "tnagtoc",
       "icon": "homework.png",
       "ui_type": "schema",
@@ -263,16 +269,17 @@
       "files": [
         "SimKit_HomeworkFaster.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/module_homework_faster.zip",
-      "sha256": "d2ad00abf5113d9f3b773b44c0444197efbb35bb0b432de1d4bb4113c2ae0e44",
-      "size": 16219,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_homework_faster.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/module_homework_faster.zip",
+      "sha256": "0ff992398851704d615e3a6c5fbffece8bd87607a88a21bd3025a92dcd43673c",
+      "size": 16238,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_homework_faster.png",
       "icon_sha256": "2fff16801b7d505b35405d0cf5ff0fc6f4d074f13b0a2c3285fa46ddb96da791"
     },
     {
       "id": "schedules",
       "name": "模拟人日程表",
       "version": "1.1.2",
+      "channel": "正式版",
       "author": "tnagtoc",
       "icon": "menu.png",
       "ui_type": "builtin_schedules",
@@ -444,23 +451,23 @@
       "files": [
         "SimKit_Schedules.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/module_schedules.zip",
-      "sha256": "f4743b321df956445a45539e722283565f884b5a78266574ca53be00315c81a0",
-      "size": 186790,
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/module_schedules.zip",
+      "sha256": "354ab668f314294760c664d318bf35ad1bdcba3a9a15f2a4084a1151f1ddf8cf",
+      "size": 186803,
       "extra_icons": [
         {
           "icon": "activity_animals.png",
-          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_schedules_activity_animals.png",
+          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_schedules_activity_animals.png",
           "icon_sha256": "062c362c90cf91109fd04537a34cadd8b0ff033455d70ff8e7e930fbc8824494"
         },
         {
           "icon": "activity_exercise.png",
-          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_schedules_activity_exercise.png",
+          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_schedules_activity_exercise.png",
           "icon_sha256": "c9cdaa4920fa7437321e5678ac97a1b4ccf88b07ec9e8c802e7b49210bbddcdd"
         },
         {
           "icon": "activity_recreation.png",
-          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_schedules_activity_recreation.png",
+          "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_schedules_activity_recreation.png",
           "icon_sha256": "fe00d7ceac595371d02804a37e15ed8b6f8f93bc8d063228d6ff38a50f0607a9"
         }
       ]
@@ -469,6 +476,7 @@
       "id": "ww_relationship",
       "name": "WW 亲密增进关系",
       "version": "1.0.2",
+      "channel": "正式版",
       "author": "tnagtoc",
       "icon": "ww_relationship.png",
       "ui_type": "schema",
@@ -501,10 +509,10 @@
       "files": [
         "SimKit_WWRelationship.ts4script"
       ],
-      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/module_ww_relationship.zip",
-      "sha256": "9bd4e9321a32cabf8089ad2aa6c1735b20eb3162616114242a2b5b7a90f04b46",
-      "size": 19642,
-      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.6/icon_ww_relationship.png",
+      "zip_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/module_ww_relationship.zip",
+      "sha256": "1ba1243e375b45517d1c0eed0f7a6ab32eddaf2cda41b427bf6678ed1d8912ee",
+      "size": 19659,
+      "icon_url": "https://github.com/tnagtoc/SimKit/releases/download/v1.4.7/icon_ww_relationship.png",
       "icon_sha256": "de89776d174a7e3344caf3ec9592c1cee78a936ea15edbe16fd1018579ca4b25"
     }
   ]
