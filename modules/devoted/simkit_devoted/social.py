@@ -1,4 +1,4 @@
-"""The social interactions this module starts (proposal, wedding ceremony, fight with a rival), and the proposals that
+"""The social interactions this module starts (proposal, fight with a rival), and the proposals that
 are always accepted."""
 import services
 
@@ -7,13 +7,11 @@ from simkit_core.injector import inject_method
 from simkit_devoted import rel
 
 PROPOSE = (26139, 'mixer_social_Propose_targeted_romance_relationship')
-CEREMONY = (14094, 'sim_HaveWedding_Field_Groom')     # the game's "elope": vows, rings, kiss, then married
 FIGHT = (26138, 'mixer_social_Fight_targeted_mean')
 CHAT = (13998, 'sim_Chat')     # the conversation a social interaction runs in
 
 _found = {}
 _agreed = set()     # (proposing Sim id, other Sim id): the player already said yes
-_quiet = set()      # frozenset of the two Sim ids: their ceremony has no wedding music
 
 
 def _interaction(which):
@@ -66,36 +64,6 @@ def _start(which, sim, target):
 def propose(sim, target):
     _agreed.add((sim.sim_id, target.sim_id))
     return _start(PROPOSE, sim, target)
-
-
-def ceremony(sim, target):
-    _quiet.add(frozenset((sim.sim_id, target.sim_id)))
-    return _start(CEREMONY, sim, target)
-
-
-def in_ceremony(sim):
-    return any('havewedding' in game.affordance_name(getattr(si, 'affordance', None)).lower()
-               for si, _running in game.sim_interactions(sim))
-
-
-def is_quiet(interaction):
-    if 'havewedding' not in game.affordance_name(getattr(interaction, 'affordance', None)).lower():
-        return False
-    ids = (getattr(getattr(interaction, 'sim', None), 'sim_id', None),
-           getattr(getattr(interaction, 'target', None), 'sim_id', None))
-    return frozenset(ids) in _quiet
-
-
-try:
-    from interactions.utils.audio import TunableAudioSting
-
-    @inject_method(TunableAudioSting, '_do_behavior')
-    def _play_sting(original, self, *args, **kwargs):
-        if is_quiet(getattr(self, 'interaction', None)):
-            return None
-        return original(self, *args, **kwargs)
-except Exception:
-    game.warn_once('dv_music', '[devoted] could not hook the wedding music')
 
 
 def can_fight(info_a, info_b):

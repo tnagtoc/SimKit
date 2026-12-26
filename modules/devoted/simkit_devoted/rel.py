@@ -193,7 +193,7 @@ def engaged(info_a, info_b):
 
 
 def leave_others(info_a, info_b):
-    """A Sim has one spouse: before these two marry, a marriage or engagement of either to someone else ends
+    """A Sim has one spouse: before these two get engaged, a marriage or engagement of either to someone else ends
     (relationship values stay). Returns [(sim info, partner info, was married)]."""
     ended = []
     for a, b in ((info_a, info_b), (info_b, info_a)):

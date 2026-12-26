@@ -2142,7 +2142,7 @@ def run_tests():
     def devoted_110():
         # 30a2. Jealousy no longer takes romance; proposing at 100; meeting a rival; always accepting
         from simkit_devoted import social as dv_soc
-        saved_s = {k: getattr(dv_soc, k) for k in ('fight', 'stop_fight', 'propose', 'ceremony', 'in_ceremony')}
+        saved_s = {k: getattr(dv_soc, k) for k in ('fight', 'stop_fight', 'propose')}
         saved_g = {k: getattr(game, k) for k in ('instanced_sims', 'sim_name', 'sim_interactions', 'distance', 'room_id')}
         saved_r = {k: getattr(dv_rel, k) for k in ('scores', 'set_romance', 'is_jealous', 'romantic_partner_ids', 'add_buff',
                                                    'notify_from', 'ask_yes_no')}
@@ -2191,8 +2191,6 @@ def run_tests():
                 dv_rel.engaged = lambda a, b: w['engaged']
                 dv_rel.leave_others = lambda a, b: [(b, info[8], True)]
                 dv_soc.propose = lambda a, b: wed.append('propose') or 1
-                dv_soc.ceremony = lambda a, b: wed.append('ceremony') or 1
-                dv_soc.in_ceremony = lambda a: w.get('marrying', False)
                 dv_rel.ask_yes_no = lambda o, t, text, ok, no, cb: asked1.append((text, cb)) or True
                 st = {'devotion': 100.0, 'propose_from': 0}
                 r._maybe_propose(st, info[1], info[2], 0)
@@ -2214,21 +2212,19 @@ def run_tests():
                 assert wed == ['propose'] and said == ['S2 和 S8 离婚了。']
                 r._maybe_propose(st, info[1], info[2], 44650)          # still on their knee
                 assert wed == ['propose']
-                w['engaged'] = True
-                r._maybe_propose(st, info[1], info[2], 44652)
-                assert wed == ['propose', 'ceremony']
-                w['marrying'] = True
-                r._maybe_propose(st, info[1], info[2], 44800)          # under way
-                assert len(wed) == 2
-                w['marrying'] = False
-                r._maybe_propose(st, info[1], info[2], 44802)          # interrupted: again
-                assert wed[2:] == ['ceremony'] and len(asked1) == 2
-                for t in range(44900, 46000, 100):
-                    r._maybe_propose(st, info[1], info[2], t)
-                assert len(wed) == 6 and 'wedding' not in st          # not for ever
-                st['wedding'], w['spouse'] = {'tries': 1, 'next': 0}, 2
-                r._maybe_propose(st, info[1], info[2], 90000)
-                assert len(asked1) == 2 and 'wedding' not in st       # married: no more proposals
+                r._maybe_propose(st, info[1], info[2], 44702)          # interrupted: again
+                assert wed == ['propose'] * 2 and len(asked1) == 2
+                for t in range(44800, 46000, 100):
+                    if 'accepted' in st:
+                        r._maybe_propose(st, info[1], info[2], t)
+                assert len(wed) == 6 and 'accepted' not in st         # not for ever
+                # Engaged or married: that is all, no ceremony and no more proposals
+                for key, value in (('engaged', True), ('spouse', 2)):
+                    w['engaged'], w['spouse'] = False, None
+                    w[key] = value
+                    st['accepted'], st['wedding'] = {'tries': 1, 'next': 0}, {'tries': 1, 'next': 0}
+                    r._maybe_propose(st, info[1], info[2], 90000)
+                    assert len(asked1) == 2 and len(wed) == 6 and 'accepted' not in st and 'wedding' not in st
                 # A save from an earlier version: the next day, once both are free
                 w['spouse'], w['engaged'] = None, False
                 st = {'devotion': 100.0, 'setup_done': True}
@@ -2319,20 +2315,13 @@ def run_tests():
         try:
             got = dv_soc._start(dv_soc.FIGHT, None, None)
             assert got is made[0] and got.test(skip_safe_tests=False)
-            dv_soc._found[dv_soc.CEREMONY] = types.SimpleNamespace(is_super=True)
-            one, two = types.SimpleNamespace(sim_id=1), types.SimpleNamespace(sim_id=2)
-            assert dv_soc.ceremony(one, two) is made[1]
-            wed_si = lambda n, a, b: types.SimpleNamespace(affordance=make_aff(n), sim=a, target=b)
-            assert dv_soc.is_quiet(wed_si('sim_HaveWedding_Field_Bride', two, one))        # both sides, no music
-            assert not dv_soc.is_quiet(wed_si('sim_HaveWedding_Field_Bride', two, types.SimpleNamespace(sim_id=3)))
-            assert not dv_soc.is_quiet(wed_si('mixer_social_Kiss', two, one))
         finally:
             dv_soc._found.clear()
             sys.modules.pop('interactions.aop')
             if saved_aop is not None:
                 sys.modules['interactions.aop'] = saved_aop
 
-        # Before a wedding the object's marriage and engagement to others end; other lovers stay
+        # Before an engagement the object's marriage and engagement to others end; other lovers stay
         m_g = types.ModuleType('relationships.global_relationship_tuning')
         m_g.RelationshipGlobalTuning = types.SimpleNamespace(
             MARRIAGE_RELATIONSHIP_BIT='wed', ENGAGEMENT_RELATIONSHIP_BIT='eng', SIGNIFICANT_OTHER_RELATIONSHIP_BITS=('so',))
