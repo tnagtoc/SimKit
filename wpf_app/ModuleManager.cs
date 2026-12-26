@@ -568,6 +568,15 @@ namespace SimKitPanel
             });
         }
 
+        /// <summary>The latest version of that channel ("正式版" / "测试版") in a catalog entry, or null.</summary>
+        public static Dictionary<string, object> VersionOf(Dictionary<string, object> remoteMod, string channel)
+        {
+            if (remoteMod == null) return null;
+            if (JsonHelper.GetStr(remoteMod, "channel") == channel) return remoteMod;
+            var test = remoteMod.ContainsKey("test_version") ? remoteMod["test_version"] as Dictionary<string, object> : null;
+            return test != null && JsonHelper.GetStr(test, "channel") == channel ? test : null;
+        }
+
         public int CountAvailableUpdates()
         {
             if (RemoteCatalog == null) return 0;
@@ -580,7 +589,7 @@ namespace SimKitPanel
             var instMods = JsonHelper.EnsureDict(Installed, "modules");
             foreach (var o in JsonHelper.EnsureList(RemoteCatalog, "modules"))
             {
-                var rm = o as Dictionary<string, object>;
+                var rm = VersionOf(o as Dictionary<string, object>, "正式版");
                 if (rm == null) continue;
                 string id = JsonHelper.GetStr(rm, "id");
                 if (instMods.ContainsKey(id))
@@ -835,12 +844,11 @@ namespace SimKitPanel
             var instMods = JsonHelper.EnsureDict(Installed, "modules");
             foreach (var o in JsonHelper.EnsureList(RemoteCatalog, "modules"))
             {
-                var rm = o as Dictionary<string, object>;
+                // A test version is only installed when the player presses its button
+                var rm = VersionOf(o as Dictionary<string, object>, "正式版");
                 if (rm == null) continue;
                 string id = JsonHelper.GetStr(rm, "id");
                 if (!instMods.ContainsKey(id)) continue;
-                // Anything else (a test version) is only installed when the player presses the update button
-                if (JsonHelper.GetStr(rm, "channel") != "正式版") continue;
                 var lm = instMods[id] as Dictionary<string, object>;
                 string rVer = JsonHelper.GetStr(rm, "version");
                 string lVer = JsonHelper.GetStr(lm, "version", "0.0.0");

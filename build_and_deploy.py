@@ -18,7 +18,7 @@ import sys
 import zipfile
 
 SUITE_VERSION = '1.4.6'
-PANEL_CHANGELOG = 'v1.4.3：模块中心显示正式版和测试版；自动更新只更新正式版。\nv1.4.2：模块设置页可以显示准备移除的文件并逐条取消，也可以在游戏中打开模块的窗口。\nv1.4.1：模块中心按下载次数排序；模块不再共用图标。\nv1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
+PANEL_CHANGELOG = 'v1.4.3：模块中心分开显示最新正式版和最新测试版，可以分别更新；自动更新只更新正式版。\nv1.4.2：模块设置页可以显示准备移除的文件并逐条取消，也可以在游戏中打开模块的窗口。\nv1.4.1：模块中心按下载次数排序；模块不再共用图标。\nv1.4.0：日程活动列表改由日程表模组提供，以后新增活动不用更新面板；修复自动更新。\nv1.3.1：模块设置页新增通用的「列表」控件（可逐条添加/删除、每条显示模块提供的进度条和数值）；模块图标改由模块自带，以后新模块或换图标都不用更新面板；忠诚伴侣（原挚爱）的设置页改由模块自己定义。'
 STARTER_MODULE_IDS = {'schedules'}
 CORE_CHANGELOG = 'v1.0.3：无功能变化，随套件版本号更新。'
 REPO_RELEASE_BASE = 'https://github.com/tnagtoc/SimKit/releases/download/v{}/'.format(SUITE_VERSION)
@@ -154,7 +154,32 @@ def compile_py37_step():
         _compile_tree_to_ts4script(mod_path, out_ts4, bundle_ctypes=False)
 
 
+def _is_newer(a, b):
+    return [int(x) for x in a.split('.')] > [int(x) for x in b.split('.')]
+
+
+def merge_channels(entry, old):
+    """The catalog entry of a module: its latest 正式版, with its latest 测试版 under "test_version" (or just the 测试版
+    if there never was a 正式版). What is built now is one of them; the other is kept from the catalog of the last
+    release, whose files stay online. Panels before 1.4.3 only see the 正式版 this way."""
+    old = dict(old or {})
+    old_test = old.pop('test_version', None) or (old if old.get('channel') == '测试版' else None)
+    old_release = old if old.get('channel') == '正式版' else None
+    if entry['channel'] == '正式版':
+        release, test = entry, old_test
+    else:
+        release, test = old_release, entry
+    if release is None:
+        return dict(test)
+    res = dict(release)
+    if test is not None and _is_newer(test['version'], release['version']):
+        res['test_version'] = test
+    return res
+
+
 def build_catalog():
+    with open(os.path.join(PROJ, 'catalog.json'), encoding='utf-8') as f:
+        last_released = {m['id']: m for m in json.load(f)['modules']}
     core_pkg_src = os.path.join(PROJ, 'package_src', 'SimKit_Core.package')
     core_pkg_dst = os.path.join(REPO_DIST, 'SimKit_Core.package')
     shutil.copy2(core_pkg_src, core_pkg_dst)
@@ -222,7 +247,7 @@ def build_catalog():
             })
             if mid in STARTER_MODULE_IDS:
                 starter_pictures.append((os.path.join(mod_path, pic), 'SimKit_icons/' + pic))
-        catalog_modules.append(entry)
+        catalog_modules.append(merge_channels(entry, last_released.get(mid)))
 
         inst_entry = dict(meta)
         inst_entry['files'] = files_in_mod

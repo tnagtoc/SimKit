@@ -501,8 +501,11 @@ namespace SimKitPanel
                 bool isInstalled = local != null;
                 bool isEnabled = isInstalled && _mgr.IsModuleEnabled(id);
                 string localVer = local != null ? JsonHelper.GetStr(local, "version", "1.0.0") : null;
-                string remoteVer = remote != null ? JsonHelper.GetStr(remote, "version", "") : null;
-                bool hasUpdate = isInstalled && remote != null && VersionHelper.IsNewer(remoteVer, localVer);
+                var release = ModuleManager.VersionOf(remote, "正式版");
+                var test = ModuleManager.VersionOf(remote, "测试版");
+                bool hasRelease = isInstalled && release != null && VersionHelper.IsNewer(JsonHelper.GetStr(release, "version"), localVer);
+                bool hasTest = isInstalled && test != null && VersionHelper.IsNewer(JsonHelper.GetStr(test, "version"), localVer);
+                bool hasUpdate = hasRelease || hasTest;
 
                 var card = new Border
                 {
@@ -513,21 +516,8 @@ namespace SimKitPanel
                 var dock = new DockPanel();
 
                 var actPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-                if (!isInstalled && remote != null)
+                if (isInstalled)
                 {
-                    var instBtn = UiFactory.MakeButton("安装 v" + remoteVer, Theme.Primary, "#FFFFFF", true, 16, 6.5, null, null, 16, 15);
-                    instBtn.Click += async (s, e) => await DoInstallOrUpdate(instBtn, remote);
-                    actPanel.Children.Add(instBtn);
-                }
-                else if (isInstalled)
-                {
-                    if (hasUpdate)
-                    {
-                        var upBtn = UiFactory.MakeButton("更新至 v" + remoteVer, Theme.Primary, "#FFFFFF", true, 14, 6.5, null, null, 16, 15);
-                        upBtn.Margin = new Thickness(0, 0, 6, 0);
-                        upBtn.Click += async (s, e) => await DoInstallOrUpdate(upBtn, remote);
-                        actPanel.Children.Add(upBtn);
-                    }
                     var togBtn = UiFactory.MakeButton(isEnabled ? "已启用" : "已停用", isEnabled ? Theme.SuccessBg : Theme.GlassWell, isEnabled ? Theme.SuccessFg : Theme.InkSecondary, true, 12, 6.5, null, null, 16, 14);
                     togBtn.Margin = new Thickness(0, 0, 6, 0);
                     string capId = id;
@@ -570,14 +560,10 @@ namespace SimKitPanel
                     FontSize = 14.5, FontWeight = FontWeights.SemiBold, Foreground = AppMeta.Brush(Theme.InkPrimary)
                 });
                 r1.Children.Add(MakePill("SimKit 官方", Theme.TonalBg, Theme.TonalFg));
-                r1.Children.Add(MakePill(isInstalled ? ("已安装 v" + localVer) : ("云端 v" + remoteVer), isInstalled ? Theme.GlassWell : Theme.GlassWell, isInstalled ? Theme.PrimaryDark : Theme.InkSecondary));
-                string channel = JsonHelper.GetStr(remote ?? local, "channel", "");
-                if (!string.IsNullOrEmpty(channel))
-                    r1.Children.Add(MakePill(channel, channel == "正式版" ? Theme.SuccessBg : Theme.ForcedBg, channel == "正式版" ? Theme.SuccessFg : Theme.ForcedFg));
+                if (isInstalled)
+                    r1.Children.Add(MakePill("已安装 v" + localVer, Theme.GlassWell, Theme.PrimaryDark));
                 if (loadedInGame.Contains(id))
                     r1.Children.Add(MakePill("● 游戏中运行", Theme.SuccessBg, Theme.SuccessFg));
-                if (hasUpdate)
-                    r1.Children.Add(MakePill("NEW v" + remoteVer, Theme.ForcedBg, Theme.ForcedFg));
                 if (_mgr.ModuleDownloadCounts != null && _mgr.ModuleDownloadCounts.ContainsKey(id))
                     r1.Children.Add(MakePill("下载 " + _mgr.ModuleDownloadCounts[id].ToString("N0") + " 次", Theme.GlassWell, Theme.InkSecondary));
                 info.Children.Add(r1);
@@ -591,7 +577,12 @@ namespace SimKitPanel
                         TextWrapping = TextWrapping.Wrap, MaxWidth = 520, Margin = new Thickness(0, 4, 0, 0)
                     });
                 }
-                string cl = JsonHelper.GetStr(remote ?? local, "changelog", "");
+                if (remote != null)
+                {
+                    info.Children.Add(MakeVersionRow("最新正式版", release, isInstalled, hasRelease));
+                    info.Children.Add(MakeVersionRow("最新测试版", test, isInstalled, hasTest));
+                }
+                string cl = JsonHelper.GetStr(hasRelease ? release : test, "changelog", "");
                 if (hasUpdate && !string.IsNullOrEmpty(cl))
                 {
                     info.Children.Add(new TextBlock
@@ -881,6 +872,27 @@ namespace SimKitPanel
                 btn.Content = orig;
                 SimKitMessage.Show(_owner, "操作失败：\n" + ex.Message, "下载或校验失败", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        /// <summary>"最新正式版 v1.0.0  [更新]"; version is null when the module has none of that kind.</summary>
+        private StackPanel MakeVersionRow(string label, Dictionary<string, object> version, bool isInstalled, bool isNewer)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+            row.Children.Add(new TextBlock
+            {
+                Text = label + "  " + (version != null ? "v" + JsonHelper.GetStr(version, "version") : "暂无"),
+                FontFamily = UiFactory.MainFont, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                Foreground = AppMeta.Brush(version != null ? Theme.InkPrimary : Theme.InkSecondary),
+                VerticalAlignment = VerticalAlignment.Center, MinWidth = 130, MinHeight = 18
+            });
+            if (version != null && (!isInstalled || isNewer))
+            {
+                var btn = UiFactory.MakeButton(isInstalled ? "更新" : "安装", Theme.Primary, "#FFFFFF", true, 12, 3.5, null, null, 16, 12);
+                btn.Margin = new Thickness(10, 0, 0, 0);
+                btn.Click += async (s, e) => await DoInstallOrUpdate(btn, version);
+                row.Children.Add(btn);
+            }
+            return row;
         }
 
         private static Border MakePill(string text, string bg, string fg)

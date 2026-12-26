@@ -3102,6 +3102,20 @@ def run_tests():
         for k, v in saved33b.items():
             setattr(game, k, v)
 
+    # 33c. The catalog keeps the latest 正式版 and the latest 测试版 of a module, whichever of them is built
+    sys.path.insert(0, PROJ)
+    import build_and_deploy as bd33
+    rel1 = {'id': 'm', 'version': '1.0.9', 'channel': '正式版'}
+    test2 = {'id': 'm', 'version': '1.0.10', 'channel': '测试版'}
+    rel3 = {'id': 'm', 'version': '1.0.11', 'channel': '正式版'}
+    assert bd33.merge_channels(rel1, {'id': 'm', 'version': '1.0.8'}) == rel1
+    assert bd33.merge_channels(test2, None) == test2
+    both = bd33.merge_channels(test2, rel1)
+    assert both == dict(rel1, test_version=test2)
+    assert bd33.merge_channels(test2, both) == both and bd33.merge_channels(rel1, both) == both
+    assert bd33.merge_channels(rel1, test2) == both
+    assert bd33.merge_channels(rel3, both) == rel3 and bd33.merge_channels(rel3, test2) == rel3
+
     # 34. Cooking, recreation and animal care follow the same mandatory / recommended rules as the older activities
     from simkit_schedules import activities, i18n
     import weakref
