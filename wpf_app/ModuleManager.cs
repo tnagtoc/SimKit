@@ -439,11 +439,12 @@ namespace SimKitPanel
         // Set once GitHub could not be reached but jsDelivr could, so the other files do not wait for GitHub again
         private static volatile bool _mirrorFirst;
 
-        /// <summary>The same release file on jsDelivr (put there by mirror_files.py), or null for any other address.</summary>
+        /// <summary>The same release file on jsDelivr (put there by mirror_files.py), or null for any other address
+        /// and for the panel: jsDelivr does not serve .exe files.</summary>
         private static string MirrorUrl(string url)
         {
             string releases = AppMeta.RepoUrl + "/releases/download/";
-            if (!url.StartsWith(releases, StringComparison.OrdinalIgnoreCase)) return null;
+            if (!url.StartsWith(releases, StringComparison.OrdinalIgnoreCase) || url.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
             return AppMeta.RepoUrl.Replace("https://github.com/", "https://cdn.jsdelivr.net/gh/") + "@files-" + url.Substring(releases.Length);
         }
 

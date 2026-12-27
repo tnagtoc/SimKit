@@ -1,6 +1,7 @@
 """Puts the released files that catalog.json points at into this repository, one tag per release (files-v1.2.3), so
 the panel can get them from jsDelivr, which serves repository files but not release files, when GitHub is out of reach.
 The tags stand apart from main: a normal clone of main does not grow. A release that has its tag already is skipped.
+jsDelivr does not serve .exe files, so the panel itself is only on GitHub.
 The panel's side is ModuleManager.MirrorUrl."""
 import os
 import re
@@ -13,10 +14,11 @@ PROJ = os.path.dirname(os.path.abspath(__file__))
 
 
 def released_files(catalog_text):
-    """{'v1.2.3': {file name: address}} of every release file the catalog points at."""
+    """{'v1.2.3': {file name: address}} of every release file the catalog points at, but the .exe."""
     out = {}
     for url, tag, name in re.findall(r'"(https://github\.com/[^/"]+/[^/"]+/releases/download/([^/"]+)/([^/"]+))"', catalog_text):
-        out.setdefault(tag, {})[name] = url
+        if not name.lower().endswith('.exe'):
+            out.setdefault(tag, {})[name] = url
     return out
 
 

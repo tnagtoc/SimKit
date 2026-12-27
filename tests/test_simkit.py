@@ -4114,7 +4114,7 @@ def run_tests():
     # Every release file the catalog points at gets a copy for jsDelivr
     import mirror_files
     base37 = 'https://github.com/tnagtoc/SimKit/releases/download/'
-    assert mirror_files.released_files(json.dumps({'a': base37 + 'v1/x.zip', 'b': [{'icon_url': base37 + 'v2/y.png'}], 'repo': 'https://github.com/tnagtoc/SimKit'})) == {
+    assert mirror_files.released_files(json.dumps({'a': base37 + 'v1/x.zip', 'p': base37 + 'v1/P.exe', 'b': [{'icon_url': base37 + 'v2/y.png'}], 'repo': 'https://github.com/tnagtoc/SimKit'})) == {
         'v1': {'x.zip': base37 + 'v1/x.zip'}, 'v2': {'y.png': base37 + 'v2/y.png'}}
 
     print('ALL SIMKIT TESTS PASSED!')
