@@ -436,7 +436,34 @@ namespace SimKitPanel
             }
         }
 
+        // Set once GitHub could not be reached but jsDelivr could, so the other files do not wait for GitHub again
+        private static volatile bool _mirrorFirst;
+
+        /// <summary>The same release file on jsDelivr (put there by mirror_files.py), or null for any other address.</summary>
+        private static string MirrorUrl(string url)
+        {
+            string releases = AppMeta.RepoUrl + "/releases/download/";
+            if (!url.StartsWith(releases, StringComparison.OrdinalIgnoreCase)) return null;
+            return AppMeta.RepoUrl.Replace("https://github.com/", "https://cdn.jsdelivr.net/gh/") + "@files-" + url.Substring(releases.Length);
+        }
+
         private byte[] DownloadBytes(string url)
+        {
+            string mirror = MirrorUrl(url);
+            if (mirror == null) return DownloadFrom(url);
+            string first = _mirrorFirst ? mirror : url, second = _mirrorFirst ? url : mirror;
+            try { return DownloadFrom(first); }
+            catch (WebException ex)
+            {
+                byte[] data;
+                try { data = DownloadFrom(second); }
+                catch (WebException) { throw ex; }
+                _mirrorFirst = second == mirror;
+                return data;
+            }
+        }
+
+        private byte[] DownloadFrom(string url)
         {
             using (var wc = new WebClient())
             {
@@ -512,6 +539,7 @@ namespace SimKitPanel
                         {
                             RemoteCatalog = cat;
                             LastCatalogSource = url;
+                            _mirrorFirst = url.StartsWith("https://cdn.jsdelivr.net/", StringComparison.OrdinalIgnoreCase);
                             DownloadModuleIcons(cat);
                             return true;
                         }

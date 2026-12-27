@@ -4111,6 +4111,12 @@ def run_tests():
         xml36 = f.read(idx36[0][3]).decode('utf-8')
     assert len(idx36) == 1 and idx36[0][:2] == (0xE882D22F, 0xB4E2A91C7D3F5082) and 's="{}"'.format(0xB4E2A91C7D3F5082) in xml36
 
+    # Every release file the catalog points at gets a copy for jsDelivr
+    import mirror_files
+    base37 = 'https://github.com/tnagtoc/SimKit/releases/download/'
+    assert mirror_files.released_files(json.dumps({'a': base37 + 'v1/x.zip', 'b': [{'icon_url': base37 + 'v2/y.png'}], 'repo': 'https://github.com/tnagtoc/SimKit'})) == {
+        'v1': {'x.zip': base37 + 'v1/x.zip'}, 'v2': {'y.png': base37 + 'v2/y.png'}}
+
     print('ALL SIMKIT TESTS PASSED!')
 
 
