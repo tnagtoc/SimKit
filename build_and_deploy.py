@@ -17,7 +17,7 @@ import subprocess
 import sys
 import zipfile
 
-SUITE_VERSION = '1.4.14'
+SUITE_VERSION = '1.4.15'
 PANEL_CHANGELOG = (
     'v1.4.8：连不上 GitHub 时，模组会自动换用备用下载源。\n'
     'v1.4.7：模块设置页可以显示模块的回收站，撤销移除或彻底删除。\n'
