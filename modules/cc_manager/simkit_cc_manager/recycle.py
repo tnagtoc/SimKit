@@ -44,6 +44,15 @@ def _load():
 
 
 def _save_items(items):
+    """The panel's recycle bin list reads the second half of each entry. It only moves or deletes the file itself:
+    an entry whose file is gone from the bin is dropped here the next time."""
+    _drop_previews(items)
+    for item in items:
+        item.update(title=os.path.splitext(os.path.basename(item['file']))[0], path=_binned(item), restore_to=_source(item))
+        for key, kind in (('image', 'image'), ('image_mask', 'mask')):
+            item.pop(key, None)
+            if os.path.exists(_preview(item, kind)):
+                item[key] = _preview(item, kind)
     _save(list_path(), {'items': items})
 
 
@@ -85,7 +94,7 @@ def _make_previews(items):
             if os.path.exists(_preview(item)):
                 continue
             try:
-                pictures, parts = package.read_pictures(_source(item))
+                pictures, parts = package.read_pictures(_binned(item) if os.path.exists(_binned(item)) else _source(item))
             except (OSError, package.BadPackage):
                 continue
             if pictures:
@@ -112,7 +121,7 @@ def _save_preview(item, picture):
 
 
 def _drop_previews(items):
-    """Pictures of files that are no longer on the list."""
+    """Pictures of files that are neither on the list nor in the bin."""
     keep = {i['id'] for i in items}
     try:
         for name in os.listdir(preview_dir()) if os.path.isdir(preview_dir()) else ():
@@ -132,11 +141,8 @@ def _write_pending(items):
         actions.append({'kind': 'copy', 'staged': src, 'target': dst, 'owner': OWNER, 'item': item['id']})
         shown = {'kind': 'delete', 'target': src, 'owner': OWNER, 'item': item['id'],
                  'title': os.path.splitext(os.path.basename(item['file']))[0], 'desc': item['text']}
-        for key, kind in (('image', 'image'), ('image_mask', 'mask')):
-            if os.path.exists(_preview(item, kind)):
-                shown[key] = _preview(item, kind)
+        shown.update({k: item[k] for k in ('image', 'image_mask') if k in item})
         actions.append(shown)
-    _drop_previews(items)
     if actions == old:
         return
     folder = os.path.dirname(pending_path())
@@ -201,6 +207,7 @@ def refresh(now=None):
         if state == 'waiting':
             wait.append(item)
     if keep or os.path.exists(list_path()):
+        _make_previews(keep)
         _save_items(keep)
     _set_waiting(wait)
 
@@ -208,7 +215,6 @@ def refresh(now=None):
 def _set_waiting(items):
     if items:
         os.makedirs(bin_dir(), exist_ok=True)
-        _make_previews(items)
     _write_pending(items)
     if items:
         start_watcher()
@@ -239,6 +245,7 @@ def add(files):
             pass
         new.append(item)
     if new:
+        _make_previews(new)
         _save_items([i for i, _ in current] + new)
         _set_waiting([i for i, s in current if s == 'waiting'] + new)
     return len(new)

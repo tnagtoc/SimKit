@@ -3973,7 +3973,25 @@ def run_tests():
         assert os.path.exists(rows36['nopic']['image']) and len(os.listdir(ccbin.preview_dir())) == 4
         ccbin.cancel([rows36['pic']['item']])
         assert len(os.listdir(ccbin.preview_dir())) == 2
-        ccbin.cancel([rows36['nopic']['item']])
+        # In the bin it keeps its picture; the panel's bin list moves or deletes the file, the entry follows
+        close_game36()
+        ccbin.refresh()
+        with open(ccbin.list_path(), encoding='utf-8') as f:
+            in_bin36 = json.load(f)['items']
+        assert [i['title'] for i in in_bin36] == ['nopic'] and os.path.exists(in_bin36[0]['image'])
+        assert os.path.exists(in_bin36[0]['path']) and in_bin36[0]['restore_to'] == os.path.join(mods36, no_pic)
+        shutil.rmtree(ccbin.preview_dir())                                      # one binned before there were pictures
+        ccbin.refresh()
+        assert len(os.listdir(ccbin.preview_dir())) == 2
+        os.rename(in_bin36[0]['path'], in_bin36[0]['restore_to'])               # put back in the panel
+        assert not ccbin.binned()
+        ccbin.refresh()
+        assert os.path.exists(os.path.join(mods36, no_pic)) and not ccbin.waiting()
+        assert ccbin.add([(no_pic, 'n')]) == 1
+        close_game36()
+        os.remove(ccbin._binned(ccbin.binned()[0]))                             # deleted for good in the panel
+        ccbin.refresh()
+        assert not os.path.exists(os.path.join(mods36, no_pic))
         assert not os.listdir(ccbin.preview_dir()) and not ccbin.waiting()
         assert ccpkg.split_picture(b'nonsense') is None
         # An unreadable list stops the change instead of losing track of the bin

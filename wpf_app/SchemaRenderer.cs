@@ -21,6 +21,7 @@ namespace SimKitPanel
         private readonly Action<string> _onToast;
         private readonly string _modDir;
         private readonly List<Action> _liveRefreshers = new List<Action>();
+        private readonly Dictionary<string, ImageSource> _pictures = new Dictionary<string, ImageSource>();
 
         /// <summary>Re-reads files that modules write while the game runs (list rows). Called by the main window's poll.</summary>
         public void RefreshLive()
@@ -132,7 +133,7 @@ namespace SimKitPanel
 
                     UIElement control = BuildControl(type, key, item);
                     // A multi-select list can be wide, so it sits under the description instead of on the right.
-                    bool controlBelow = type == "multiselect" || type == "list" || type == "pending_list";
+                    bool controlBelow = type == "multiselect" || type == "list" || type == "pending_list" || type == "bin_list";
                     if (control != null && !controlBelow)
                     {
                         DockPanel.SetDock(control, Dock.Right);
@@ -336,6 +337,7 @@ namespace SimKitPanel
             }
             if (type == "list") return BuildList(key, item);
             if (type == "pending_list") return BuildPendingList(item);
+            if (type == "bin_list") return BuildBinList(item);
             if (type == "button")
             {
                 // Leaves the file named in "file" for the module, which looks for it while the game runs.
@@ -586,55 +588,161 @@ namespace SimKitPanel
                     });
                     return;
                 }
-                bool pictures = planned.Any(a => !string.IsNullOrEmpty(JsonHelper.GetStr(a, "image")));
+                bool pictures = HasPictures(planned);
                 foreach (var a in planned)
                 {
                     string id = JsonHelper.GetStr(a, "item");
-                    var dock = new DockPanel();
-                    var rm = UiFactory.MakeButton(JsonHelper.GetStr(item, "remove_label", "✕"), Theme.DangerBg, Theme.DangerFg, false, 10, 4, Theme.DangerBorder, null, 16, 12);
-                    rm.FontSize = 11.5;
-                    rm.VerticalAlignment = VerticalAlignment.Center;
-                    rm.Click += (s, e) =>
-                    {
-                        try { ModuleManager.CancelPlanned(_modDir, owner, id); refresh(); }
-                        catch (Exception ex) { if (_onToast != null) _onToast(ex.Message); }
-                    };
-                    DockPanel.SetDock(rm, Dock.Right);
-                    dock.Children.Add(rm);
-                    if (pictures)
-                    {
-                        var pic = new Image
-                        {
-                            Width = 56, Height = 56, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 11, 0),
-                            VerticalAlignment = VerticalAlignment.Center,
-                            Source = LoadPicture(JsonHelper.GetStr(a, "image"), JsonHelper.GetStr(a, "image_mask"))
-                        };
-                        RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
-                        DockPanel.SetDock(pic, Dock.Left);
-                        dock.Children.Add(pic);
-                    }
-                    var info = new StackPanel { Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-                    info.Children.Add(new TextBlock
-                    {
-                        Text = JsonHelper.GetStr(a, "title"), FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.SemiBold,
-                        Foreground = AppMeta.Brush(Theme.InkPrimary), TextWrapping = TextWrapping.Wrap
-                    });
-                    info.Children.Add(new TextBlock
-                    {
-                        Text = JsonHelper.GetStr(a, "desc"), FontFamily = UiFactory.MainFont, FontSize = 11.5,
-                        Foreground = AppMeta.Brush(Theme.InkSecondary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0)
-                    });
-                    dock.Children.Add(info);
-                    host.Children.Add(new Border
-                    {
-                        Background = AppMeta.Brush(Theme.GlassWell), CornerRadius = new CornerRadius(12), Child = dock,
-                        Padding = new Thickness(13, 9, 11, 9), Margin = new Thickness(0, 0, 0, 7)
-                    });
+                    host.Children.Add(BuildFileRow(a, JsonHelper.GetStr(a, "desc"), pictures,
+                        FileButton(JsonHelper.GetStr(item, "remove_label", "✕"), true, () => { ModuleManager.CancelPlanned(_modDir, owner, id); refresh(); })));
                 }
             };
             try { refresh(); } catch { }
             _liveRefreshers.Add(refresh);
             return host;
+        }
+
+        // ---- bin_list: files a module has moved out of the way, which can be put back or deleted for good ----
+        // Item options: file (json with "items": [{id, title, text, path, restore_to, time, image, image_mask}]), keep_days,
+        // days_text, restore_label, restored_text, delete_label, delete_confirm, deleted_text, empty_text.
+        // Only the files are touched: the module drops entries whose file is gone by itself.
+        private UIElement BuildBinList(Dictionary<string, object> item)
+        {
+            string owner = JsonHelper.GetStr(_meta, "id");
+            string listPath = Path.Combine(_modDir, Path.GetFileName(JsonHelper.GetStr(item, "file")));
+            var host = new StackPanel();
+            string shown = null;
+            Action refresh = null;
+            refresh = () =>
+            {
+                var planned = new HashSet<string>(ModuleManager.PlannedByModule(_modDir, owner).Select(a => JsonHelper.GetStr(a, "item")));
+                var files = (File.Exists(listPath) ? JsonHelper.EnsureList(JsonHelper.LoadDict(listPath), "items") : new List<object>())
+                    .OfType<Dictionary<string, object>>()
+                    .Where(a => !planned.Contains(JsonHelper.GetStr(a, "id")) && File.Exists(JsonHelper.GetStr(a, "path"))).ToList();
+                string now = string.Join("|", files.Select(a => JsonHelper.GetStr(a, "id") + JsonHelper.GetStr(a, "image")).ToArray());
+                if (now == shown) return;
+                shown = now;
+                host.Children.Clear();
+                if (files.Count == 0)
+                {
+                    host.Children.Add(new TextBlock
+                    {
+                        Text = JsonHelper.GetStr(item, "empty_text"), FontFamily = UiFactory.MainFont, FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap, Foreground = AppMeta.Brush(Theme.InkSecondary)
+                    });
+                    return;
+                }
+                bool pictures = HasPictures(files);
+                foreach (var a in files)
+                {
+                    string path = JsonHelper.GetStr(a, "path"), target = JsonHelper.GetStr(a, "restore_to"), title = JsonHelper.GetStr(a, "title");
+                    string desc = JsonHelper.GetStr(a, "text");
+                    int keep = JsonHelper.GetInt(item, "keep_days");
+                    if (keep > 0)
+                    {
+                        var since = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(JsonHelper.GetDouble(a, "time"));
+                        var made = File.GetCreationTimeUtc(path);
+                        if (made > since) since = made;
+                        int left = Math.Max(0, (int)Math.Ceiling((since.AddDays(keep) - DateTime.UtcNow).TotalDays));
+                        desc += (desc == "" ? "" : " · ") + JsonHelper.GetStr(item, "days_text", "{0}").Replace("{0}", left.ToString());
+                    }
+                    var restore = FileButton(JsonHelper.GetStr(item, "restore_label"), false, () =>
+                    {
+                        PutBack(path, target);
+                        refresh();
+                        if (_onToast != null) _onToast(JsonHelper.GetStr(item, "restored_text"));
+                    });
+                    var delete = FileButton(JsonHelper.GetStr(item, "delete_label"), true, () =>
+                    {
+                        if (SimKitMessage.Show(Window.GetWindow(this), JsonHelper.GetStr(item, "delete_confirm").Replace("{0}", title),
+                            JsonHelper.GetStr(item, "delete_label"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                        if (File.Exists(path))
+                        {
+                            File.SetAttributes(path, FileAttributes.Normal);
+                            File.Delete(path);
+                        }
+                        refresh();
+                        if (_onToast != null) _onToast(JsonHelper.GetStr(item, "deleted_text"));
+                    });
+                    host.Children.Add(BuildFileRow(a, desc, pictures, restore, delete));
+                }
+            };
+            try { refresh(); } catch { }
+            _liveRefreshers.Add(refresh);
+            return host;
+        }
+
+        /// <summary>Moves a file back to where it was; beside the file that has taken its place since, if there is one.</summary>
+        private static void PutBack(string path, string target)
+        {
+            string dir = Path.GetDirectoryName(target), name = Path.GetFileNameWithoutExtension(target), ext = Path.GetExtension(target);
+            Directory.CreateDirectory(dir);
+            for (int n = 2; File.Exists(target); n++) target = Path.Combine(dir, name + " (" + n + ")" + ext);
+            File.Move(path, target);
+        }
+
+        private static bool HasPictures(List<Dictionary<string, object>> files)
+        {
+            return files.Any(a => !string.IsNullOrEmpty(JsonHelper.GetStr(a, "image")));
+        }
+
+        private Button FileButton(string text, bool danger, Action onClick)
+        {
+            var btn = UiFactory.MakeButton(text, danger ? Theme.DangerBg : Theme.TonalBg, danger ? Theme.DangerFg : Theme.TonalFg,
+                false, 10, 4, danger ? Theme.DangerBorder : null, null, 16, 12);
+            btn.FontSize = 11.5;
+            btn.VerticalAlignment = VerticalAlignment.Center;
+            btn.Click += (s, e) =>
+            {
+                try { onClick(); }
+                catch (Exception ex) { if (_onToast != null) _onToast(ex.Message); }
+            };
+            return btn;
+        }
+
+        /// <summary>One file of a list: its picture if any in the list has one, title and description, and the buttons on the right.</summary>
+        private UIElement BuildFileRow(Dictionary<string, object> a, string desc, bool pictures, params Button[] buttons)
+        {
+            var dock = new DockPanel();
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var b in buttons)
+            {
+                if (right.Children.Count > 0) b.Margin = new Thickness(7, 0, 0, 0);
+                right.Children.Add(b);
+            }
+            DockPanel.SetDock(right, Dock.Right);
+            dock.Children.Add(right);
+            if (pictures)
+            {
+                string path = JsonHelper.GetStr(a, "image");
+                ImageSource source;
+                if (!_pictures.TryGetValue(path, out source))
+                    _pictures[path] = source = LoadPicture(path, JsonHelper.GetStr(a, "image_mask"));
+                var pic = new Image
+                {
+                    Width = 56, Height = 56, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 11, 0),
+                    VerticalAlignment = VerticalAlignment.Center, Source = source
+                };
+                RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
+                DockPanel.SetDock(pic, Dock.Left);
+                dock.Children.Add(pic);
+            }
+            var info = new StackPanel { Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock
+            {
+                Text = JsonHelper.GetStr(a, "title"), FontFamily = UiFactory.MainFont, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                Foreground = AppMeta.Brush(Theme.InkPrimary), TextWrapping = TextWrapping.Wrap
+            });
+            info.Children.Add(new TextBlock
+            {
+                Text = desc, FontFamily = UiFactory.MainFont, FontSize = 11.5,
+                Foreground = AppMeta.Brush(Theme.InkSecondary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0)
+            });
+            dock.Children.Add(info);
+            return new Border
+            {
+                Background = AppMeta.Brush(Theme.GlassWell), CornerRadius = new CornerRadius(12), Child = dock,
+                Padding = new Thickness(13, 9, 11, 9), Margin = new Thickness(0, 0, 0, 7)
+            };
         }
 
         /// <summary>A picture file, see-through where the optional mask picture (same size, grey) is dark. Null if unreadable.</summary>

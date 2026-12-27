@@ -42,7 +42,7 @@ namespace SimKitPanel
     public static class AppMeta
     {
         public const string WindowTitle = "SimKit 模组中心";
-        public const string PanelVersion = "1.4.6";
+        public const string PanelVersion = "1.4.7";
         public const string RepoUrl = "https://github.com/tnagtoc/SimKit";
 
         public static readonly string[] DefaultCatalogUrls =
